@@ -214,13 +214,34 @@ const ID_SOURCES: Record<IdPrefix, string> = {
 }
 const ID_PAD: Record<IdPrefix, number> = { A: 4, C: 4, P: 3, R: 3 }
 
+// One number range per machine (Step 2.2, Ralph 2026-11-22: both machines
+// write, synced both ways). Without ranges, "highest + 1" on each machine hands
+// out the same number twice — exactly how P034–P036, 807 activity ids and 4
+// contact ids collided before the merge. The hub (OSKAR_NODE_ID=hub) numbers
+// from the high start; every other machine below it. A number therefore means
+// the same record on both machines and never needs translating.
+// R (Scout pool) gets a wide low range: pool imports come in thousands.
+export const HUB_RANGE_START: Record<IdPrefix, number> = { A: 50000, C: 5000, P: 500, R: 50000 }
+
+function idRange(prefix: IdPrefix): { lo: number; hi: number } {
+  return process.env.OSKAR_NODE_ID === 'hub'
+    ? { lo: HUB_RANGE_START[prefix], hi: Number.MAX_SAFE_INTEGER }
+    : { lo: 1, hi: HUB_RANGE_START[prefix] - 1 }
+}
+
 function nextNumericId(db: ReturnType<typeof getDb>, prefix: IdPrefix): string {
+  const { lo, hi } = idRange(prefix)
   const row = db.prepare(`
     SELECT COALESCE(MAX(CAST(substr(id, 2) AS INTEGER)), 0) AS n
     FROM (${ID_SOURCES[prefix]}) AS ids
     WHERE id GLOB '${prefix}[0-9]*' AND id NOT GLOB '${prefix}*[^0-9]*'
+      AND CAST(substr(id, 2) AS INTEGER) BETWEEN ${lo} AND ${hi}
   `).get() as { n: number }
-  return `${prefix}${String(Number(row.n) + 1).padStart(ID_PAD[prefix], '0')}`
+  const next = Math.max(Number(row.n), lo - 1) + 1
+  if (next > hi) {
+    throw new Error(`${prefix}-numbers ${prefix}${lo}–${prefix}${hi} of this machine are used up; the next one belongs to the hub's range`)
+  }
+  return `${prefix}${String(next).padStart(ID_PAD[prefix], '0')}`
 }
 
 /** The event line for a row that is ALREADY committed to crm.db (every write

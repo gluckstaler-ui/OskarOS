@@ -103,8 +103,12 @@ describe('Step 1.1 — numeric ids from crm.db', () => {
     const db = boot.getDb()
     db.prepare(`INSERT INTO contacts (id, prospect_id, name, created_at) VALUES ('P008:primary', 'P008', 'Seed', '2026')`).run()
     db.prepare(`INSERT INTO contacts (id, prospect_id, name, created_at) VALUES ('C9999', 'P008', 'Last', '2026')`).run()
-    const c = await store.addContact({ prospect_id: 'P008', name: 'New' })
-    expect(c.id).toBe('C10000')
+    // C9999 lies in the hub's range since Step 2.2, so this runs as the hub.
+    process.env.OSKAR_NODE_ID = 'hub'
+    try {
+      const c = await store.addContact({ prospect_id: 'P008', name: 'New' })
+      expect(c.id).toBe('C10000')
+    } finally { process.env.OSKAR_NODE_ID = 'test-node' }
   })
 
   it('14 live leads with max P040 → the next lead is P041, never P015 or P018', async () => {
@@ -355,5 +359,40 @@ describe('Step 1.7 — the store under real SQLite conditions', () => {
     expect(leads.map(l => l.id)).toEqual(['P002', 'P003', 'P004'])
     await store.removeProspect('P003')
     expect((await store.createProspect(id => prospectRow(id))).id).toBe('P005')
+  })
+})
+
+describe('Step 2.2 — one number range per machine', () => {
+  beforeEach(wipe)
+  const asNode = async <T>(node: string, fn: () => Promise<T>): Promise<T> => {
+    const before = process.env.OSKAR_NODE_ID
+    process.env.OSKAR_NODE_ID = node
+    try { return await fn() } finally { process.env.OSKAR_NODE_ID = before }
+  }
+
+  it('the hub numbers from P500 / A50000 / C5000 / R50000, whatever the MacBook holds', async () => {
+    seedProspect('P040')
+    seedActivity('A19214', 'P040')
+    const p = await asNode('hub', () => store.createProspect(id => prospectRow(id)))
+    const a = await asNode('hub', () => store.appendActivity({ prospect_id: p.id, type: 'Note' }))
+    const c = await asNode('hub', () => store.addContact({ prospect_id: p.id, name: 'X' }))
+    const r = await asNode('hub', () => store.ingestRawProspect({ source: 't' }))
+    expect([p.id, a.id, c.id, r.id]).toEqual(['P500', 'A50000', 'C5000', 'R50000'])
+    expect((await asNode('hub', () => store.createProspect(id => prospectRow(id)))).id).toBe('P501')
+  })
+
+  it('the MacBook ignores the hub range: after merged hub rows it still counts on from its own highest', async () => {
+    seedProspect('P040')
+    seedProspect('P500')                       // a hub lead, merged in
+    seedActivity('A50012', 'P500')             // a hub activity, merged in
+    seedActivity('A0041', 'P040')
+    const p = await asNode('ralph-mac', () => store.createProspect(id => prospectRow(id)))
+    const a = await asNode('ralph-mac', () => store.appendActivity({ prospect_id: 'P040', type: 'Note' }))
+    expect([p.id, a.id]).toEqual(['P041', 'A0042'])
+  })
+
+  it('a machine whose range is used up says so instead of taking a number from the other range', async () => {
+    seedProspect('P499')
+    await expect(asNode('ralph-mac', () => store.createProspect(id => prospectRow(id)))).rejects.toThrow(/used up/)
   })
 })
