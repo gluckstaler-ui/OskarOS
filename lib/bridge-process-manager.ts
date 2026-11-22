@@ -1,7 +1,7 @@
 import { spawn, ChildProcess } from 'child_process'
 import { findBinary, safePath } from './cli-paths'
 import { writeFileSync, readFileSync, unlinkSync, existsSync, mkdirSync } from 'fs'
-import { tmpdir } from 'os'
+import { tmpdir, homedir } from 'os'
 import { join, dirname } from 'path'
 import crypto from 'crypto'
 import { ensureMcpConfig, CD_ALLOWED_TOOLS, type AgentRole } from './mcp-config'
@@ -221,6 +221,17 @@ function findClaudeBinary(): string {
   // the bare 'claude' as a last resort, which the spawn resolves via the PATH
   // from safePath() — no separate `which` shell-out needed.
   return findBinary('claude')
+}
+
+// Claude Code keeps each session's transcript at
+// ~/.claude/projects/<cwd with every non-alphanumeric → '-'>/<id>.jsonl and
+// PURGES it after 30 days. `--resume` of a purged id exits at once ("no
+// conversation found"), the turn comes back empty, and the mapping re-saves
+// the dead id — it never heals on its own (2026-11-03: all 39 mappings on
+// the Mac were dead after two idle months). Resume only what is on disk.
+function claudeTranscriptExists(cliSessionId: string, cwd: string): boolean {
+  const slug = cwd.replace(/[^A-Za-z0-9]/g, '-')
+  return existsSync(join(homedir(), '.claude', 'projects', slug, `${cliSessionId}.jsonl`))
 }
 
 class BridgeProcessManagerImpl {
@@ -530,6 +541,11 @@ class BridgeProcessManagerImpl {
     }
 
     if (isAgyModel(options.model)) return this.spawnAgy(sessionId, options, resumeId, 'main')
+
+    if (resumeId && !claudeTranscriptExists(resumeId, options.cwd)) {
+      console.log(`[Bridge] CLI session ${resumeId} has no transcript on disk (purged) — spawning fresh instead of --resume`)
+      resumeId = undefined
+    }
 
     const claudePath = findClaudeBinary()
     const cliSessionId = resumeId || crypto.randomUUID()
@@ -1067,5 +1083,7 @@ class BridgeProcessManagerImpl {
 const globalForBridge = globalThis as unknown as { __bridgeManager?: BridgeProcessManagerImpl }
 if (!globalForBridge.__bridgeManager) {
   globalForBridge.__bridgeManager = new BridgeProcessManagerImpl()
+} else {
+  Object.setPrototypeOf(globalForBridge.__bridgeManager, BridgeProcessManagerImpl.prototype)
 }
 export const bridgeManager = globalForBridge.__bridgeManager

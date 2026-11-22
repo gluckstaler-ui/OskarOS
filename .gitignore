@@ -92,6 +92,7 @@ __pycache__/
 118bbuilder/
 CRMxterritoryxfathom/
 .cache/
+.agents/
 .next.incoming
 .next.prev
 

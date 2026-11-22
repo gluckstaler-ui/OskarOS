@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceImage } from '@/lib/types'
 import {
-  VIDEO_RATIOS, VIDEO_RESOLUTIONS, MAX_TOTAL_SECONDS, MAX_EDIT_SOURCE_SECONDS, MAX_EXTEND_SOURCE_SECONDS,
+  VIDEO_RATIOS, MAX_TOTAL_SECONDS, MAX_EDIT_SOURCE_SECONDS, MAX_EXTEND_SOURCE_SECONDS,
   MAX_REF_VIDEO_SECONDS, INTERACTION_KEPT_MS, MODE_LABEL, videoModeFor, slotsProblem, ingredientRoom,
   type VideoAspectRatio, type VideoThinking, type VideoMode,
 } from '@/lib/omni-tasks'
@@ -45,7 +45,6 @@ export interface VideoSettings {
   /** VIDEO: total length; VID → VID extend: seconds to add. */
   length: number
   ratio: 'auto' | VideoAspectRatio
-  resolution: VideoResolution
   thinking: VideoThinking
   /** VID → VID only. */
   action: 'extend' | 'edit'
@@ -56,11 +55,9 @@ export interface VideoSettings {
 /**
  * A take is one rendering of a recipe (prompt, slots, settings) with one
  * seed. Omni renders the same recipe + seed into the same video (tested:
- * identical frames); at 1080p/4K that is the same video sharper (upscales of
- * the 720p render), from 360p to 720p the scene stays but the motion changes,
- * and any change of prompt, slots, length, ratio or thinking gives a
- * different video (one word in the prompt → a new scene). So "Same take"
- * restores the whole recipe, and the user changes only the resolution.
+ * identical frames), and any change of prompt, slots, length, ratio or
+ * thinking gives a different video (one word in the prompt → a new scene).
+ * So "Same take" restores the whole recipe and renders that video again.
  */
 export interface VideoTake {
   seed: number
@@ -70,7 +67,7 @@ export interface VideoTake {
 }
 
 export function defaultVideoSettings(tab: VideoTab): VideoSettings {
-  return { length: tab === 'video' ? 8 : 10, ratio: '16:9', resolution: '720p', thinking: 'high', action: 'extend', take: null }
+  return { length: tab === 'video' ? 8 : 10, ratio: '16:9', thinking: 'high', action: 'extend', take: null }
 }
 
 /** A video as GET /api/generate-video returns it (its LINEAGE.json record). */
@@ -134,13 +131,9 @@ export function recipeOf(e: VideoIndexEntry, index: Record<string, VideoIndexEnt
 
 export const VIDEO_TAB_COLOR: Record<VideoTab, string> = { video: '#EF4444', vid2vid: '#F97316' }
 const MONO = 'var(--font-mono, "JetBrains Mono", monospace)'
-const RES_LABEL: Record<string, string> = { '360p': '360p', '720p': '720p', '1080p': '1080p↑', '4k': '4K↑' }
-const RES_TITLE: Record<string, string> = {
-  '360p': 'Draft quality, cheapest (≈ $0.03 per second)',
-  '720p': "Omni's own resolution (≈ $0.10 per second)",
-  '1080p': 'The 720p render, upscaled by Google: same picture, crisper detail (≈ $0.15 per second)',
-  '4k': 'The 720p render, upscaled by Google (≈ $0.30 per second)',
-}
+/** Always 720p, Omni's own render (Ralph 2026-10-23): 360p is too little,
+ *  and 1080p/4K are Google upscales billed at 1.5×/3× — upscale locally instead. */
+const VIDEO_RESOLUTION: VideoResolution = '720p'
 
 export interface VideoWorkshopProps {
   tab: VideoTab
@@ -230,8 +223,8 @@ export function VideoWorkshop(props: VideoWorkshopProps) {
   // the whole source) plus ≈ 1,200 input tokens per second of source video.
   const estimate = (() => {
     const inputUsd = sourceLen ? (sourceLen * 1200 * USD_PER_M_INPUT) / 1e6 : 0
-    if (isEdit) return sourceLen ? estimateVideoUsd(settings.resolution, sourceLen) + inputUsd : null
-    return estimateVideoUsd(settings.resolution, settings.length) + inputUsd
+    if (isEdit) return sourceLen ? estimateVideoUsd(VIDEO_RESOLUTION, sourceLen) + inputUsd : null
+    return estimateVideoUsd(VIDEO_RESOLUTION, settings.length) + inputUsd
   })()
 
   // --- Prompt helpers -------------------------------------------------------
@@ -343,7 +336,7 @@ export function VideoWorkshop(props: VideoWorkshopProps) {
     const outcome = await runVideo(
       {
         sessionId, tab, action: settings.action, slots, prompt, seconds,
-        ratio: settings.ratio, resolution: settings.resolution, thinking: settings.thinking, seed, filename, recipe,
+        ratio: settings.ratio, resolution: VIDEO_RESOLUTION, thinking: settings.thinking, seed, filename, recipe,
       },
       (part, total) => setRunning({ part, total, startedAt: Date.now() }),
       resume,
@@ -388,7 +381,7 @@ export function VideoWorkshop(props: VideoWorkshopProps) {
     }
     slots.ingredients.forEach((x, i) => tags.push(`${ingredientTag(slots, i)} = ${x.filename}`))
     const what = tab === 'video'
-      ? `${modeInfo!.label} — ${modeInfo!.help} Length ${settings.length} s${parts > 1 ? ` in ${parts} parts of ${PART_SECONDS} s` : ''}, ratio ${settings.ratio}, ${settings.resolution}.`
+      ? `${modeInfo!.label} — ${modeInfo!.help} Length ${settings.length} s${parts > 1 ? ` in ${parts} parts of ${PART_SECONDS} s` : ''}, ratio ${settings.ratio}.`
       : isEdit
         ? 'Edit: one short change to the whole video; it keeps its length and ratio.'
         : `Extend the video by ${settings.length} s${parts > 1 ? ` in ${parts} parts of ${PART_SECONDS} s` : ''}; each part starts with "Extend this video:" and describes how the scene continues.`
@@ -467,14 +460,12 @@ export function VideoWorkshop(props: VideoWorkshopProps) {
             titles={{ auto: 'Not set: Omni picks 16:9 or 9:16 from the prompt and images' }}
             value={settings.ratio} onChange={(v) => onSettingsChange({ ratio: v as VideoSettings['ratio'] })} />
         )}
-        <Pills label="Res" options={VIDEO_RESOLUTIONS} labels={RES_LABEL} titles={RES_TITLE}
-          value={settings.resolution} onChange={(v) => onSettingsChange({ resolution: v as VideoResolution })} />
         <Pills label="Think" options={['low', 'high']} labels={{ low: 'Low', high: 'High' }}
           titles={{ low: 'Plans less before rendering: one simple shot', high: 'Plans shots, cuts and timing before rendering: stories, several shots, exact timing' }}
           value={settings.thinking} onChange={(v) => onSettingsChange({ thinking: v as VideoThinking })} />
         <div
           style={{ ...pillBoxStyle, flexShrink: 0 }}
-          title={'A take is one rendering of the prompt. New: a new rendering every time. Same as …: renders an earlier video of this tab again — its prompt, slots and settings come back; pick a higher resolution for a sharper copy (1080p/4K are upscales of 720p). Any other change gives a new take.'}
+          title={'A take is one rendering of the prompt. New: a new rendering every time. Same as …: brings back an earlier video of this tab — its prompt, slots and settings — and renders exactly that video again. Any change gives a new take.'}
         >
           <span style={pillLabelStyle}>Take</span>
           <button
@@ -537,7 +528,7 @@ export function VideoWorkshop(props: VideoWorkshopProps) {
             )
           })}
           <div style={{ fontSize: 10, color: 'var(--text-muted)', padding: '6px 8px 4px', lineHeight: 1.5, borderTop: '1px solid var(--border-card)', marginTop: 4 }}>
-            Same take brings back that video's prompt, slots and settings. Generate renders the same video again; at 1080p or 4K the same video sharper. Changing anything else gives a new take.
+            Same take brings back that video's prompt, slots and settings; Generate renders exactly that video again. Any change gives a new take.
           </div>
         </div>
       )}
@@ -670,7 +661,7 @@ export function VideoWorkshop(props: VideoWorkshopProps) {
               {take?.from !== done.take.from && (
                 <button
                   onClick={() => { onSettingsChange({ take: done.take }); setTakeNote(null) }}
-                  title="Keep this take: Generate renders this video again — e.g. at 1080p or 4K for a sharper copy"
+                  title="Keep this take: Generate renders exactly this video again"
                   style={smallBtnStyle('#10B981')}
                 >
                   Same take

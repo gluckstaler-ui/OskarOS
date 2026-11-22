@@ -25,7 +25,7 @@ export type BrainModel = 'fable' | 'opus' | 'gemini'
  *  the worker agents (WebDev, Sage, Sage-240); Sonnet is their default model:
  *    fable  → Fable brain,  Sonnet padawans
  *    opus   → Opus brain,   Sonnet padawans
- *    gemini → Gemini brain, Gemini padawans — everything on Gemini 4 Argon
+ *    gemini → Gemini brain (Gemini 4 Neon since 2026-11-21; Carbon 11-15, Argon 11-18), Gemini padawans (Gemini 4 Hydrogen)
  *             (Ralph 2026-10-26; until then the brain stayed Opus).
  *  Never two lit. The preset map below is the single source for the mapping. */
 export type ModelSwitch = BrainModel
@@ -37,14 +37,18 @@ export interface ModelSpec {
   label: string
 }
 
-// Current generation per the Claude API model table (2026-10-22): Fable 5.1,
-// Opus 5.5, Sonnet 5.5, Haiku 5.5. Bare ids, no date suffix.
-// Gemini (Ralph 2026-10-26): Gemini 4 Argon through the Antigravity CLI (`agy`, lib/bridge-process-manager.ts);
-// the id is agy's model slug (`agy models`), effort included.
+// Current generation (2026-11-15, Ralph): Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5. Bare ids, no date suffix.
+// claude-fable-5-2 checked live: answers through ~/.local/bin/claude 2.1.314 (the bridge's binary) with a 1M window;
+// Claude Code 2.1.150 (node_modules/.bin) refuses it ("2.1.290 or newer is required").
+// Gemini (Ralph 2026-10-26): through the Antigravity CLI (`agy`, lib/bridge-process-manager.ts); the id is agy's
+// model slug, effort included. Since 2026-11-18 agy signs in with Ralph's subscription on this Mac (lib/agy.ts),
+// which lists Gemini 4 Neon, Argon and Hydrogen but not Carbon. Brain = `gemini-4-neon-high` since 2026-11-21 (Ralph:
+// Neon replaces Carbon, through agy + subscription, not Vertex; agy 1.5.14 answered in 6 s). Argon 11-18 to 11-21;
+// Carbon (11-15 to 11-18) needs the Vertex account; an unknown slug is rejected.
 export const BRAIN_MODELS = {
-  fable:  { id: 'claude-fable-5-1',   label: 'Fable' },
+  fable:  { id: 'claude-fable-5-2',   label: 'Fable' },
   opus:   { id: 'claude-opus-5-5',    label: 'Opus' },
-  gemini: { id: 'gemini-4-argon-high', label: 'Gemini' },
+  gemini: { id: 'gemini-4-neon-high', label: 'Gemini' },
 } as const satisfies Record<BrainModel, ModelSpec>
 
 /** Does this wire id run on the Antigravity CLI instead of the Claude CLI? */
@@ -56,7 +60,7 @@ export type BrainId = (typeof BRAIN_MODELS)[BrainModel]['id']
 
 /** The ONE default brain. Flip this single value to move CD + Consular.
  *  Back to 'fable' on 2026-07-03 — Fable 5 returned as a big-brain model
- *  (Fable 5.1 since 2026-10-22).
+ *  (Fable 5.1 since 2026-10-22, Fable 5.2 since 2026-11-15).
  *  (Was 'opus' from 2026-06-13 while Fable 5 access was suspended.) */
 export const DEFAULT_BRAIN: BrainModel = 'fable'
 
@@ -69,10 +73,11 @@ export const isBrainModel = (s: string): s is BrainModel => s in BRAIN_MODELS
 /** Padawan wire ids (rule 2: no model literal anywhere else). Sonnet is the
  *  padawan default (WebDev, Sage, Sage-240); Gemini replaces it under the
  *  gemini preset. session-config's WebDevModel union carries the same ids.
- *  Gemini = Gemini 4 Argon through the Antigravity CLI (agy's model slug, lib/agy.ts), like the Gemini brain
+ *  Gemini = Gemini 4 Hydrogen through the Antigravity CLI (agy's model slug, lib/agy.ts; was Gemini 4 Argon until
+ *  2026-11-15, Ralph: the Gemini padawan is Hydrogen; gemini-4-hydrogen-high checked live), like the Gemini brain
  *  (Ralph 2026-10-26: WebDev via agy, not Vertex). */
 export const SONNET_WEBDEV_ID = 'claude-sonnet-5-5'
-export const GEMINI_WEBDEV_ID = 'gemini-4-argon-high'
+export const GEMINI_WEBDEV_ID = 'gemini-4-hydrogen-high'
 
 /** Haiku wire id, for small/fast jobs. Nothing imports it yet. */
 export const HAIKU = 'claude-haiku-5-5'

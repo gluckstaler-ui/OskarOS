@@ -1,5 +1,8 @@
 'use client'
 
+// Feeds public/admin-topbar.js (the top bar of admin.html). After editing this file run
+// `npm run build:admin-topbar` — the bundle is a plain file, no server restart (2026-11-15).
+
 // ============================================================================
 // admin-topbar-entry — the React island entry point for admin.html.
 //

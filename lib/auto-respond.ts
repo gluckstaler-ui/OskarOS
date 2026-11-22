@@ -16,7 +16,8 @@
 //      himself (he has shell + HTTP) — this module never touches the transport
 //      and never parses his output. Watermark advances after the turn.
 //   3. startAutoRespondHeartbeat() — every 15 minutes: run the mail sweep
-//      (email only arrives when swept), then process every flagged prospect.
+//      (email only arrives when swept; always, Ralph 2026-10-27), then
+//      process every flagged prospect.
 //      Catches debounce timers lost to restarts. WhatsApp needs no pull here:
 //      the runtime's own 5-minute reconnect loop keeps the socket fed.
 //
@@ -153,7 +154,7 @@ export function maybeAutoRespond(prospectId: string): void {
   if (existing) clearTimeout(existing)
   const timer = setTimeout(() => {
     t.delete(prospectId)
-    void runAutoRespond(prospectId).catch((err) =>
+    void import('./auto-respond').then((m) => m.runAutoRespond(prospectId)).catch((err) =>
       console.warn(`[auto-respond] ${prospectId}: run failed:`, err))
   }, QUIET_WINDOW_MS)
   timer.unref?.()
@@ -162,22 +163,22 @@ export function maybeAutoRespond(prospectId: string): void {
 
 // ── The 15-minute heartbeat ─────────────────────────────────────────────────
 
-async function heartbeat(): Promise<void> {
-  const flagged = readFlagged()
-  if (flagged.length === 0) return
-
-  // Pull: email only lands when a sweep runs. sweepMail is join-serialized —
-  // a click on CHECK EMAIL during this is a join, not a second sweep. The
-  // sweep's own ingest hook (maybeAutoRespond per fresh mail) arms debounce
-  // timers; the pass below catches anything they'd miss after a restart.
+export async function heartbeat(): Promise<void> {
+  // Pull: email only lands when a sweep runs — every 15 minutes, flagged
+  // prospects or not (Ralph 2026-10-27: Oskar checks mail every 15 minutes).
+  // sweepMail is join-serialized — a click on CHECK EMAIL during this is a
+  // join, not a second sweep. The sweep's own ingest hook (maybeAutoRespond
+  // per fresh mail) arms debounce timers; the pass below catches anything
+  // they'd miss after a restart.
   try {
+    console.log(`[auto-respond] 15-minute heartbeat: mail sweep ${new Date().toISOString()}`)
     const { sweepMail } = await import('./mail-eyes')
     await sweepMail({})
   } catch (err) {
     console.warn('[auto-respond] heartbeat mail sweep failed (non-fatal):', err)
   }
 
-  for (const p of flagged) {
+  for (const p of readFlagged()) {
     await runAutoRespond(p.id).catch((err) =>
       console.warn(`[auto-respond] heartbeat ${p.id} failed:`, err))
   }
@@ -187,8 +188,22 @@ export function startAutoRespondHeartbeat(): void {
   const g = globalThis as { __autoRespondHeartbeat?: ReturnType<typeof setInterval> }
   if (g.__autoRespondHeartbeat) return
   g.__autoRespondHeartbeat = setInterval(() => {
-    void heartbeat().catch((err) => console.warn('[auto-respond] heartbeat failed:', err))
+    // Loaded when the timer fires, so an edit to this file or anything it imports is live
+    // without a server restart (2026-11-15).
+    void import('./auto-respond').then((m) => m.heartbeat())
+      .catch((err) => console.warn('[auto-respond] heartbeat failed:', err))
   }, HEARTBEAT_MS)
   g.__autoRespondHeartbeat.unref?.()
   console.log('[auto-respond] heartbeat started (every 15 min)')
+}
+
+// A later load of this file replaces the running heartbeat with one from the current code,
+// so a change to the timer itself needs no server restart either (2026-11-15).
+{
+  const g = globalThis as { __autoRespondHeartbeat?: ReturnType<typeof setInterval> }
+  if (g.__autoRespondHeartbeat) {
+    clearInterval(g.__autoRespondHeartbeat)
+    g.__autoRespondHeartbeat = undefined
+    startAutoRespondHeartbeat()
+  }
 }

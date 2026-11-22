@@ -242,10 +242,19 @@ export function WaUnmatchedBanner({ refreshKey, onCreateLead }: Props) {
 
             return (
               <div key={g.key} style={{ borderTop: '1px solid rgba(244,63,94,0.15)' }}>
-                {/* Sender header — click toggles Level 2 (messages within) */}
+                {/* Sender header — click toggles Level 2 (messages within).
+                    On EXPAND, scroll the header to the top of the viewport —
+                    with large groups above, the expanded messages otherwise
+                    render below the fold and the click looks like a no-op
+                    (Ralph 2026-11-08, Beppe thread "unreadable"). */}
                 <div
                   className="crm-overview-row"
-                  onClick={() => toggleSender(g.key)}
+                  onClick={(e) => {
+                    const row = e.currentTarget
+                    const willExpand = !expandedSenders.has(g.key)
+                    toggleSender(g.key)
+                    if (willExpand) requestAnimationFrame(() => row.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+                  }}
                   style={{ cursor: 'pointer' }}
                 >
                   <span className="crm-overview-rail" style={{ background: '#ff6a4d' }} />

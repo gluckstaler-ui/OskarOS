@@ -1887,7 +1887,7 @@
                 // its own source via p.source so settingsProviderRow can
                 // hide Save/Clear for keychain rows.
                 const envApiKeys = settingsKeysCache.filter(p => p.source === 'env' && !p.oauth);
-                const envOauth   = settingsKeysCache.filter(p => p.source === 'env' && p.oauth);
+                const envOauth   = settingsKeysCache.filter(p => (p.source === 'env' || p.source === 'file') && p.oauth);
                 const keychain   = settingsKeysCache.filter(p => p.source === 'keychain');
 
                 container.innerHTML = `
@@ -1921,7 +1921,8 @@
             const statusPill = p.present
                 ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold font-mono" style="background: rgba(21,185,129,0.15); color: #15B981;">SET</span>'
                 : '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold font-mono" style="background: rgba(251,191,36,0.15); color: #fbbf24;">MISSING</span>';
-            const isKeychain = p.source === 'keychain';
+            // Keychain and token-file rows are both read-only (source !== 'env').
+            const isKeychain = p.source === 'keychain' || p.source === 'file';
             // Keychain rows: input is readonly + visible, no Save / Clear,
             // a small hint ("Keychain · read-only") in the footer.
             const inputAttrs = isKeychain

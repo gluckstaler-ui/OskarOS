@@ -38,7 +38,7 @@ export function prospectsNeedingBriefing(): string[] {
     decline AS (
       SELECT prospect_id, MAX(timestamp) AS last_decline
       FROM activities
-      WHERE type = 'note' AND soft_deleted = 0 AND (notes LIKE '%Keine Antwort nötig%' OR notes LIKE '%Entwurf verworfen%')
+      WHERE LOWER(type) = 'note' AND soft_deleted = 0 AND (notes LIKE '%Keine Antwort n_tig%' OR notes LIKE '%Keine Antwort noetig%' OR notes LIKE '%Entwurf verworfen%')
       GROUP BY prospect_id
     )
     SELECT latest_in.prospect_id

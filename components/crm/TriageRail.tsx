@@ -10,6 +10,7 @@
 // onFilterChange and highlights the bento matching the active `filter`.
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Inbox, AlertCircle, Calendar, CalendarDays, Mail, MessageCircle, Paperclip, Download, MessageSquare, Monitor, CheckCircle, type LucideIcon } from 'lucide-react'
 import type { Prospect } from '@/lib/crm-store' // type-only — erased at compile
 import type { CrmActivity } from '@/app/crm/crm-data' // type-only — erased at compile
 
@@ -76,6 +77,22 @@ interface BentoItem {
   tone: Tone
   count: number
   sub: string
+}
+
+// One icon per rail item — the only thing left of a row when the rail is the
+// 56px icon strip (1024–1439px). Keyed by the filter key the row sets.
+const RAIL_ICONS: Record<string, LucideIcon> = {
+  all: Inbox,
+  overdue: AlertCircle,
+  today: Calendar,
+  thisweek: CalendarDays,
+  'activity:Email': Mail,
+  'activity:WhatsApp': MessageCircle,
+  'activity:Attachments': Paperclip,
+  'stage:Incoming': Download,
+  'stage:Contacted': MessageSquare,
+  'stage:Demo done': Monitor,
+  'stage:Closing': CheckCircle,
 }
 
 export function TriageRail({ prospects, activities, filter, onFilterChange, loading }: TriageRailProps) {
@@ -190,6 +207,7 @@ export function TriageRail({ prospects, activities, filter, onFilterChange, load
   const renderBento = (it: BentoItem) => {
     const active = filter === it.key
     const muted = it.count === 0 && !active
+    const Ico = RAIL_ICONS[it.key] || Inbox
     return (
       <button
         key={it.key}
@@ -198,7 +216,11 @@ export function TriageRail({ prospects, activities, filter, onFilterChange, load
         data-tone={it.tone}
         onClick={() => onFilterChange(it.key)}
         aria-pressed={active}
+        title={`${it.label} · ${it.count}`}
       >
+        {/* Icon — hidden at desktop width; the 1024–1439 icon-strip rail shows
+            ONLY this (app/crm/crm.css responsive block, Ralph 2026-11-04). */}
+        <span className="ico" aria-hidden="true"><Ico width={16} height={16} /></span>
         <span className="num">{pad(it.count)}</span>
         <div className="body">
           <span className="lbl">{it.label}</span>

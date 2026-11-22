@@ -1,5 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The dev-mode "N" badge sits bottom-left — exactly where the phone layout's
+  // first bottom-bar button lives (Ralph 2026-11-04, responsive /crm).
+  devIndicators: false,
+  // Next 16 dev blocks its dev resources (the HMR socket) for any host other than localhost; the page then
+  // never hydrates and gets no hot updates (Praxis Oppliger 2026-11-01, server.log: "Blocked cross-origin
+  // request … /_next/webpack-hmr"). The machine's own names; a site's public domains go in on that machine.
+  allowedDevOrigins: ['*.local', '127.0.0.1'],
   experimental: {
     serverActions: {
       bodySizeLimit: '10mb',

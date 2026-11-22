@@ -127,6 +127,18 @@ class WaRuntime {
   private recentLogs: string[] = []
   private dedupSet: Set<string> = new Set()
   private lidPhoneMap: Map<string, string> = new Map()
+  // Retry-counter cache for failed decrypts (Baileys CacheStore shape).
+  // Map-backed — bounded by WhatsApp's own retry limit (≤5 per message),
+  // entries are tiny counters; flushAll on reconnect keeps it from growing.
+  private msgRetryCache = (() => {
+    const m = new Map<string, unknown>()
+    return {
+      get<T>(key: string): T | undefined { return m.get(key) as T | undefined },
+      set<T>(key: string, value: T): void { m.set(key, value) },
+      del(key: string): void { m.delete(key) },
+      flushAll(): void { m.clear() },
+    }
+  })()
   private starting: Promise<void> | null = null   // ensures concurrent start() calls coalesce
   private booted = false
   private reconnectTimer: ReturnType<typeof setInterval> | null = null  // single semi-auto reconnect timer
@@ -334,6 +346,22 @@ class WaRuntime {
           browser: Browsers.appropriate('Oskar CRM'),
           printQRInTerminal: false,
           syncFullHistory: false,
+          // Ralph 2026-11-08 — Beppe stub incident. Without a retry-counter
+          // cache Baileys never answers a failed decrypt ("No matching
+          // sessions found for message", messageStubType 2) with a retry
+          // receipt, so the sender's phone never re-encrypts + re-delivers
+          // and the plaintext is lost for good. With the cache, WhatsApp's
+          // built-in retry loop recovers the message seconds later.
+          msgRetryCounterCache: this.msgRetryCache,
+          // Lets Baileys serve the PEER's retry requests for our own
+          // outbound: re-reads the persisted envelope from db/whatsapp/
+          // messages/ (already written by persistMessage for every send).
+          getMessage: async (key) => {
+            const waId = key?.id
+            if (!waId) return undefined
+            const stored = this.loadPersistedMessage(waId)
+            return stored?.message ?? undefined
+          },
         })
 
         this.latestQr = null
@@ -755,6 +783,11 @@ declare global {
   // eslint-disable-next-line no-var
   var __waRuntime: WaRuntime | undefined
 }
+
+// A later load of this file gives the live object the current methods; the socket and its
+// state stay (2026-11-15, same as lib/bridge-process-manager.ts). A new field must get its
+// value where it is first used: the live object was built by the earlier constructor.
+if (globalThis.__waRuntime) Object.setPrototypeOf(globalThis.__waRuntime, WaRuntime.prototype)
 
 export function getRuntime(): WaRuntime {
   if (!globalThis.__waRuntime) {

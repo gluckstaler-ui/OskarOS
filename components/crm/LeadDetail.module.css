@@ -1318,3 +1318,18 @@
   color: var(--text-muted);
   font-size: 11px;
 }
+
+/* ── Phone (< 768) — Ralph 2026-11-04, responsive /crm blueprint. The detail
+   slides up over the list (app/crm/crm.css .is-card-open rules); inside it the
+   two-column money hero, the KPI strip and the contact rows wrap instead of
+   squeezing. ─────────────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+  .moneyHero { grid-template-columns: 1fr; }
+  .strip { flex-wrap: wrap; }
+  .stripCell { flex: 1 1 45%; }
+  .facts { grid-template-columns: 1fr; }
+  .companyRow, .personContactLine, .uhActions { flex-wrap: wrap; }
+  .urgentHero { flex-wrap: wrap; }
+  .backBar { flex-wrap: wrap; row-gap: 8px; }
+  .phaseCrm { flex-wrap: wrap; }
+}

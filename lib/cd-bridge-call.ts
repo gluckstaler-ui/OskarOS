@@ -34,7 +34,8 @@ import { makeToolCollector, type ToolCalls } from './mcp-tool-collector'
 // Per-session mutex — prevents bridge stdin/stdout interleaving.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const inflight = new Map<string, Promise<unknown>>()
+const globalForLocks = globalThis as unknown as { __oskarSessionLocks?: Map<string, Promise<unknown>> }
+const inflight = (globalForLocks.__oskarSessionLocks ??= new Map<string, Promise<unknown>>())
 
 function withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
   const prev = inflight.get(sessionId) || Promise.resolve()

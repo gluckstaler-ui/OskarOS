@@ -319,8 +319,10 @@ export function WhatsAppMessageList({ activities, prospects, onSelectProspect, l
                   <textarea
                     value={draft}
                     onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [g.prospectId]: e.target.value }))}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendReply(g.prospectId) } }}
-                    placeholder={`Reply to ${g.company} on WhatsApp…  (Enter to send)`}
+                    // Enter sends on a keyboard only: on a phone, Return IS Enter
+                    // and would fire a half-typed message (Ralph 2026-11-04).
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !window.matchMedia('(pointer: coarse)').matches) { e.preventDefault(); void sendReply(g.prospectId) } }}
+                    placeholder={`Reply to ${g.company} on WhatsApp…`}
                     rows={4}
                     style={{
                       flex: 1, resize: 'vertical', minHeight: 88, maxHeight: 220,

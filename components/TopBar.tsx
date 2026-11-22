@@ -1,5 +1,8 @@
 'use client'
 
+// Feeds public/admin-topbar.js (the top bar of admin.html). After editing this file run
+// `npm run build:admin-topbar` — the bundle is a plain file, no server restart (2026-11-15).
+
 import { UsageBadge } from './UsageBadge'
 import { Feather } from './Feather'
 import type { ReactNode } from 'react'
@@ -142,19 +145,24 @@ export function TopBar({
       </div>
 
       {/* RIGHT: owned chrome (gauge + billing + model + theme + Order 66) + surface-specific right slot. */}
+      {/* The tb-* class names exist ONLY so app/crm/crm.css can hide pieces at
+          narrow widths (gauge < 1440, theme + model on the iPad). No styling
+          rides on them. Ralph 2026-11-04. */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-        <UsageBadge
-          sessionId={sessionId}
-          refreshTrigger={usageRefreshTrigger}
-          theme={theme}
-          contextPct={contextPct}
-          cachedInputTokens={cachedInputTokens}
-          realInputTokens={realInputTokens}
-          billingMode={billingMode}
-        />
+        <div className="tb-usage" style={{ display: 'contents' }}>
+          <UsageBadge
+            sessionId={sessionId}
+            refreshTrigger={usageRefreshTrigger}
+            theme={theme}
+            contextPct={contextPct}
+            cachedInputTokens={cachedInputTokens}
+            realInputTokens={realInputTokens}
+            billingMode={billingMode}
+          />
+        </div>
 
         {/* Theme — ONYX / POLAR */}
-        <div style={pillGroupStyle}>
+        <div className="tb-theme" style={pillGroupStyle}>
           <button onClick={() => onThemeChange('onyx')} style={getPillStyle(theme === 'onyx')}>
             <Feather name="moon" size={10} />
             ONYX
@@ -166,7 +174,7 @@ export function TopBar({
         </div>
 
         {/* Billing — CLI (Claude ID via Claude Code subscription) vs API (Anthropic direct, out-of-pocket). */}
-        <div style={pillGroupStyle}>
+        <div className="tb-billing" style={pillGroupStyle}>
           <button onClick={() => onBillingChange('cli')} style={getPillStyle(billingMode === 'cli')}>CLI</button>
           <button onClick={() => onBillingChange('api')} style={getPillStyle(billingMode === 'api')}>API</button>
         </div>
@@ -176,7 +184,7 @@ export function TopBar({
             SIGKILLs the bridge and the next turn respawns + re-rolls until the wire
             is 1M. GEMINI selects the WebDev build model (its path left untouched).
             SONNET ripped out. Single-select — never two lit. Ralph 2026-06-10. */}
-        <div style={pillGroupStyle}>
+        <div className="tb-model" style={pillGroupStyle}>
           <button onClick={() => onModelSwitch('fable')} style={getPillStyle(modelSwitch === 'fable')}>FABLE</button>
           <button onClick={() => onModelSwitch('opus')} style={getPillStyle(modelSwitch === 'opus')}>OPUS</button>
           <button onClick={() => onModelSwitch('gemini')} style={getPillStyle(modelSwitch === 'gemini')}>GEMINI</button>

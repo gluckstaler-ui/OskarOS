@@ -107,6 +107,24 @@ const KEYCHAIN_SOURCES: KeychainSourceSpec[] = [
   },
 ]
 
+// ── File-backed credential (read-only) ──────────────────────────────
+// The OAuth token agy (Antigravity / Gemini subscription) signs in with —
+// what the Gemini brain authenticates with, see lib/agy.ts. The file holds
+// two tokens: an access token that expires an hour after it is issued, and
+// the refresh token agy renews it from. The row shows the REFRESH token —
+// the one that lasts; a displayed access token is dead within the hour.
+// Read on every GET. Read-only here: agy's own login writes the file.
+const AGY_TOKEN_FILE = join(homedir(), '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+
+function readAgyToken(): string {
+  try {
+    const refresh = JSON.parse(readFileSync(AGY_TOKEN_FILE, 'utf-8'))?.token?.refresh_token
+    return typeof refresh === 'string' ? refresh : ''
+  } catch {
+    return ''
+  }
+}
+
 function readKeychainJson(service: string): Record<string, any> | null {
   try {
     const account = (() => {
@@ -223,8 +241,24 @@ export async function GET() {
     }
   })
 
+  // agy's OAuth token (read-only, source: 'file')
+  const agyToken = readAgyToken()
+  const fileProviders = [{
+    id: 'gemini-agy-oauth',
+    name: 'Gemini (agy) — OAuth Refresh Token',
+    envVar: '~/.gemini/antigravity-cli/antigravity-oauth-token',   // where it lives; not writable
+    source: 'file' as const,
+    format: '1//…',
+    note: 'The long-lived half of the Gemini subscription sign-in. agy renews its one-hour access token from this.',
+    oauth: true,
+    hint: 'File · read-only',
+    present: Boolean(agyToken),
+    masked: mask(agyToken),
+    value: agyToken,
+  }]
+
   return NextResponse.json({
-    providers: [...envProviders, ...keychainProviders],
+    providers: [...envProviders, ...keychainProviders, ...fileProviders],
   })
 }
 

@@ -65,19 +65,23 @@ export function EmailMessageList({ activities, prospects, onSelectProspect, onSe
   // Contacts per prospect — all email addresses from the contacts table.
   const [contactEmails, setContactEmails] = useState<Record<string, string[]>>({})
 
-  const prospectIdsWithEmail = useMemo(() => {
+  // The ids as one string: `activities` is a new array on every 15 s poll, and
+  // an effect keyed on it refetched every prospect's contacts on every poll
+  // (179'000 requests in 8 h on the practice's Oskar, 2026-11-13). The string
+  // only changes when the set of prospects with mail changes.
+  const idsKey = useMemo(() => {
     const ids = new Set<string>()
     for (const a of activities || []) {
       if (a.type === 'E-mail In' || a.type === 'E-mail Out') ids.add(a.prospect_id)
     }
-    return Array.from(ids)
+    return Array.from(ids).sort().join(',')
   }, [activities])
 
   useEffect(() => {
     let cancelled = false
     async function load() {
       const result: Record<string, string[]> = {}
-      await Promise.all(prospectIdsWithEmail.map(async (pid) => {
+      await Promise.all(idsKey.split(',').map(async (pid) => {
         try {
           const r = await fetch(`/api/admin/crm/prospects/${pid}/contacts`, { cache: 'no-store' })
           const d = (await r.json()) as { contacts?: { email?: string }[] }
@@ -87,9 +91,9 @@ export function EmailMessageList({ activities, prospects, onSelectProspect, onSe
       }))
       if (!cancelled) setContactEmails(result)
     }
-    if (prospectIdsWithEmail.length) void load()
+    if (idsKey) void load()
     return () => { cancelled = true }
-  }, [prospectIdsWithEmail])
+  }, [idsKey])
 
   const groups = useMemo<ClientGroup[]>(() => {
     const map = new Map<string, ClientGroup>()
@@ -463,7 +467,7 @@ export function EmailMessageList({ activities, prospects, onSelectProspect, onSe
           return (
             <div key={g.prospectId} style={{ borderBottom: '1px solid var(--border-card)' }}>
               {/* group header — grid with a delete (x) as a sibling of the expand-click. */}
-              <div style={{ display: 'grid', gridTemplateColumns: '20px 1fr auto 28px', gap: 12, alignItems: 'center', width: '100%', padding: '12px 18px', background: isOpen ? 'color-mix(in srgb, var(--brand-amber, #e89e16) 6%, transparent)' : 'transparent' }}>
+              <div className="crm-mail-row" style={{ display: 'grid', gridTemplateColumns: '20px 1fr auto 28px', gap: 12, alignItems: 'center', width: '100%', padding: '12px 18px', background: isOpen ? 'color-mix(in srgb, var(--brand-amber, #e89e16) 6%, transparent)' : 'transparent' }}>
                 <button type="button" onClick={() => toggle(g.prospectId)}
                   style={{ display: 'inline-flex', justifyContent: 'center', color: 'var(--text-muted)', background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}>
                   {isOpen ? <ChevronDown width={14} height={14} /> : <ChevronRight width={14} height={14} />}
@@ -503,7 +507,8 @@ export function EmailMessageList({ activities, prospects, onSelectProspect, onSe
                     <textarea
                       value={draft}
                       onChange={(e) => setDrafts((d) => ({ ...d, [g.prospectId]: e.target.value }))}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(g) } }}
+                      // Enter sends on a keyboard only — on a phone, Return IS Enter (Ralph 2026-11-04).
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !window.matchMedia('(pointer: coarse)').matches) { e.preventDefault(); void send(g) } }}
                       placeholder="Write a reply…"
                       style={{ width: '100%', minHeight: 170, background: 'var(--bg-sunken, #13110d)', border: '1px solid var(--border-card)', borderRadius: 8, color: 'var(--text-main)', fontFamily: 'inherit', fontSize: 12.5, lineHeight: 1.55, padding: '10px 12px', resize: 'vertical' }}
                     />
@@ -534,7 +539,7 @@ export function EmailMessageList({ activities, prospects, onSelectProspect, onSe
                           DISCARD
                         </button>
                       )}
-                      <span style={{ marginLeft: 'auto', fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--text-dim)' }}>Enter = send · Shift+Enter = newline</span>
+                      <span className="crm-enter-hint" style={{ marginLeft: 'auto', fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--text-dim)' }}>Enter = send · Shift+Enter = newline</span>
                     </div>
                     {(() => {
                       const pendingMine = scheduled.find((s) => s.prospect_id === g.prospectId && s.status === 'pending')
@@ -591,7 +596,7 @@ export function EmailMessageList({ activities, prospects, onSelectProspect, onSe
                   {g.messages.map((m) => {
                     const inbound = m.type === 'E-mail In'
                     return (
-                      <div key={m.id}
+                      <div key={m.id} className="crm-mail-msg"
                         style={{ display: 'grid', gridTemplateColumns: '20px 1fr auto 28px', gap: 12, width: '100%', padding: '9px 18px 9px 30px', borderTop: '1px solid var(--border-card)', color: 'var(--text-main)', fontSize: 12.5, alignItems: 'baseline' }}>
                         <span style={{ fontWeight: 700, color: inbound ? '#f97316' : 'var(--text-dim)' }}>{inbound ? '←' : '→'}</span>
                         <button type="button" onClick={() => onSelectProspect(g.prospectId)}

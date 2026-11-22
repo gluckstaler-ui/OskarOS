@@ -1,25 +1,36 @@
 #!/bin/bash
 # Oskar helper: started at boot by cron (@reboot). Starts the Node server and
-# restarts it when it exits (crash) or stops answering (hang: 3 failed checks).
-export PATH="/opt/homebrew/bin:/Users/macminim5/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-export HOME="/Users/macminim5"
-cd /Oskar
-LOG=/Oskar/logs/server.log
-stop_server() { kill -9 $(lsof -nP -t -iTCP:3000 -sTCP:LISTEN) "$1" 2>/dev/null; }
+# restarts it when it exits (crash) or stops answering (hang: 3 failed asks; it asks every 5 minutes).
+# One file for every machine (2026-11-15): it runs in the folder it lies in (the
+# one above ops/), as the user whose crontab starts it, and watches the port
+# server.js listens on (PORT, else server.js's own default).
+: "${HOME:=$(eval echo "~$(id -un)")}"; export HOME
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+cd "$(dirname "$0")/.." || exit 1
+PORT="${PORT:-$(sed -n "s/.*process\.env\.PORT || '\([0-9]*\)'.*/\1/p" server.js | head -1)}"
+PORT="${PORT:-3000}"
+mkdir -p logs
+LOG=logs/server.log
+stop_server() { kill -9 $(lsof -nP -t -iTCP:"$PORT" -sTCP:LISTEN) "$1" 2>/dev/null; }
 while true; do
   stop_server
-  echo "$(date '+%F %T') [oskar.sh] starting npm run dev" >> "$LOG"
+  echo "$(date '+%F %T') [oskar.sh] starting npm run dev (port $PORT)" >> "$LOG"
   npm run dev >> "$LOG" 2>&1 &
   pid=$!
   sleep 180                       # first compile is slow; no checks before
-  fails=0
+  # Asks once every 5 minutes, like ops/oskar-check.sh on awesome-ux.ch (Ralph 2026-11-15).
+  # Only when that one ask fails does it ask twice more, 10 s apart; three failures → restart.
   while kill -0 "$pid" 2>/dev/null; do
-    if curl -s -o /dev/null -m 30 http://localhost:3000/api/dream; then fails=0; else fails=$((fails+1)); fi
+    fails=0
+    for try in 1 2 3; do
+      curl -s -o /dev/null -m 30 "http://localhost:$PORT/api/dream" && break
+      fails=$((fails+1)); sleep 10
+    done
     if [ "$fails" -ge 3 ]; then
       echo "$(date '+%F %T') [oskar.sh] no answer 3x — restarting" >> "$LOG"
       stop_server "$pid"; break
     fi
-    sleep 60
+    sleep 300
   done
   echo "$(date '+%F %T') [oskar.sh] server stopped — restart in 10 s" >> "$LOG"
   sleep 10

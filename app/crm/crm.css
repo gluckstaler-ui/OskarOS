@@ -2344,6 +2344,15 @@
             flex: 1;
         }
         .fp-main-detail-mode { display: none; }
+        /* Ralph 2026-11-08 · middle column MUST scroll. In the WhatsApp view
+           the unmatched-senders banner + message list render as direct
+           children of .fp-main-list-mode; without overflow-y the content
+           grew below the fold with no scrollbar (Beppe thread unreadable).
+           The default lead list is unaffected: .fp-list-card is flex:1 +
+           min-height:0, fits the column exactly, and keeps scrolling via
+           its inner .fp-list-scroll — the outer scrollbar only appears
+           when children genuinely exceed the column. */
+        .fp-main-list-mode { overflow-y: auto; }
         .fp-grid.is-card-open .fp-main-list-mode { display: none; }
         .fp-grid.is-card-open .fp-main-detail-mode { display: flex; }
 
@@ -4996,3 +5005,175 @@
 [data-theme="polar"] .crm-composer-field { background: #ffffff; }
 [data-theme="onyx"] .crm-composer-field,
 html:not([data-theme]) .crm-composer-field { background: var(--bg-card); }
+
+        /* ════════════════════════════════════════════════════════════════════
+           RESPONSIVE /crm — Ralph 2026-11-04 (blueprint: praxis-oppliger build)
+           Four widths. Every selector starts with .crm-app so the
+           [data-theme="polar"] rules above can't outrank these.
+             ≥ 1440      three columns, unchanged
+             1024–1439   rail = 56px icon strip, chat fixed 420px
+             768–1023    rail = a row of buttons above the list; list + chat
+             < 768       phone: ONE section at a time + bottom bar (data-pane)
+           ════════════════════════════════════════════════════════════════════ */
+
+        /* The rail icon exists for the strip only — invisible at desktop. */
+        .crm-app .fp-triage .ico { display: none; }
+        .crm-app .crm-mbar, .crm-app .crm-mnav { display: none; }
+
+        /* ── < 1440: no room for the usage gauge. This top bar also carries
+           theme + billing + a three-way model switch + Order 66, which the
+           blueprint's variant didn't — so the bands shed pills progressively:
+           1280–1439 theme + billing go; 1024–1279 model + Order 66 go too. ── */
+        @media (max-width: 1439px) {
+            .crm-app .tb-usage, .crm-app .tb-theme, .crm-app .tb-billing { display: none !important; }
+        }
+        @media (max-width: 1279px) {
+            .crm-app .tb-model, .crm-app .os-order-pill { display: none !important; }
+        }
+
+        /* ── 1024–1439: icon-strip rail ───────────────────────────────────── */
+        @media (min-width: 1024px) and (max-width: 1439px) {
+            .crm-app .fp-grid,
+            .crm-app .fp-grid.fp-chat-on,
+            .crm-app .fp-grid.is-deck-collapsed {
+                grid-template-columns: 56px minmax(0, 1fr) 420px;
+            }
+            .crm-app .fp-rail { padding: 10px 0; overflow-x: hidden; align-items: center; }
+            .crm-app .fp-greet, .crm-app .fp-headline, .crm-app .fp-pipeline,
+            .crm-app .fp-triage .body, .crm-app .fp-triage .arr, .crm-app .fp-triage .num { display: none; }
+            .crm-app .fp-rail-sep { width: 24px; margin: 6px auto; }
+            .crm-app .fp-triage {
+                display: flex; align-items: center; justify-content: center;
+                width: 44px; height: 44px; padding: 0; margin: 2px auto;
+                border-bottom: none; border-radius: 10px;
+            }
+            .crm-app .fp-triage .ico { display: inline-flex; color: var(--text-muted); }
+            .crm-app .fp-triage.is-active .ico { color: var(--brand-amber, #e89e16); }
+            .crm-app .fp-triage::before { display: none; }
+        }
+
+        /* ── 768–1023: tablet — rail as a button row above the list ─────── */
+        @media (min-width: 768px) and (max-width: 1023px) {
+            .crm-app .fp-grid,
+            .crm-app .fp-grid.fp-chat-on,
+            .crm-app .fp-grid.is-deck-collapsed {
+                grid-template-columns: minmax(0, 1fr) 360px;
+                grid-template-rows: auto minmax(0, 1fr);
+            }
+            .crm-app .fp-rail {
+                grid-row: 1; grid-column: 1;
+                flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px;
+                padding: 10px 12px; overflow: visible;
+            }
+            .crm-app .fp-middle { grid-row: 2; grid-column: 1; }
+            .crm-app .fp-right  { grid-row: 1 / span 2; grid-column: 2; }
+            .crm-app .fp-greet, .crm-app .fp-headline, .crm-app .fp-pipeline,
+            .crm-app .fp-triage .sub, .crm-app .fp-triage .arr { display: none; }
+            .crm-app .fp-rail-sep { width: 1px; height: 22px; margin: 0 4px; }
+            .crm-app .fp-triage {
+                display: inline-flex; align-items: center; gap: 8px;
+                width: auto; margin: 0; padding: 6px 12px;
+                border: 1px solid var(--border-card); border-radius: 999px;
+            }
+            .crm-app .fp-triage::before { display: none; }
+            .crm-app .fp-triage .ico { display: inline-flex; }
+            .crm-app .fp-triage .body { display: block; }
+            .crm-app .fp-triage .num { font-size: 12px; }
+        }
+
+        /* ── < 768: phone ─────────────────────────────────────────────────── */
+        @media (max-width: 767px) {
+            /* Chrome: the shared top bar goes, a slim header + a bottom bar come. */
+            .crm-app .crm-topbar { display: none !important; }
+            .crm-app .crm-mbar {
+                display: flex; align-items: center; gap: 12px; flex-shrink: 0;
+                height: 48px; padding: 0 14px;
+                background: var(--bg-card); border-bottom: 1px solid var(--border-card);
+            }
+            .crm-app .crm-mbar-title {
+                font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+                letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted);
+            }
+            .crm-app .crm-mnav {
+                position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+                display: grid; grid-template-columns: repeat(4, 1fr);
+                height: calc(60px + env(safe-area-inset-bottom));
+                padding-bottom: env(safe-area-inset-bottom);
+                background: var(--bg-card); border-top: 1px solid var(--border-card);
+            }
+            .crm-app .crm-mnav-btn {
+                position: relative; display: flex; flex-direction: column; align-items: center;
+                justify-content: center; gap: 4px; background: transparent; border: none;
+                color: var(--text-muted); font-family: inherit; cursor: pointer;
+            }
+            .crm-app .crm-mnav-btn.is-active { color: var(--brand-amber, #e89e16); }
+            .crm-app .crm-mnav-lbl { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
+            .crm-app .crm-mnav-count {
+                position: absolute; top: 6px; left: calc(50% + 6px);
+                min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+                background: var(--brand-red, #e8331c); color: #fff;
+                font-size: 10px; font-weight: 800; line-height: 18px; text-align: center;
+            }
+
+            /* Grid: one column; the open section fills it; room for the bar. */
+            .crm-app .fp-grid,
+            .crm-app .fp-grid.fp-chat-on,
+            .crm-app .fp-grid.is-deck-collapsed {
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: minmax(0, 1fr);
+                gap: 0; padding-bottom: 60px;
+            }
+            .crm-app .fp-rail { display: none; }
+            .crm-app .fp-right { display: flex; flex-direction: column; min-height: 0; }
+            .crm-app .fp-grid[data-pane="chat"] .fp-middle,
+            .crm-app .fp-grid[data-pane="deck"] .fp-middle,
+            .crm-app .fp-grid[data-pane="deck"] .fp-chat,
+            .crm-app .fp-grid[data-pane="chat"] #crm-flight-deck-mount,
+            .crm-app .fp-grid[data-pane="wa"]   .fp-right,
+            .crm-app .fp-grid[data-pane="mail"] .fp-right { display: none; }
+            .crm-app .fp-grid[data-pane="deck"] #crm-flight-deck-mount { flex: 1; min-height: 0; overflow-y: auto; }
+            .crm-app .fp-grid[data-pane="deck"] #crm-flight-deck-mount > div { height: auto !important; }
+            .crm-app .fp-grid[data-pane="wa"] .fp-next-move,
+            .crm-app .fp-grid[data-pane="mail"] .fp-next-move { display: none; }
+
+            /* Open card: a panel sliding up over the list, dark backdrop behind. */
+            .crm-app .fp-grid.is-card-open::before {
+                content: ''; position: fixed; inset: 0; z-index: 70;
+                background: rgba(0, 0, 0, 0.55);
+            }
+            .crm-app .fp-grid.is-card-open .fp-middle {
+                display: flex !important; position: fixed; z-index: 71;
+                left: 0; right: 0; bottom: 0; top: 48px;
+                background: var(--bg-app); border-radius: 16px 16px 0 0;
+                overflow-y: auto; animation: crm-sheet-up 240ms cubic-bezier(0.2, 0.7, 0.3, 1);
+            }
+            @keyframes crm-sheet-up { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+
+            /* List headers (WhatsApp / E-Mail islands): the title + Expand-all
+               row wraps instead of pushing the button off-screen. */
+            .crm-app .fp-list-head { flex-wrap: wrap !important; }
+            /* Deck cards: the one-line strip card wraps onto two lines
+               (the renderer in public/__crm__/flight-deck.jsx stays untouched). */
+            .crm-app .fp-grid[data-pane="deck"] #crm-flight-deck-mount button { flex-wrap: wrap; row-gap: 8px; }
+
+            /* Open card header: identity · status pills · tools is one row at
+               desktop; on the phone the identity takes its own line and the
+               status pills scroll sideways instead of riding over the back button. */
+            .crm-app .crm-card.is-expanded .crm-expanded-header { flex-wrap: wrap; row-gap: 8px; }
+            .crm-app .crm-hdr-identity { flex: 1 1 100%; }
+            .crm-app .crm-hdr-status { flex: 1 1 auto; max-width: 100%; overflow-x: auto; padding: 0; scrollbar-width: none; }
+            .crm-app .crm-hdr-status::-webkit-scrollbar { display: none; }
+            .crm-app .crm-hdr-tools { margin-left: auto; }
+
+            /* iOS zooms into fields under 16px — never on the phone. */
+            .crm-app input, .crm-app textarea, .crm-app select { font-size: 16px !important; }
+            .crm-app .crm-enter-hint { display: none; }
+
+            /* Mail rows: date under the subject instead of a third column. */
+            .crm-app .crm-mail-row, .crm-app .crm-mail-msg {
+                grid-template-columns: 20px minmax(0, 1fr) 28px !important;
+            }
+            .crm-app .crm-mail-row > :nth-child(3), .crm-app .crm-mail-msg > :nth-child(3) {
+                grid-column: 2; grid-row: 2; justify-self: start;
+            }
+        }

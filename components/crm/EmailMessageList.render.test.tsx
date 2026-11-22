@@ -66,4 +66,16 @@ describe('EmailMessageList render', () => {
     expect(ta).not.toBeNull()
     expect(ta?.value).toContain('Ciao Chiara')          // Consular prefill via fallback, no setState-in-render
   })
+
+  // 2026-11-13: every poll hands over a NEW activities array with the same rows;
+  // the contacts of each prospect must be fetched once, not once per poll.
+  it('does not refetch contacts when a poll delivers the same activities again', async () => {
+    await mount()
+    const contactCalls = () => (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => String(c[0]).endsWith('/contacts')).length
+    expect(contactCalls()).toBe(2)
+    await act(async () => {
+      root.render(<EmailMessageList activities={activities.map((a) => ({ ...a }))} prospects={prospects} onSelectProspect={() => {}} />)
+    })
+    expect(contactCalls()).toBe(2)
+  })
 })

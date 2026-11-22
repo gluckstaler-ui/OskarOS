@@ -14,12 +14,12 @@
  * the notes/amount_chf/lost_reason exclusion + voice-grounding live.
  */
 
-import { readFileSync } from 'fs'
-import { join } from 'path'
+import { readFileSync, appendFileSync, mkdirSync, existsSync, writeFileSync } from 'fs'
+import { join, dirname } from 'path'
 import { brainSpec, DEFAULT_BRAIN } from './models'
 import { bridgeManager, type BridgeOptions, type BridgeEvent } from './bridge-process-manager'
 import { CONSULAR_ALLOWED_TOOLS } from './mcp-config'
-import { CRM_SESSION_ID, getUserMemoryPath } from './memory/paths'
+import { CRM_SESSION_ID, getUserMemoryPath, getRawLogPath } from './memory/paths'
 import { makeToolCollector, type ToolCalls } from './mcp-tool-collector'
 import { extractBridgeUsage } from './bridge-usage'
 import { resolveConfig } from './session-config'
@@ -31,8 +31,10 @@ type AnyBridgeEvent = Parameters<typeof extractBridgeUsage>[0] extends (infer E)
 const CONSULAR_AGENT_FILE = join(process.cwd(), 'agents', 'CONSULAR-agent.md')
 
 // Per-session mutex — the __crm__ bridge has one stdin/stdout; concurrent
-// sends would interleave. Same pattern as cd-bridge-call.
-const inflight = new Map<string, Promise<unknown>>()
+// sends would interleave. Pinned to globalThis so Next.js route bundles and
+// the instrumentation.ts background sweep share the exact same lock.
+const globalForLocks = globalThis as unknown as { __oskarSessionLocks?: Map<string, Promise<unknown>> }
+const inflight = (globalForLocks.__oskarSessionLocks ??= new Map<string, Promise<unknown>>())
 function withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
   const prev = inflight.get(sessionId) || Promise.resolve()
   const next = prev.then(() => fn(), () => fn())
@@ -55,6 +57,28 @@ function buildConsularPrompt(): string {
   return portrait
     ? `${identity}\n\n---\n# Filippo — current portrait (db/user.md)\n\n${portrait}`
     : identity
+}
+
+/**
+ * Raw turn log (Ralph 2026-10-25): every Consular turn — the directive or
+ * chat message in, the reply out — is appended verbatim to
+ * `db/logs/SESSION-<YYYY-MM>.md` (getRawLogPath for __crm__). SESSION.md is
+ * the Consular's own condensed log; this file is the record nobody edits.
+ */
+function logConsularTurn(role: 'user' | 'assistant', content: string, meta: string): void {
+  try {
+    const logPath = getRawLogPath(CRM_SESSION_ID)
+    if (!existsSync(logPath)) {
+      mkdirSync(dirname(logPath), { recursive: true })
+      writeFileSync(logPath, `# Consular — raw turn log ${new Date().toISOString().slice(0, 7)}\n` +
+        `Every turn verbatim, appended by lib/consular-bridge-call.ts · condensed log: db/SESSION.md\n\n`, 'utf-8')
+    }
+    const stamp = new Date().toISOString().replace('T', ' ').slice(0, 19)
+    const sender = role === 'user' ? 'User → Consular' : 'Consular → User'
+    appendFileSync(logPath, `\n---\n## ${sender} | ${stamp}${meta ? ` | ${meta}` : ''}\n\n${content.trimEnd()}\n`, 'utf-8')
+  } catch (err) {
+    console.warn('[consular-bridge] raw log append failed (non-fatal):', err)
+  }
 }
 
 export interface ConsularCallResult {
@@ -99,6 +123,8 @@ export async function callConsularBridge(
 
   return withSessionLock(CRM_SESSION_ID, async () => {
     const start = Date.now()
+    const tag = (content.match(/^\[OSKAR-SYSTEM [A-Z-]+\]/) || [''])[0]
+    logConsularTurn('user', content, tag)
     const events: BridgeEvent[] = []
     let text = ''
     let wireModel: string | null = null
@@ -145,6 +171,10 @@ export async function callConsularBridge(
       console.warn('[consular-bridge] usage record failed (non-fatal):', err)
     }
 
+    const toolsUsed = events
+      .filter(e => e.type === 'assistant')
+      .flatMap(e => (e.message?.content ?? []).filter((b: { type: string }) => b.type === 'tool_use').map((b: { name?: string }) => b.name || '?'))
+    logConsularTurn('assistant', text || '(no text)', [wireModel, toolsUsed.length ? `tools: ${toolsUsed.join(', ')}` : '', `${Math.round((Date.now() - start) / 1000)}s`].filter(Boolean).join(' · '))
     return { text, events, toolCalls: toolCollector.getToolCalls(), durationMs: Date.now() - start, model: wireModel }
   })
 }

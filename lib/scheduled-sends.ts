@@ -184,7 +184,7 @@ async function fireOne(row: ScheduledSend): Promise<void> {
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
 }
 
-async function tick(): Promise<void> {
+export async function tick(): Promise<void> {
   const now = new Date().toISOString()
   const due = db().prepare(`
     SELECT * FROM scheduled_sends WHERE status = 'pending' AND send_at <= ? ORDER BY send_at ASC
@@ -216,8 +216,22 @@ export function startScheduledSendTicker(): void {
   const g = globalThis as { __scheduledSendTicker?: ReturnType<typeof setInterval> }
   if (g.__scheduledSendTicker) return
   g.__scheduledSendTicker = setInterval(() => {
-    void tick().catch((err) => console.warn('[scheduled-sends] tick failed:', err))
+    // Loaded when the timer fires, so an edit to this file or anything it imports is live
+    // without a server restart (2026-11-15).
+    void import('./scheduled-sends').then((m) => m.tick())
+      .catch((err) => console.warn('[scheduled-sends] tick failed:', err))
   }, TICK_MS)
   g.__scheduledSendTicker.unref?.()
   console.log('[scheduled-sends] ticker started (every 20s)')
+}
+
+// A later load of this file replaces the running timer with one from the current code,
+// so a change to the timer itself needs no server restart either (2026-11-15).
+{
+  const g = globalThis as { __scheduledSendTicker?: ReturnType<typeof setInterval> }
+  if (g.__scheduledSendTicker) {
+    clearInterval(g.__scheduledSendTicker)
+    g.__scheduledSendTicker = undefined
+    startScheduledSendTicker()
+  }
 }

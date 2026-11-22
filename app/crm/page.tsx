@@ -46,6 +46,30 @@ import { DEFAULT_BRAIN, switchFromConfig, type ModelSwitch } from '@/lib/models'
 import { CrmLogo } from '@/components/crm/CrmLogo'
 import { CrmTabs, type CrmNavKey } from '@/components/crm/CrmTabs'
 import { CrmRightActions } from '@/components/crm/CrmRightActions'
+import { MessageSquare, MessageCircle, Mail, Rocket, type LucideIcon } from 'lucide-react'
+
+// ── Phone layout (Ralph 2026-11-04, responsive /crm blueprint) ──────────────
+// Below 768px the page shows ONE section at a time; a bottom bar switches
+// between them. Defined once, used by the header title AND the bottom bar.
+type PhonePane = 'chat' | 'wa' | 'mail' | 'deck'
+const PHONE_PANES: { key: PhonePane; label: string; icon: LucideIcon }[] = [
+  { key: 'chat', label: 'Chat', icon: MessageSquare },
+  { key: 'wa', label: 'WhatsApp', icon: MessageCircle },
+  { key: 'mail', label: 'E-Mail', icon: Mail },
+  { key: 'deck', label: 'Flight Deck', icon: Rocket },
+]
+
+function useIsPhone(): boolean {
+  const [isPhone, setIsPhone] = useState(false)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const apply = () => setIsPhone(mq.matches)
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [])
+  return isPhone
+}
 
 const CHAT_STORAGE_KEY = 'oskar-crm-react-chat-v1'
 
@@ -235,6 +259,42 @@ export default function CrmPage() {
   const [filter, setFilter] = useState<string>('overdue')
   const [search, setSearch] = useState<string>('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  // Phone sections (Ralph 2026-11-04). openPane switches the section, closes
+  // an open card, and for wa/mail points the list filter at that channel so
+  // the existing message lists (with their reply boxes) ARE the section.
+  const isPhone = useIsPhone()
+  const [phonePane, setPhonePane] = useState<PhonePane>('chat')
+  const openPane = useCallback((key: PhonePane) => {
+    setPhonePane(key)
+    setSelectedId(null)
+    if (key === 'wa') setFilter('activity:WhatsApp')
+    if (key === 'mail') setFilter('activity:Email')
+  }, [])
+
+  // ?prospect=P021 opens that card on load — the Consular writes lead names as
+  // [Name](/crm?prospect=ID) links (agents/CONSULAR-agent.md); the same URL
+  // works pasted into a browser.
+  useEffect(() => {
+    try {
+      const id = new URL(window.location.href).searchParams.get('prospect')
+      if (id) { setView('overview'); setSelectedId(id) }
+    } catch { /* SSR / malformed URL */ }
+  }, [])
+
+  // Capture-phase click on the chat wrapper: a [Name](/crm?prospect=ID) link
+  // opens the card in place instead of navigating the whole page.
+  const onChatClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const a = (e.target as HTMLElement).closest('a')
+    if (!a) return
+    const href = a.getAttribute('href') || ''
+    const m = href.match(/^(?:https?:\/\/[^/]+)?\/crm\?(?:.*&)?prospect=([^&#]+)/)
+    if (!m) return
+    e.preventDefault()
+    e.stopPropagation()
+    setView('overview')
+    setSelectedId(decodeURIComponent(m[1]))
+  }, [])
   // Ralph 2026-06-09 — matches the shared TopBar's billing mode union. SMPL
   // was retired the same day as the slot refactor (no surface emits it; the
   // backend routes still accept it for legacy compatibility but the pill is
@@ -486,15 +546,44 @@ export default function CrmPage() {
     window.location.href = `/admin.html?view=${encodeURIComponent(key)}`
   }
 
+  // Phone bottom-bar counts: WhatsApp = senders whose latest WhatsApp message
+  // is inbound (unanswered); Flight Deck = entries the Consular pushed.
+  const activeDeck = deckData ?? deriveBaselineDeck(prospects)
+  const waUnanswered = useMemo(() => {
+    const latest = new Map<string, string>()
+    for (const a of activities) {
+      if (a.type !== 'WhatsApp In' && a.type !== 'WhatsApp Out') continue
+      const prev = latest.get(a.prospect_id)
+      if (!prev || a.timestamp > prev) latest.set(a.prospect_id, a.timestamp)
+    }
+    let n = 0
+    for (const [pid, ts] of latest) {
+      const last = activities.find((a) => a.prospect_id === pid && a.timestamp === ts && (a.type === 'WhatsApp In' || a.type === 'WhatsApp Out'))
+      if (last?.type === 'WhatsApp In') n++
+    }
+    return n
+  }, [activities])
+  const paneCounts: Partial<Record<PhonePane, number>> = { wa: waUnanswered, deck: activeDeck.pushed.length }
+  const paneLabel = PHONE_PANES.find((p) => p.key === phonePane)?.label ?? ''
+
   return (
     <>
+      {/* ── PHONE HEADER (< 768) — logo + the open section's name. The shared
+          TopBar is hidden by CSS at this width (.crm-topbar). ─────────────── */}
+      {isPhone && (
+        <div className="crm-mbar">
+          <CrmLogo />
+          <span className="crm-mbar-title">{paneLabel}</span>
+        </div>
+      )}
+
       {/* ── TOP BAR ────────────────────────────────────────────────────────────
           Ralph 2026-06-09 — CRM now mounts the SHARED <TopBar> with its own
           slot fills (CrmLogo / CrmTabs / CrmRightActions). Same component
           Studio uses; the previously hand-rolled header is gone. The gauge,
           billing/model/theme pills, and Order 66 button live inside TopBar
           and behave identically across both surfaces. */}
-      <div className="bento-card" style={{ flexShrink: 0, height: 56 }}>
+      <div className="bento-card crm-topbar" style={{ flexShrink: 0, height: 56 }}>
         <TopBar
           sessionId="__crm__"
           billingMode={billingMode}
@@ -524,7 +613,11 @@ export default function CrmPage() {
       {/* ── MAIN ───────────────────────────────────────────────────────────── */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 'var(--gap-app, 20px)' }}>
         {view === 'overview' ? (
-          <div className={`fp-grid${selectedProspect ? ' is-card-open' : ''}${deckCollapsed ? ' is-deck-collapsed' : ''}`} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <div
+            className={`fp-grid${selectedProspect ? ' is-card-open' : ''}${deckCollapsed ? ' is-deck-collapsed' : ''}`}
+            data-pane={isPhone ? phonePane : undefined}
+            style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}
+          >
             {/* LEFT — triage rail */}
             <TriageRail
               prospects={prospects}
@@ -626,22 +719,20 @@ export default function CrmPage() {
                 Falls back to the live overdue queue until the Consular drives one.
                 The chat below stays the studio ConversationPanel. */}
             <div className="fp-right">
-              {(() => {
-                const activeDeck = deckData ?? deriveBaselineDeck(prospects)
-                return (
-                  <FlightDeckHost
-                    pushed={activeDeck.pushed}
-                    queueCount={activeDeck.queueCount}
-                    theme={theme}
-                    collapsed={deckCollapsed}
-                    onToggleCollapse={toggleDeck}
-                    onExecute={(a) => { if (a.leadId) setSelectedId(a.leadId) }}
-                    onOpenLead={(id) => { if (id) setSelectedId(id) }}
-                    onShowQueue={() => { setFilter('overdue'); setSelectedId(null) }}
-                  />
-                )
-              })()}
-              <div style={{ flex: 1, minHeight: 0 }}>
+              <FlightDeckHost
+                pushed={activeDeck.pushed}
+                queueCount={activeDeck.queueCount}
+                theme={theme}
+                // Phone: the deck is its own full-screen section — never
+                // collapsed, no header (bare); the bottom bar names it.
+                collapsed={isPhone ? false : deckCollapsed}
+                bare={isPhone}
+                onToggleCollapse={toggleDeck}
+                onExecute={(a) => { if (a.leadId) setSelectedId(a.leadId) }}
+                onOpenLead={(id) => { if (id) setSelectedId(id) }}
+                onShowQueue={() => { setFilter('overdue'); setSelectedId(null) }}
+              />
+              <div className="fp-chat" style={{ flex: 1, minHeight: 0 }} onClickCapture={onChatClick}>
                 <ConversationPanel
                   messages={messages}
                   onSendMessage={handleSend}
@@ -679,6 +770,29 @@ export default function CrmPage() {
           </div>
         )}
       </div>
+
+      {/* ── PHONE BOTTOM BAR (< 768) — four sections, one lit. Counts:
+          WhatsApp = unanswered senders, Flight Deck = pushed entries. ─────── */}
+      {isPhone && view === 'overview' && (
+        <nav className="crm-mnav" aria-label="Sections">
+          {PHONE_PANES.map(({ key, label, icon: Icon }) => {
+            const count = paneCounts[key]
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`crm-mnav-btn${phonePane === key ? ' is-active' : ''}`}
+                onClick={() => openPane(key)}
+                aria-pressed={phonePane === key}
+              >
+                <Icon width={20} height={20} />
+                <span className="crm-mnav-lbl">{label}</span>
+                {typeof count === 'number' && count > 0 && <span className="crm-mnav-count">{count}</span>}
+              </button>
+            )
+          })}
+        </nav>
+      )}
 
       {/* Order 66 cinematic — opens the /api/order66 SSE on the __crm__ session
           (kills the Consular bridge, runs the two Sages, signals respawn).

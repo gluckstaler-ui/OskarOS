@@ -80,9 +80,12 @@ interface Props {
    *  When collapsed, the deck renders header-only so the chat below grows. */
   collapsed?: boolean
   onToggleCollapse?: () => void
+  /** Phone (Ralph 2026-11-04): no header, cards fill the section — the bottom
+   *  bar already names the section, so the deck's own chrome is noise. */
+  bare?: boolean
 }
 
-export function FlightDeckHost({ theme, pushed, queueCount, onExecute, onOpenLead, onShowQueue, collapsed, onToggleCollapse }: Props) {
+export function FlightDeckHost({ theme, pushed, queueCount, onExecute, onOpenLead, onShowQueue, collapsed, onToggleCollapse, bare }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let cancelled = false
@@ -100,10 +103,11 @@ export function FlightDeckHost({ theme, pushed, queueCount, onExecute, onOpenLea
           onShowQueue,
           collapsed,
           onToggleCollapse,
+          bare,
         })
       })
       .catch((e) => console.error('[FlightDeckHost] load/render failed:', e))
     return () => { cancelled = true }
-  }, [theme, pushed, queueCount, onExecute, onOpenLead, onShowQueue, collapsed, onToggleCollapse])
+  }, [theme, pushed, queueCount, onExecute, onOpenLead, onShowQueue, collapsed, onToggleCollapse, bare])
   return <div id={MOUNT_ID} ref={ref} />
 }

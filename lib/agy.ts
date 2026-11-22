@@ -1,34 +1,32 @@
 // ============================================================================
 // lib/agy.ts — the Antigravity CLI (`agy`, ~/.local/bin/agy) as Oskar's Gemini runtime (Ralph 2026-10-26).
 // When the model switch is on GEMINI, the big brain (Consular, CD — lib/bridge-process-manager.ts) and the
-// WebDev padawan (lib/webdev.ts) run Gemini 4 Argon through it instead of the Claude CLI.
+// WebDev padawan (lib/webdev.ts) run Gemini (brain Neon, padawan Hydrogen) through it instead of the Claude CLI.
 //   · agy has no system-prompt flag: the prompt is the body of a custom agent file
 //     `.agents/agents/<name>.md` in the workspace (git-ignored, removed when the run ends);
 //   · the same file declares Oskar's MCP server for this session and role — agy 1.4.7 sends `${VAR}` in MCP
 //     headers literally, so each agent carries its own URL (the one ensureMcpConfig builds for the Claude CLI);
 //   · its stream-json (init / step_update / result) is translated into the Claude CLI's stream-json, so every
 //     reader (bridge callers, tool collectors, WebDev's build_done parser) works unchanged;
-//   · permissions come from ~/.gemini/antigravity-cli/settings.json (toolPermission always-proceed, Ralph);
-//   · it signs in with Oskar's Vertex service account (agyEnv), because Oskar runs under cron and can't read the keychain.
+//   · permissions come from ~/.gemini/antigravity-cli/settings.json; in print mode nothing waits for approval
+//     (tested 2026-11-18: node, curl, sqlite3 outside the allow list ran without a stop);
+//   · it signs in with Ralph's Gemini subscription, see agyEnv. The sign-in must be made from Oskar's own process
+//     (Oskar runs from cron; a sign-in from a desktop Terminal is not visible to it). To repeat it: from Oskar's
+//     process run `agy acp --login`, give Ralph the printed link in a code block, feed his code to the same waiting
+//     process, then `agy -p "ok" --model gemini-4-neon-high`. No restart (2026-11-21, done by the Consular).
 // ============================================================================
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { ensureMcpConfig, MCP_SERVER_NAME, type AgentRole } from './mcp-config'
-import { VERTEX_KEY_FILE, vertexAccount } from './vertex'
 
-/** Environment for every agy run: it signs in with Oskar's Vertex service account (ADC, billed to the key's Cloud
- *  project), not with the subscription login. That login lives in the login keychain, which processes started by
- *  cron — Oskar — can't read ("Print mode: silent auth failed", 2026-10-26). Without the key file agy falls back
- *  to the keychain login. */
+/** Extra environment for every agy run: none — agy signs in with Ralph's Gemini subscription (keychain login),
+ *  billed to the subscription (Ralph 2026-11-18). Measured the same day, same 3-command task in Oskar's exact
+ *  invocation: subscription Gemini 4 Argon High 34 s; Vertex (service account, `us`) Carbon High stalled twice
+ *  (no final answer at 240 s / 420 s), Argon High through Vertex also unfinished at 240 s. The practice mini
+ *  stays on Vertex (its own fork). The subscription has no Gemini 4 Carbon — the brain is Neon since 2026-11-21
+ *  (lib/models.ts). */
 export function agyEnv(): Record<string, string> {
-  const account = vertexAccount()
-  if (!account) return {}
-  return {
-    AGY_ADC_AUTH: 'true',
-    GOOGLE_APPLICATION_CREDENTIALS: VERTEX_KEY_FILE,
-    GOOGLE_CLOUD_QUOTA_PROJECT: account.projectId,
-    GOOGLE_CLOUD_LOCATION: 'eu',   // fastest of global/eu/us for Gemini 4 Argon (4 s vs 5–6.5 s, 2026-10-26)
-  }
+  return {}
 }
 
 /** The folder agy runs in: the real path. Oskar's cwd is the link /Oskar, which agy's project (the real

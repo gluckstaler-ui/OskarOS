@@ -20,6 +20,8 @@ const MIME: Record<string, string> = {
   '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.xls': 'application/vnd.ms-excel', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.zip': 'application/zip', '.txt': 'text/plain', '.csv': 'text/csv',
+  '.heic': 'image/heic', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.bmp': 'image/bmp',
+  '.mov': 'video/quicktime', '.m4a': 'audio/mp4', '.docm': 'application/vnd.ms-word.document.macroEnabled.12',
 }
 
 export async function GET(req: NextRequest) {
@@ -52,7 +54,8 @@ export async function GET(req: NextRequest) {
     headers: {
       'Content-Type': mime,
       'Content-Length': String(bytes.length),
-      'Content-Disposition': `inline; filename="${filename}"`,
+      // headers must be Latin-1: ASCII fallback plus the real (UTF-8) name per RFC 5987
+      'Content-Disposition': `inline; filename="${filename.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
       'Cache-Control': 'private, max-age=3600',
     },
   })
