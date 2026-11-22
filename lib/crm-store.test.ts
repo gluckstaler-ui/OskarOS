@@ -270,3 +270,90 @@ describe('Step 1.6 — inbound WhatsApp that crm.db refuses is parked, not lost'
     expect(readFileSync(buf, 'utf8')).not.toContain('WIN-1')
   })
 })
+
+describe('Step 1.7 — the store under real SQLite conditions', () => {
+  beforeEach(wipe)
+
+  it('updating a lead keeps its activities, contacts and draft (in place, never delete + insert)', async () => {
+    const p = await store.createProspect(id => prospectRow(id))
+    await store.appendActivity({ prospect_id: p.id, type: 'Note', notes: 'keep me' })
+    await store.addContact({ prospect_id: p.id, name: 'Anna' })
+    await store.upsertSuggestion({ prospect_id: p.id, channel: 'email', body: 'draft' })
+    const rowid = (id: string) => (boot.getDb().prepare('SELECT rowid AS r FROM prospects WHERE id = ?').get(id) as { r: number }).r
+    const before = rowid(p.id)
+    await store.updateProspect(p.id, { stage: 'Closing', notes: 'moved' })
+    expect(rowid(p.id)).toBe(before)
+    expect(store.readActivities(p.id)).toHaveLength(1)
+    expect(store.readContacts(p.id)).toHaveLength(1)
+    expect(store.readSuggestion(p.id, 'email')?.body).toBe('draft')
+  })
+
+  it('re-ingesting a pool row by its stable id updates it in place', async () => {
+    await store.ingestRawProspect({ id: 'R-seed-001', source: 'seed', name: 'First' })
+    const rowid = () => (boot.getDb().prepare(`SELECT rowid AS r FROM raw_prospects WHERE id = 'R-seed-001'`).get() as { r: number }).r
+    const before = rowid()
+    await store.ingestRawProspect({ id: 'R-seed-001', source: 'seed', name: 'Second' })
+    expect(rowid()).toBe(before)
+    expect(store.readRawProspect('R-seed-001')?.name).toBe('Second')
+  })
+
+  it('.immediate() takes the write lock at BEGIN; a deferred read does not', async () => {
+    const Database = (await import('./sqlite')).default
+    const path = join(ROOT, 'db', 'crm.db')
+    const a = new Database(path)
+    const b = new Database(path)
+    b.pragma('busy_timeout = 0')
+    try {
+      a.exec('BEGIN IMMEDIATE')
+      // b can still read (WAL), but cannot even BEGIN a write transaction.
+      expect(b.transaction(() => (b.prepare('SELECT COUNT(*) AS n FROM prospects').get() as { n: number }).n)()).toBe(0)
+      expect(() => b.transaction(() => 1).immediate()).toThrow(/locked|busy/i)
+      a.exec('ROLLBACK')
+      expect(b.transaction(() => 1).immediate()).toBe(1)
+    } finally { a.close(); b.close() }
+  })
+
+  it('busy_timeout: a write waits for another process holding the lock, then succeeds', async () => {
+    seedProspect('P001')
+    const { spawn } = await import('child_process')
+    const { existsSync } = await import('fs')
+    const path = join(ROOT, 'db', 'crm.db')
+    const marker = join(ROOT, 'holder-has-lock')
+    // A second PROCESS takes the write lock, says so through a file (written
+    // synchronously — a pipe write on macOS is not), holds the lock ~800 ms,
+    // writes a row, commits.
+    const holder = spawn(process.execPath, ['-e', `
+      const { DatabaseSync } = require('node:sqlite')
+      const db = new DatabaseSync(${JSON.stringify(path)})
+      db.exec('PRAGMA busy_timeout = 5000'); db.exec('BEGIN IMMEDIATE')
+      require('fs').writeFileSync(${JSON.stringify(marker)}, '1')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800)
+      db.exec("INSERT INTO activities (id, prospect_id, timestamp, type) VALUES ('A7000', 'P001', '2026', 'Note')")
+      db.exec('COMMIT'); db.close()
+    `])
+    const closed = new Promise(r => holder.on('close', r))
+    for (let i = 0; i < 300 && !existsSync(marker); i++) await new Promise(r => setTimeout(r, 10))
+    expect(existsSync(marker)).toBe(true)
+    const t0 = Date.now()
+    const mine = await store.appendActivity({ prospect_id: 'P001', type: 'Note', notes: 'waited' })
+    const waited = Date.now() - t0
+    await closed
+    expect(waited).toBeGreaterThan(300)          // it really waited for the lock…
+    expect(mine.id).toBe('A7001')                // …and read the other process's row inside its own transaction
+    expect(store.readActivities('P001').map(x => x.id).sort()).toEqual(['A7000', 'A7001'])
+  }, 15_000)
+
+  it('numbers: 50 writes at once never collide; a deleted middle number is never handed out again', async () => {
+    seedProspect('P001')
+    const made = await Promise.all(Array.from({ length: 50 }, (_, i) =>
+      store.appendActivity({ prospect_id: 'P001', type: 'Note', notes: String(i) })))
+    expect(new Set(made.map(a => a.id)).size).toBe(50)
+    expect(store.readActivities('P001')).toHaveLength(50)
+
+    const leads = []
+    for (let i = 0; i < 3; i++) leads.push(await store.createProspect(id => prospectRow(id)))
+    expect(leads.map(l => l.id)).toEqual(['P002', 'P003', 'P004'])
+    await store.removeProspect('P003')
+    expect((await store.createProspect(id => prospectRow(id))).id).toBe('P005')
+  })
+})

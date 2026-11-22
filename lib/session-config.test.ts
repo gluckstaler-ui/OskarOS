@@ -16,7 +16,7 @@ import {
 } from './session-config'
 import { existsSync, rmSync, mkdirSync, readdirSync } from 'fs'
 import { join } from 'path'
-import { GEMINI_WEBDEV_ID, SONNET_WEBDEV_ID } from './models'
+import { BRAIN_MODELS, GEMINI_WEBDEV_ID, SONNET_WEBDEV_ID } from './models'
 
 const TEST_SESSION_ID = '__test-session-config__'
 const TEST_SESSION_DIR = join(process.cwd(), 'public', TEST_SESSION_ID)
@@ -76,15 +76,15 @@ describe('writeSessionConfig', () => {
   })
 
   it('partial updates merge over existing values', () => {
-    writeSessionConfig(TEST_SESSION_ID, { webDevModel: 'claude-sonnet-4-6', billingMode: 'api' })
-    const second = writeSessionConfig(TEST_SESSION_ID, { webDevModel: 'claude-sonnet-4-6' })
-    expect(second.webDevModel).toBe('claude-sonnet-4-6')
+    writeSessionConfig(TEST_SESSION_ID, { webDevModel: SONNET_WEBDEV_ID, billingMode: 'api' })
+    const second = writeSessionConfig(TEST_SESSION_ID, { webDevModel: SONNET_WEBDEV_ID })
+    expect(second.webDevModel).toBe(SONNET_WEBDEV_ID)
     // billingMode preserved from the prior write
     expect(second.billingMode).toBe('api')
   })
 
   it('does not leave orphaned .tmp files after a successful write', () => {
-    writeSessionConfig(TEST_SESSION_ID, { webDevModel: 'claude-sonnet-4-6' })
+    writeSessionConfig(TEST_SESSION_ID, { webDevModel: SONNET_WEBDEV_ID })
     const files = readdirSync(TEST_SESSION_DIR)
     const tmps = files.filter((f) => f.endsWith('.tmp'))
     expect(tmps).toEqual([])
@@ -93,25 +93,25 @@ describe('writeSessionConfig', () => {
 
 describe('resolveConfig — 3-tier precedence', () => {
   it('override wins over file value', () => {
-    writeSessionConfig(TEST_SESSION_ID, { cdModel: 'claude-opus-5' })
+    writeSessionConfig(TEST_SESSION_ID, { cdModel: BRAIN_MODELS.opus.id })
     const resolved = resolveConfig(
       'cdModel',
-      'claude-opus-5',  // override
+      BRAIN_MODELS.opus.id,  // override
       TEST_SESSION_ID,
-      'claude-opus-5',  // default — should be ignored
+      BRAIN_MODELS.opus.id,  // default — should be ignored
     )
-    expect(resolved).toBe('claude-opus-5')
+    expect(resolved).toBe(BRAIN_MODELS.opus.id)
   })
 
   it('file wins over default when override is undefined', () => {
-    writeSessionConfig(TEST_SESSION_ID, { cdModel: 'claude-opus-5' })
+    writeSessionConfig(TEST_SESSION_ID, { cdModel: BRAIN_MODELS.opus.id })
     const resolved = resolveConfig(
       'cdModel',
       undefined,
       TEST_SESSION_ID,
-      'claude-opus-5',
+      BRAIN_MODELS.opus.id,
     )
-    expect(resolved).toBe('claude-opus-5')
+    expect(resolved).toBe(BRAIN_MODELS.opus.id)
   })
 
   it('default wins when neither override nor file specifies a non-default value', () => {
@@ -121,26 +121,26 @@ describe('resolveConfig — 3-tier precedence', () => {
       'cdModel',
       undefined,
       TEST_SESSION_ID,
-      'claude-opus-5',  // caller-specified default differs from schema default
+      BRAIN_MODELS.opus.id,  // caller-specified default differs from schema default
     )
-    expect(resolved).toBe('claude-opus-5')
+    expect(resolved).toBe(BRAIN_MODELS.opus.id)
   })
 
   it('treats null override the same as undefined', () => {
-    writeSessionConfig(TEST_SESSION_ID, { cdModel: 'claude-opus-5' })
+    writeSessionConfig(TEST_SESSION_ID, { cdModel: BRAIN_MODELS.opus.id })
     const resolved = resolveConfig(
       'cdModel',
       null,
       TEST_SESSION_ID,
-      'claude-opus-5',
+      BRAIN_MODELS.opus.id,
     )
-    expect(resolved).toBe('claude-opus-5')
+    expect(resolved).toBe(BRAIN_MODELS.opus.id)
   })
 })
 
 describe('resolveWebDevExecution — combo helper', () => {
   it('returns both fields with override precedence', () => {
-    writeSessionConfig(TEST_SESSION_ID, { webDevModel: 'claude-sonnet-4-6', webDevMode: 'cli' })
+    writeSessionConfig(TEST_SESSION_ID, { webDevModel: SONNET_WEBDEV_ID, webDevMode: 'cli' })
     const result = resolveWebDevExecution(
       { mode: 'api', model: GEMINI_WEBDEV_ID },
       TEST_SESSION_ID,
@@ -150,9 +150,9 @@ describe('resolveWebDevExecution — combo helper', () => {
   })
 
   it('falls back to file when no override', () => {
-    writeSessionConfig(TEST_SESSION_ID, { webDevModel: 'claude-sonnet-4-6', webDevMode: 'api' })
+    writeSessionConfig(TEST_SESSION_ID, { webDevModel: SONNET_WEBDEV_ID, webDevMode: 'api' })
     const result = resolveWebDevExecution(undefined, TEST_SESSION_ID)
-    expect(result.model).toBe('claude-sonnet-4-6')
+    expect(result.model).toBe(SONNET_WEBDEV_ID)
     expect(result.mode).toBe('api')
   })
 

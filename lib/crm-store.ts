@@ -223,6 +223,19 @@ function nextNumericId(db: ReturnType<typeof getDb>, prefix: IdPrefix): string {
   return `${prefix}${String(Number(row.n) + 1).padStart(ID_PAD[prefix], '0')}`
 }
 
+/** The event line for a row that is ALREADY committed to crm.db (every write
+ *  here commits first). crm.db is the home; the line is the sync feed. If the
+ *  line fails, the write stands and the failure is logged loudly: throwing
+ *  would tell the caller "failed" about a row that is stored and invite a
+ *  duplicate retry (Step 1.7, 2026-11-22). */
+async function logEvent(event: Event): Promise<void> {
+  try {
+    await appendEvent(event)
+  } catch (err) {
+    console.error(`[crm-store] ${event.entity} ${event.entity_id} is stored in crm.db, but its sync event line failed — it will not reach the other node through event sync:`, err)
+  }
+}
+
 /** Run `fn` as one write transaction (BEGIN IMMEDIATE); returns what `fn` returns. */
 function inWriteTx<T>(db: ReturnType<typeof getDb>, fn: () => T): T {
   return db.transaction(fn).immediate()
@@ -291,7 +304,7 @@ export async function createProspect(build: (id: string) => Prospect): Promise<P
     writeProspectToDb(db, row)
     return row
   })
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'system',
     entity: 'prospect',
     entity_id: p.id,
@@ -326,7 +339,7 @@ export async function updateProspect(id: string, patch: Partial<Prospect>): Prom
   })
   if (!done) return null
   for (const c of done.changes) {
-    await appendEvent(makeEvent({
+    await logEvent(makeEvent({
       actor: 'system', entity: 'prospect', entity_id: id, op: 'update', field: c.field, prev: c.before, next: c.after,
     }))
   }
@@ -492,7 +505,7 @@ export async function ingestRawProspect(
     writeRawProspectToDb(db, r)
     return r
   })
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'system', entity: 'raw_prospect', entity_id: row.id, op: 'insert', payload: { ...row },
   }))
   return row
@@ -533,7 +546,7 @@ export async function patchRawProspect(id: string, patch: Partial<RawProspect>):
     }
   })
   for (const [field, value] of fields) {
-    await appendEvent(makeEvent({
+    await logEvent(makeEvent({
       actor: 'system', entity: 'raw_prospect', entity_id: id, op: 'update', field, next: value ?? null,
     }))
   }
@@ -638,7 +651,7 @@ export async function appendActivity(input: {
   const row = written.row
 
   // The event line follows the committed row.
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: row.user_id || 'system',
     entity: 'activity',
     entity_id: row.id,
@@ -708,7 +721,7 @@ export async function upsertSuggestion(input: {
       body = excluded.body, subject = excluded.subject,
       in_reply_to = excluded.in_reply_to, created_at = excluded.created_at
   `).run(row as unknown as Record<string, unknown>)
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: input.actor || 'consular',
     entity: 'suggestion',
     entity_id: row.prospect_id,
@@ -725,7 +738,7 @@ export async function deleteSuggestion(
 ): Promise<void> {
   const db = getDb()
   db.prepare(`DELETE FROM suggestions WHERE prospect_id = ? AND channel = ?`).run(prospect_id, channel)
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: actor || 'Filippo',
     entity: 'suggestion',
     entity_id: prospect_id,
@@ -794,7 +807,7 @@ export async function updateWaStatusByMessageId(
   }
 
   db.prepare('UPDATE activities SET wa_status = ? WHERE id = ?').run(status, String(existing.id))
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'system',
     entity: 'activity',
     entity_id: String(existing.id),
@@ -830,7 +843,7 @@ export async function updateMediaByMessageId(
   db.prepare('UPDATE activities SET media_path = ?, media_mime = ? WHERE id = ?')
     .run(nextPath, nextMime, id)
   if (media_path) {
-    await appendEvent(makeEvent({
+    await logEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: id,
@@ -841,7 +854,7 @@ export async function updateMediaByMessageId(
     }))
   }
   if (media_mime) {
-    await appendEvent(makeEvent({
+    await logEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: id,
@@ -880,7 +893,7 @@ export async function updateActivity(
     db.prepare(`UPDATE activities SET ${setClause} WHERE id = ?`).run(...values, id)
   }
   for (const u of updates) {
-    await appendEvent(makeEvent({
+    await logEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: id,
@@ -903,7 +916,7 @@ export async function removeActivity(id: string): Promise<Activity | null> {
 
   // Hard delete (matches prior behavior). soft_delete is reserved for sync.
   db.prepare('DELETE FROM activities WHERE id = ?').run(id)
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'system',
     entity: 'activity',
     entity_id: id,
@@ -934,7 +947,7 @@ export async function removeProspect(id: string): Promise<{
 
   // 2. Event lines: the prospect, then each cascaded activity (so a replay
   //    on another node matches this state).
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'system',
     entity: 'prospect',
     entity_id: id,
@@ -942,7 +955,7 @@ export async function removeProspect(id: string): Promise<{
     prev: existing,
   }))
   for (const a of acts) {
-    await appendEvent(makeEvent({
+    await logEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: a.id,
@@ -1086,7 +1099,7 @@ export async function addContact(input: {
   })
 
   // The event line follows the committed row.
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'Filippo',
     entity: 'contact',
     entity_id: row.id,
@@ -1121,7 +1134,7 @@ export async function updateContactField(
     ? (next ? 1 : 0)
     : (next === null || next === undefined ? null : String(next))
   db.prepare(`UPDATE contacts SET ${field} = ? WHERE id = ?`).run(coerced, id)
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'Filippo',
     entity: 'contact',
     entity_id: id,
@@ -1139,7 +1152,7 @@ export async function removeContact(id: string): Promise<Contact | null> {
   if (!existing) return null
 
   db.prepare('DELETE FROM contacts WHERE id = ?').run(id)
-  await appendEvent(makeEvent({
+  await logEvent(makeEvent({
     actor: 'Filippo',
     entity: 'contact',
     entity_id: id,

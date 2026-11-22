@@ -98,7 +98,20 @@ function assertEnvelopeShape(event: Event): void {
  *
  * Async because of proper-lockfile.
  */
-export async function appendEvent(event: Event): Promise<void> {
+// One append at a time inside this process (Step 1.7, 2026-11-22). The file
+// lock (proper-lockfile: 5 retries over about a second) is there for OTHER
+// processes; 50 writers inside this one fought over it and some failed with
+// "Lock file is already being held". Queued on globalThis so a dev hot
+// reload keeps one queue.
+const appendQueueHolder = globalThis as typeof globalThis & { __oskarEventAppendQueue?: Promise<unknown> }
+
+export function appendEvent(event: Event): Promise<void> {
+  const run = (appendQueueHolder.__oskarEventAppendQueue ?? Promise.resolve()).then(() => appendEventLocked(event))
+  appendQueueHolder.__oskarEventAppendQueue = run.catch(() => { /* the caller gets the error */ })
+  return run
+}
+
+async function appendEventLocked(event: Event): Promise<void> {
   assertEnvelopeShape(event)
   const line = JSON.stringify(event) + '\n'
   // Ensure the file exists before locking (lockfile.lock on a non-existent

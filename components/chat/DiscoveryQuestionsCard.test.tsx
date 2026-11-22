@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest'
-import { render, fireEvent, screen } from '@testing-library/react'
+import { render, fireEvent, screen } from '../../lib/test-dom'
 import { DiscoveryQuestionsCard } from './DiscoveryQuestionsCard'
 
 describe('DiscoveryQuestionsCard — legacy string[] shape', () => {

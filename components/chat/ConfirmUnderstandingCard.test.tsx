@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest'
-import { render, fireEvent, screen } from '@testing-library/react'
+import { render, fireEvent, screen } from '../../lib/test-dom'
 import { ConfirmUnderstandingCard } from './ConfirmUnderstandingCard'
 
 describe('ConfirmUnderstandingCard', () => {
