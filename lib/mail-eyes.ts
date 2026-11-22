@@ -829,12 +829,15 @@ export async function fetchMailBody(folder: string, uid: number): Promise<MailBo
 
 // ─── the sweep: serialized, joinable, failure is a first-class phase ─────────
 
-let running: Promise<SweepProgress> | null = null
+// On globalThis (Step 1.4): a dev hot reload re-runs this module, and a
+// module-level `let` would forget the sweep still running and start a second.
+const sweepHolder = globalThis as typeof globalThis & { __oskarMailSweep?: { running: Promise<SweepProgress> | null } }
+const sweep = (sweepHolder.__oskarMailSweep ??= { running: null })
 
 export function sweepMail(opts: { backfill?: boolean } = {}): Promise<SweepProgress> {
-  if (running) return running          // join semantics — never a stacked sweep
-  running = doSweep(opts).finally(() => { running = null })
-  return running
+  if (sweep.running) return sweep.running          // join semantics — never a stacked sweep
+  sweep.running = doSweep(opts).finally(() => { sweep.running = null })
+  return sweep.running
 }
 
 /** Every known client address — the download filter (Filippo 2026-07-13:

@@ -73,8 +73,11 @@ interface InboundRow {
 
 // Per-prospect serialization: the debounce timer and the heartbeat can both
 // reach for the same prospect — the second caller waits, then finds the
-// watermark already advanced and no-ops.
-const inflight = new Map<string, Promise<void>>()
+// watermark already advanced and no-ops. Kept on globalThis (Step 1.4): a
+// dev hot reload re-runs this module, and a fresh Map would let a second
+// turn start for a prospect whose first turn is still running.
+const inflightHolder = globalThis as typeof globalThis & { __oskarAutoRespondInflight?: Map<string, Promise<void>> }
+const inflight = (inflightHolder.__oskarAutoRespondInflight ??= new Map<string, Promise<void>>())
 
 export function runAutoRespond(prospectId: string): Promise<void> {
   const prev = inflight.get(prospectId) || Promise.resolve()

@@ -43,8 +43,11 @@ import {
   mediaInfoFromMessage,
   skipReason,
 } from './wa-routing.mjs'
-import { dispatchInboundToCrm, type InboundPayload } from './wa-inbound-dispatch'
-import { updateWaStatusByMessageId } from './crm-store'
+// The two CRM handlers are imported on each call, not at the top (Step 1.4,
+// 2026-11-22): the socket's listeners are closures made once at boot, so a
+// top-level import kept the boot-time copy of these modules for the life of
+// the process and later edits to them never reached inbound WhatsApp.
+import type { InboundPayload } from './wa-inbound-dispatch'
 
 // ─── Paths ──────────────────────────────────────────────────────────────────
 //
@@ -736,7 +739,8 @@ class WaRuntime {
           lidLookup: (jid: string) => this.lidPhoneMap.get(lidBase(jid) ?? ''),
           mediaPath: media?.mediaPath,
           mediaMime: media?.mediaMime,
-          dispatcher: async (payload: InboundPayload) => dispatchInboundToCrm(payload),
+          dispatcher: async (payload: InboundPayload) =>
+            (await import('./wa-inbound-dispatch')).dispatchInboundToCrm(payload),
         })
         if (result.outcome === 'matched') {
           const today = new Date().toISOString().slice(0, 10)
@@ -769,7 +773,7 @@ class WaRuntime {
           : null
         if (!status) continue
         try {
-          await updateWaStatusByMessageId(wa_message_id, status)
+          await (await import('./crm-store')).updateWaStatusByMessageId(wa_message_id, status)
         } catch (err) {
           this.pushLog('warn', `wa-status update failed: ${String((err as Error)?.message ?? err)}`)
         }

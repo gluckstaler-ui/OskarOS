@@ -263,7 +263,10 @@ export function cancelJob(jobId: string): BuildJob | undefined {
 // withWebdevMutex() — CD still sees all N jobIds up-front (so she can
 // monitor / cancel any of them); the actual spawns run one at a time.
 
-const webdevChains = new Map<string, Promise<unknown>>()
+// On globalThis (Step 1.4): a dev hot reload re-runs this module, and a fresh
+// Map would let a new runner start beside one that is still spawning.
+const webdevHolder = globalThis as typeof globalThis & { __oskarWebdevChains?: Map<string, Promise<unknown>> }
+const webdevChains = (webdevHolder.__oskarWebdevChains ??= new Map<string, Promise<unknown>>())
 
 export function withWebdevMutex<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
   const prev = webdevChains.get(sessionId) || Promise.resolve()
