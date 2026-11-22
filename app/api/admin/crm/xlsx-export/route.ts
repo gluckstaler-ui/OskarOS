@@ -38,7 +38,8 @@ export async function GET() {
         owner, notes, created_at, standby_plan, lost_reason, sub_stage,
         address_strasse, address_plz, address_ort, uid_number, intel_json
       FROM prospects
-      ORDER BY id
+      -- By number, not text: as text P1000 would sort before P999.
+      ORDER BY CAST(substr(id, 2) AS INTEGER), id
     `).all()
 
     const activities = db.prepare(`
@@ -48,7 +49,8 @@ export async function GET() {
         wa_message_id, wa_status, media_path, media_mime
       FROM activities
       WHERE soft_deleted = 0
-      ORDER BY id
+      -- In time order; the id number breaks ties (as text A10000 < A9999).
+      ORDER BY timestamp, CAST(substr(id, 2) AS INTEGER), id
     `).all()
 
     const meta = [{

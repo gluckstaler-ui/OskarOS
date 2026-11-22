@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
   readSheet,
-  writeSheet,
+  createProspect,
   computeStageAgeMap,
   type Prospect,
   type ProspectStage,
@@ -31,22 +31,16 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as Partial<Prospect>
-    const existing = readSheet()
-    const usedIds = new Set(existing.map(p => p.id))
-    let n = existing.length + 1
-    let id = `P${String(n).padStart(3, '0')}`
-    while (usedIds.has(id)) {
-      n += 1
-      id = `P${String(n).padStart(3, '0')}`
-    }
     const now = new Date().toISOString()
-    // NOTE: every field in the Prospect interface MUST be present — writeSheet →
+    // NOTE: every field in the Prospect interface MUST be present — createProspect →
     // writeProspectToDb binds them as named SQL params (@address_strasse, …) and
     // better-sqlite3 throws "Missing named parameter" on any absent key. That
     // throw was previously SWALLOWED in writeProspectToDb, so an incomplete row
     // here returned 200 but never persisted (the "can't create a lead" bug,
     // Ralph 2026-05-31). Keep this object in lockstep with the interface.
-    const newRow: Prospect = {
+    // The id (highest P-number in crm.db + 1) is allocated by createProspect
+    // in the same transaction as the insert.
+    const newRow: Prospect = await createProspect((id) => ({
       id,
       company: body.company ?? '',
       contact_name: body.contact_name ?? '',
@@ -74,8 +68,7 @@ export async function POST(req: NextRequest) {
       sub_stage: body.sub_stage ?? '',
       auto_respond: false,
       auto_respond_goals: '',
-    }
-    await writeSheet([...existing, newRow])
+    }))
 
     // Matching a number: if this new lead carries a phone that has buffered
     // inbound WhatsApp from an unknown sender, promote those messages onto the
@@ -85,7 +78,7 @@ export async function POST(req: NextRequest) {
     if (newRow.phone) {
       try {
         const { promoteUnmatchedForPhone } = await import('@/lib/wa-inbound-dispatch')
-        await promoteUnmatchedForPhone(newRow.phone, id)
+        await promoteUnmatchedForPhone(newRow.phone, newRow.id)
       } catch (err) {
         console.warn('[CRM] promoteUnmatchedForPhone on lead-create failed (non-fatal):', err)
       }

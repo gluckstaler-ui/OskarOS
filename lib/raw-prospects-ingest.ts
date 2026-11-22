@@ -170,24 +170,11 @@ export async function ingestRawProspectCandidates(
     }
   }
 
-  const usedIds = new Set([...pool.map((p) => p.id), ...prospects.map((p) => p.id)])
-  let nextN = 0
-  for (const p of pool) {
-    const m = /^R(\d+)$/.exec(p.id); if (m) nextN = Math.max(nextN, parseInt(m[1], 10))
-  }
-  nextN += 1
-  const allocateId = (): string => {
-    let id = `R${String(nextN).padStart(3, '0')}`
-    while (usedIds.has(id)) {
-      nextN += 1
-      id = `R${String(nextN).padStart(3, '0')}`
-    }
-    usedIds.add(id)
-    nextN += 1
-    return id
-  }
+  // Ids are not allocated here: ingestRawProspect takes the next R-number
+  // from the whole raw_prospects table (promoted and rejected rows included)
+  // in the same transaction as the insert.
 
-  const toIngest: Array<{ idx: number; row: Partial<RawProspect> & { id: string; source: string } }> = []
+  const toIngest: Array<{ idx: number; row: Partial<RawProspect> & { source: string } }> = []
   const skipped: SkippedRow[] = []
   const errors: { row: number; error: string }[] = []
 
@@ -236,11 +223,9 @@ export async function ingestRawProspectCandidates(
       dedupNameAdresse.add(naKey)
     }
 
-    const id = allocateId()
     toIngest.push({
       idx,
       row: {
-        id,
         source,
         scraped_at: new Date().toISOString(),
         raw_payload: JSON.stringify(c.raw_payload ?? c),

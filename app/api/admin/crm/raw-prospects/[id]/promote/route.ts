@@ -19,7 +19,7 @@
 // ============================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
-import { readSheet, writeSheet, readRawProspect, patchRawProspect, addContact, appendActivity, type Prospect } from '@/lib/crm-store'
+import { createProspect, readRawProspect, patchRawProspect, addContact, appendActivity, type Prospect } from '@/lib/crm-store'
 import { isVerdictTag, isVerdictTone, tagFromLegacyHeat, verdictTagTone, palateBand } from '@/lib/verdict'
 import { promoteUnmatchedForPhone } from '@/lib/wa-inbound-dispatch'
 import { tone as queriedTone } from '@/components/crm/scout/types'
@@ -41,23 +41,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       return NextResponse.json({ ok: true, prospectId: raw.promoted_to, alreadyPromoted: true })
     }
     if (raw.rejected_at) return NextResponse.json({ error: 'already discarded' }, { status: 409 })
-
-    const existing = readSheet()
-    const used = new Set(existing.map((p) => p.id))
-    // max(numeric id)+1, NOT count+1 — count+1 collides when ids have gaps
-    // (deleted leads, P021/P029…), and a reused id tangles a cold replay.
-    let n = existing.reduce(
-      (m, p) => {
-        const x = parseInt(p.id.replace(/\D/g, ''), 10)
-        return Number.isFinite(x) && x > m ? x : m
-      },
-      0,
-    ) + 1
-    let pid = `P${String(n).padStart(3, '0')}`
-    while (used.has(pid)) {
-      n += 1
-      pid = `P${String(n).padStart(3, '0')}`
-    }
 
     const scout = JSON.parse(raw.scout_json || '{}') as {
       taste?: Record<string, unknown>
@@ -158,7 +141,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       } : {}),
     } : {}
 
-    const newProspect: Prospect = {
+    // The id is the highest P-number in crm.db + 1 (any column that names a
+    // lead counts), allocated by createProspect in the insert's transaction.
+    const newProspect: Prospect = await createProspect((pid) => ({
       id: pid,
       company: raw.company || raw.name || raw.website || pid,
       contact_name: raw.name || '',
@@ -228,9 +213,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       sub_stage: '',
       auto_respond: false,
       auto_respond_goals: '',
-    }
+    }))
+    const pid = newProspect.id
 
-    await writeSheet([...existing, newProspect])
     await patchRawProspect(id, { promoted_at: now, promoted_to: pid })
 
     // Contacts table (WP-121) — the card's PEOPLE section reads ONLY from

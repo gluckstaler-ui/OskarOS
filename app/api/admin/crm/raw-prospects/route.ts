@@ -186,37 +186,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ── ID allocation: scan ALL pool rows (including stamped ones) for the
-    //    max numeric suffix; allocate from max+1. Count+1 collides with gaps
-    //    (a discarded R007 + a re-ingest would re-mint R007). The DB has a
-    //    unique-id constraint so we keep allocating until we land on a free
-    //    slot — defence in depth against an orphan row.
-    const usedIds = new Set([...pool.map((p) => p.id), ...prospects.map((p) => p.id)])
-    // Also read the full pool table (incl. promoted/rejected) — readRawProspects()
-    // hides those, and we don't want to reuse a once-used id even if its row
-    // has left the live pool. The maximum we can compute from the visible pool
-    // is a lower bound; the DB layer's IDempotent INSERT-OR-REPLACE would
-    // otherwise risk overwriting a stamped row.
-    let nextN = 0
-    for (const p of pool) {
-      const m = /^R(\d+)$/.exec(p.id); if (m) nextN = Math.max(nextN, parseInt(m[1], 10))
-    }
-    nextN += 1
-    const allocateId = (): string => {
-      let id = `R${String(nextN).padStart(3, '0')}`
-      while (usedIds.has(id)) {
-        nextN += 1
-        id = `R${String(nextN).padStart(3, '0')}`
-      }
-      usedIds.add(id)
-      nextN += 1
-      return id
-    }
+    // Ids are not allocated here: ingestRawProspect takes the next R-number
+    // from the whole raw_prospects table (promoted and rejected rows included)
+    // in the same transaction as the insert.
 
     // ── Pass 1: classify each candidate. Build the to-ingest list +
     //    skipped[] in a single sweep so the response carries why each row
     //    didn't land.
-    const toIngest: Array<{ idx: number; row: Partial<RawProspect> & { id: string; source: string } }> = []
+    const toIngest: Array<{ idx: number; row: Partial<RawProspect> & { source: string } }> = []
     const skipped: SkippedRow[] = []
     const errors: { row: number; error: string }[] = []
 
@@ -266,11 +243,9 @@ export async function POST(req: NextRequest) {
       }
 
       // Survived dedup — build the row.
-      const id = allocateId()
       toIngest.push({
         idx,
         row: {
-          id,
           source,
           scraped_at: new Date().toISOString(),
           raw_payload: JSON.stringify(c.raw_payload ?? c),

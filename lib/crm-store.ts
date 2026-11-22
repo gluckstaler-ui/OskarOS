@@ -191,6 +191,45 @@ function rowToActivity(r: Record<string, unknown>): Activity {
   }
 }
 
+// ─── Numeric ids: A0001 · C0001 · P001 · R001 (Step 1.1, 2026-11-22) ────────
+// The next id is the highest number already in crm.db + 1, read in the SAME
+// synchronous transaction as the insert, so two writers can never mint the
+// same id (the old code read the highest id, awaited the event-log lock, then
+// inserted: two requests in that gap got one id and the second row was lost).
+// Numbers, not text: as text 'A10000' sorts below 'A9999', so a 4-digit GLOB
+// stopped seeing new rows at A10000. Only ids that are the prefix followed by
+// digits count; 'P008:primary' and 'A-3c4a2371' are skipped.
+type IdPrefix = 'A' | 'C' | 'P' | 'R'
+
+const ID_SOURCES: Record<IdPrefix, string> = {
+  A: 'SELECT id FROM activities',
+  C: 'SELECT id FROM contacts',
+  // Every column that names a lead, so the number of a deleted lead that rows
+  // elsewhere still point at (P018) is never handed to a new lead.
+  P: `SELECT id FROM prospects
+      UNION ALL SELECT prospect_id FROM activities
+      UNION ALL SELECT prospect_id FROM contacts
+      UNION ALL SELECT prospect_id FROM suggestions
+      UNION ALL SELECT promoted_to FROM raw_prospects`,
+  // The whole table: promoted and rejected rows keep their numbers too.
+  R: 'SELECT id FROM raw_prospects',
+}
+const ID_PAD: Record<IdPrefix, number> = { A: 4, C: 4, P: 3, R: 3 }
+
+function nextNumericId(db: ReturnType<typeof getDb>, prefix: IdPrefix): string {
+  const row = db.prepare(`
+    SELECT COALESCE(MAX(CAST(substr(id, 2) AS INTEGER)), 0) AS n
+    FROM (${ID_SOURCES[prefix]}) AS ids
+    WHERE id GLOB '${prefix}[0-9]*' AND id NOT GLOB '${prefix}*[^0-9]*'
+  `).get() as { n: number }
+  return `${prefix}${String(Number(row.n) + 1).padStart(ID_PAD[prefix], '0')}`
+}
+
+/** Run `fn` as one write transaction (BEGIN IMMEDIATE); returns what `fn` returns. */
+function inWriteTx<T>(db: ReturnType<typeof getDb>, fn: () => T): T {
+  return (db.transaction(fn) as unknown as { immediate: () => T }).immediate()
+}
+
 // ─── Prospects: reads ───────────────────────────────────────────────────────
 
 export function readSheet(): Prospect[] {
@@ -240,6 +279,29 @@ const PROSPECT_FIELDS = [
   'notes', 'created_at', 'standby_plan', 'lost_reason',
   'sub_stage', 'auto_respond', 'auto_respond_goals',
 ] as const
+
+/**
+ * Create one lead. The id (P041, …) is allocated and the row written in one
+ * transaction; `build` receives that id and returns the full row. The event
+ * line follows the committed row.
+ */
+export async function createProspect(build: (id: string) => Prospect): Promise<Prospect> {
+  const db = getDb()
+  const p = inWriteTx(db, () => {
+    const id = nextNumericId(db, 'P')
+    const row = { ...build(id), id }
+    writeProspectToDb(db, row)
+    return row
+  })
+  await appendEvent(makeEvent({
+    actor: 'system',
+    entity: 'prospect',
+    entity_id: p.id,
+    op: 'insert',
+    payload: { ...p, historical_created_at: p.created_at || null },
+  }))
+  return p
+}
 
 /**
  * `writeSheet` replaces the entire Prospects table with `rows`. Implemented
@@ -472,14 +534,28 @@ function writeRawProspectToDb(db: ReturnType<typeof getDb>, p: RawProspect): voi
   }
 }
 
-/** Add a lead to the pool (event-first). Idempotent by id (INSERT OR REPLACE) —
- *  a seed re-run with stable ids overwrites rather than duplicates. Cross-domain
- *  dedup vs the pipeline is WP-SCOUT-6's ingest concern. */
+/** Add a lead to the pool. Without an `id` the next free R-number is allocated
+ *  in the same transaction as the write; with an `id` (a seed re-run with
+ *  stable ids) that row is overwritten rather than duplicated. The event line
+ *  follows the committed row. Cross-domain dedup vs the pipeline is
+ *  WP-SCOUT-6's ingest concern. */
 export async function ingestRawProspect(
-  p: Partial<RawProspect> & { id: string; source: string },
+  p: Partial<RawProspect> & { source: string },
 ): Promise<RawProspect> {
   const db = getDb()
-  const row: RawProspect = {
+  const row = inWriteTx(db, () => {
+    const r = buildRawProspect({ ...p, id: p.id || nextNumericId(db, 'R') })
+    writeRawProspectToDb(db, r)
+    return r
+  })
+  await appendEvent(makeEvent({
+    actor: 'system', entity: 'raw_prospect', entity_id: row.id, op: 'insert', payload: { ...row },
+  }))
+  return row
+}
+
+function buildRawProspect(p: Partial<RawProspect> & { id: string; source: string }): RawProspect {
+  return {
     id: p.id,
     source: p.source,
     scraped_at: p.scraped_at || new Date().toISOString(),
@@ -497,11 +573,6 @@ export async function ingestRawProspect(
     rejected_reason: p.rejected_reason ?? null,
     scout_json: p.scout_json ?? '{}',
   }
-  await appendEvent(makeEvent({
-    actor: 'system', entity: 'raw_prospect', entity_id: row.id, op: 'insert', payload: { ...row },
-  }))
-  writeRawProspectToDb(db, row)
-  return row
 }
 
 /** Patch pool-row fields (event-first, one update event per field). Used by
@@ -546,17 +617,6 @@ export function readActivities(prospect_id?: string): Activity[] {
 
 // ─── Activities: writes ─────────────────────────────────────────────────────
 
-function nextActivityId(db: ReturnType<typeof getDb>): string {
-  const row = db.prepare(`
-    SELECT id FROM activities
-    WHERE id GLOB 'A[0-9][0-9][0-9][0-9]'
-    ORDER BY id DESC LIMIT 1
-  `).get() as { id?: string } | undefined
-  if (!row?.id) return 'A0001'
-  const m = row.id.match(/^A(\d+)$/)
-  if (!m) return 'A0001'
-  return `A${String(parseInt(m[1], 10) + 1).padStart(4, '0')}`
-}
 
 export async function appendActivity(input: {
   prospect_id: string
@@ -578,31 +638,71 @@ export async function appendActivity(input: {
 }): Promise<Activity> {
   const db = getDb()
 
-  // F19 dedup: if a row with this wa_message_id already exists for this
-  // prospect, return it instead of creating a duplicate.
-  if (input.wa_message_id) {
-    const existing = db.prepare(`
-      SELECT * FROM activities
-      WHERE wa_message_id = ? AND prospect_id = ? AND soft_deleted = 0
-      LIMIT 1
-    `).get(input.wa_message_id, input.prospect_id) as Record<string, unknown> | undefined
-    if (existing) return rowToActivity(existing)
-  }
+  // Dedup, id and insert run as ONE synchronous transaction: between reading
+  // the highest id (or the dedup key) and writing the row nothing else runs.
+  const written = inWriteTx(db, (): { row: Activity; isNew: boolean } => {
+    // F19 dedup: if a row with this wa_message_id already exists for this
+    // prospect, return it instead of creating a duplicate.
+    if (input.wa_message_id) {
+      const existing = db.prepare(`
+        SELECT * FROM activities
+        WHERE wa_message_id = ? AND prospect_id = ? AND soft_deleted = 0
+        LIMIT 1
+      `).get(input.wa_message_id, input.prospect_id) as Record<string, unknown> | undefined
+      if (existing) return { row: rowToActivity(existing), isNew: false }
+    }
 
-  // POSTMASTER PM-9 dedup (spec §11): the RFC 5322 Message-ID is the GLOBAL
-  // dedup key — a mail already filed is never re-filed, which is what makes
-  // sweeps idempotent (crash-resume, UIDVALIDITY resets, self-CC in two folders).
-  if (input.email_message_id) {
-    const existing = db.prepare(`
-      SELECT * FROM activities
-      WHERE email_message_id = ? AND soft_deleted = 0
-      LIMIT 1
-    `).get(input.email_message_id) as Record<string, unknown> | undefined
-    if (existing) return rowToActivity(existing)
-  }
+    // POSTMASTER PM-9 dedup (spec §11): the RFC 5322 Message-ID is the GLOBAL
+    // dedup key — a mail already filed is never re-filed, which is what makes
+    // sweeps idempotent (crash-resume, UIDVALIDITY resets, self-CC in two folders).
+    if (input.email_message_id) {
+      const existing = db.prepare(`
+        SELECT * FROM activities
+        WHERE email_message_id = ? AND soft_deleted = 0
+        LIMIT 1
+      `).get(input.email_message_id) as Record<string, unknown> | undefined
+      if (existing) return { row: rowToActivity(existing), isNew: false }
+    }
 
-  const row: Activity = {
-    id: nextActivityId(db),
+    const row = buildActivity(nextNumericId(db, 'A'), input)
+    try {
+      db.prepare(`
+        INSERT INTO activities (
+          id, prospect_id, timestamp, type, icon, color,
+          duration_min, notes, session_id, user_id, subject,
+          wa_message_id, wa_status, media_path, media_mime,
+          email_message_id, email_thread_id,
+          soft_deleted
+        ) VALUES (
+          @id, @prospect_id, @timestamp, @type, @icon, @color,
+          @duration_min, @notes, @session_id, @user_id, @subject,
+          @wa_message_id, @wa_status, @media_path, @media_mime,
+          @email_message_id, @email_thread_id,
+          0
+        )
+      `).run({ ...row, email_message_id: row.email_message_id || null, email_thread_id: row.email_thread_id || null })
+    } catch (err) {
+      console.warn('[crm-store] SQLite activity insert failed; will recover on next boot replay:', err)
+    }
+    return { row, isNew: true }
+  })
+  if (!written.isNew) return written.row
+  const row = written.row
+
+  // The event line follows the committed row.
+  await appendEvent(makeEvent({
+    actor: row.user_id || 'system',
+    entity: 'activity',
+    entity_id: row.id,
+    op: 'insert',
+    payload: row as unknown as Record<string, unknown>,
+  }))
+  return row
+}
+
+function buildActivity(id: string, input: Parameters<typeof appendActivity>[0]): Activity {
+  return {
+    id,
     prospect_id: input.prospect_id,
     timestamp: input.timestamp || new Date().toISOString(),
     type: input.type,
@@ -620,39 +720,6 @@ export async function appendActivity(input: {
     email_message_id: input.email_message_id || '',
     email_thread_id: input.email_thread_id || '',
   }
-
-  // STEP 1 (log first): truth before cache.
-  const event = makeEvent({
-    actor: row.user_id || 'system',
-    entity: 'activity',
-    entity_id: row.id,
-    op: 'insert',
-    payload: row as unknown as Record<string, unknown>,
-  })
-  await appendEvent(event)
-
-  // STEP 2 (cache): warn on failure, don't rethrow — replay rebuilds.
-  try {
-    db.prepare(`
-      INSERT INTO activities (
-        id, prospect_id, timestamp, type, icon, color,
-        duration_min, notes, session_id, user_id, subject,
-        wa_message_id, wa_status, media_path, media_mime,
-        email_message_id, email_thread_id,
-        soft_deleted
-      ) VALUES (
-        @id, @prospect_id, @timestamp, @type, @icon, @color,
-        @duration_min, @notes, @session_id, @user_id, @subject,
-        @wa_message_id, @wa_status, @media_path, @media_mime,
-        @email_message_id, @email_thread_id,
-        0
-      )
-    `).run({ ...row, email_message_id: row.email_message_id || null, email_thread_id: row.email_thread_id || null })
-  } catch (err) {
-    console.warn('[crm-store] SQLite activity insert failed; will recover on next boot replay:', err)
-  }
-
-  return row
 }
 
 // ─── Suggestions (POSTMASTER PM-9, spec §11) ────────────────────────────────
@@ -1070,18 +1137,6 @@ const CONTACT_FIELDS = [
   'name', 'role', 'phone', 'email', 'linkedin', 'notes', 'title', 'is_decisive',
 ] as const
 
-function nextContactId(db: ReturnType<typeof getDb>): string {
-  const row = db.prepare(`
-    SELECT id FROM contacts
-    WHERE id GLOB 'C[0-9][0-9][0-9][0-9]'
-    ORDER BY id DESC LIMIT 1
-  `).get() as { id?: string } | undefined
-  if (!row?.id) return 'C0001'
-  const m = row.id.match(/^C(\d+)$/)
-  if (!m) return 'C0001'
-  return `C${String(parseInt(m[1], 10) + 1).padStart(4, '0')}`
-}
-
 export async function addContact(input: {
   prospect_id: string
   name?: string
@@ -1094,44 +1149,45 @@ export async function addContact(input: {
   is_decisive?: boolean
 }): Promise<Contact> {
   const db = getDb()
-  const row: Contact = {
-    id: nextContactId(db),
-    prospect_id: input.prospect_id,
-    name: input.name ?? '',
-    role: input.role ?? '',
-    phone: input.phone ?? '',
-    email: input.email ?? '',
-    linkedin: input.linkedin ?? '',
-    notes: input.notes ?? '',
-    title: input.title ?? '',
-    is_decisive: input.is_decisive ?? false,
-    created_at: new Date().toISOString(),
-  }
+  // Id and insert in one synchronous transaction (see nextNumericId).
+  const row = inWriteTx(db, (): Contact => {
+    const r: Contact = {
+      id: nextNumericId(db, 'C'),
+      prospect_id: input.prospect_id,
+      name: input.name ?? '',
+      role: input.role ?? '',
+      phone: input.phone ?? '',
+      email: input.email ?? '',
+      linkedin: input.linkedin ?? '',
+      notes: input.notes ?? '',
+      title: input.title ?? '',
+      is_decisive: input.is_decisive ?? false,
+      created_at: new Date().toISOString(),
+    }
+    try {
+      db.prepare(`
+        INSERT INTO contacts (
+          id, prospect_id, name, role, phone, email, linkedin,
+          notes, title, is_decisive, created_at
+        ) VALUES (
+          @id, @prospect_id, @name, @role, @phone, @email, @linkedin,
+          @notes, @title, @is_decisive, @created_at
+        )
+      `).run({ ...r, is_decisive: r.is_decisive ? 1 : 0 })
+    } catch (err) {
+      console.warn('[crm-store] SQLite contact insert failed; will recover on next boot replay:', err)
+    }
+    return r
+  })
 
-  // STEP 1: log first.
-  const event = makeEvent({
+  // The event line follows the committed row.
+  await appendEvent(makeEvent({
     actor: 'Filippo',
     entity: 'contact',
     entity_id: row.id,
     op: 'insert',
     payload: { ...row, is_decisive: row.is_decisive },
-  })
-  await appendEvent(event)
-
-  // STEP 2: project.
-  try {
-    db.prepare(`
-      INSERT INTO contacts (
-        id, prospect_id, name, role, phone, email, linkedin,
-        notes, title, is_decisive, created_at
-      ) VALUES (
-        @id, @prospect_id, @name, @role, @phone, @email, @linkedin,
-        @notes, @title, @is_decisive, @created_at
-      )
-    `).run({ ...row, is_decisive: row.is_decisive ? 1 : 0 })
-  } catch (err) {
-    console.warn('[crm-store] SQLite contact insert failed; will recover on next boot replay:', err)
-  }
+  }))
   return row
 }
 
