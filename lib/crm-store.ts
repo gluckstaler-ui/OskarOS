@@ -5,13 +5,11 @@
 // Replaces the prior xlsx-as-database model. After F22:
 //   - Reads come from a local SQLite projection (db/crm.db). Indexed,
 //     microsecond-fast.
-//   - Writes follow the [SYNC-L] invariant: append event to the JSONL FIRST,
-//     then update SQLite. If the SQLite write fails (process kill, disk
-//     full), next boot's replay re-derives the row. Log is upstream of cache.
-//
-// All exported function signatures match the prior xlsx-backed surface so
-// existing callers (API routes, wa-runtime.ts, wa-inbound-dispatch.ts)
-// don't need to change.
+//   - Writes go to SQLite FIRST, inside a transaction, and THROW when SQLite
+//     refuses (Step 1.6, 2026-11-22). The event line (db/events/, the sync
+//     feed) follows the committed row. Until then a write appended the event
+//     and swallowed a failed SQLite write ("replay will recover") — the
+//     route answered 200 while crm.db had nothing; crm.db is the home.
 //
 // The xlsx file at docs/crm-feature/prospects.xlsx is no longer touched by
 // this module. It exists only as a one-shot bootstrap source (lib/crm-boot.ts
@@ -227,7 +225,7 @@ function nextNumericId(db: ReturnType<typeof getDb>, prefix: IdPrefix): string {
 
 /** Run `fn` as one write transaction (BEGIN IMMEDIATE); returns what `fn` returns. */
 function inWriteTx<T>(db: ReturnType<typeof getDb>, fn: () => T): T {
-  return (db.transaction(fn) as unknown as { immediate: () => T }).immediate()
+  return db.transaction(fn).immediate()
 }
 
 // ─── Prospects: reads ───────────────────────────────────────────────────────
@@ -268,7 +266,7 @@ export function computeStageAgeMap(): Record<string, number> {
   return out
 }
 
-// ─── Prospects: writes (event-first, SQLite-second) ─────────────────────────
+// ─── Prospects: writes (SQLite first, then the event line) ──────────────────
 
 const PROSPECT_FIELDS = [
   'company', 'contact_name', 'phone', 'email', 'website',
@@ -304,70 +302,35 @@ export async function createProspect(build: (id: string) => Prospect): Promise<P
 }
 
 /**
- * `writeSheet` replaces the entire Prospects table with `rows`. Implemented
- * as a diff against current SQLite state — emits insert events for new
- * rows, update events for each changed field, delete events for rows
- * dropped from `rows`. This way the event log stays append-only and the
- * sync layer (Feature-X WP-106) can replicate the changes correctly.
+ * Change fields of one lead (replaces the whole-table `writeSheet`, Step 1.6).
+ * Only fields that really change are written, in one transaction; then one
+ * event line per changed field. Keys outside PROSPECT_FIELDS are ignored, as
+ * `writeSheet` ignored them. Returns the stored row, or null when there is no
+ * such lead. Throws when SQLite refuses.
  */
-export async function writeSheet(rows: Prospect[]): Promise<void> {
+export async function updateProspect(id: string, patch: Partial<Prospect>): Promise<Prospect | null> {
   const db = getDb()
-  const existing = readSheet()
-  const existingById = new Map(existing.map(p => [p.id, p]))
-  const incomingById = new Map(rows.map(p => [p.id, p]))
-
-  // Inserts + updates
-  for (const p of rows) {
-    const prev = existingById.get(p.id)
-    if (!prev) {
-      // Insert
-      const event = makeEvent({
-        actor: 'system',
-        entity: 'prospect',
-        entity_id: p.id,
-        op: 'insert',
-        payload: { ...p, historical_created_at: p.created_at || null },
-      })
-      await appendEvent(event)
-      writeProspectToDb(db, p)
-    } else {
-      // Update — emit one event per changed field
-      for (const field of PROSPECT_FIELDS) {
-        const before = (prev as unknown as Record<string, unknown>)[field]
-        const after = (p as unknown as Record<string, unknown>)[field]
-        if (eqField(field, before, after)) continue
-        const event = makeEvent({
-          actor: 'system',
-          entity: 'prospect',
-          entity_id: p.id,
-          op: 'update',
-          field,
-          prev: before,
-          next: after,
-        })
-        await appendEvent(event)
-        updateProspectField(db, p.id, field, after)
-      }
+  const done = inWriteTx(db, () => {
+    const row = db.prepare('SELECT * FROM prospects WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!row) return null
+    const prev = rowToProspect(row) as unknown as Record<string, unknown>
+    const changes: Array<{ field: string; before: unknown; after: unknown }> = []
+    for (const field of PROSPECT_FIELDS) {
+      const after = (patch as Record<string, unknown>)[field]
+      if (after === undefined || eqField(field, prev[field], after)) continue
+      updateProspectField(db, id, field, after)
+      changes.push({ field, before: prev[field], after })
     }
+    const stored = rowToProspect(db.prepare('SELECT * FROM prospects WHERE id = ?').get(id) as Record<string, unknown>)
+    return { stored, changes }
+  })
+  if (!done) return null
+  for (const c of done.changes) {
+    await appendEvent(makeEvent({
+      actor: 'system', entity: 'prospect', entity_id: id, op: 'update', field: c.field, prev: c.before, next: c.after,
+    }))
   }
-
-  // Deletes
-  for (const prev of existing) {
-    if (incomingById.has(prev.id)) continue
-    const event = makeEvent({
-      actor: 'system',
-      entity: 'prospect',
-      entity_id: prev.id,
-      op: 'delete',
-      prev,
-    })
-    await appendEvent(event)
-    try {
-      db.prepare('DELETE FROM prospects WHERE id = ?').run(prev.id)
-    } catch (err) {
-      console.warn('[crm-store] SQLite prospect delete failed; will recover on next boot replay:', err)
-    }
-  }
+  return done.stored
 }
 
 function eqField(field: string, a: unknown, b: unknown): boolean {
@@ -376,58 +339,47 @@ function eqField(field: string, a: unknown, b: unknown): boolean {
   return String(a ?? '') === String(b ?? '')
 }
 
+const PROSPECT_COLS = [
+  'id', 'company', 'contact_name', 'phone', 'email', 'website',
+  'address_strasse', 'address_plz', 'address_ort', 'uid_number',
+  'stage', 'status', 'amount_chf', 'confidence_pct',
+  'next_action_date', 'next_action_label', 'tags', 'starred', 'owner',
+  'notes', 'created_at', 'standby_plan', 'lost_reason',
+  'sub_stage', 'intel_json', 'auto_respond', 'auto_respond_goals',
+] as const
+
+// ON CONFLICT DO UPDATE, not OR REPLACE (Step 1.6): a REPLACE deletes the
+// old row first, and with foreign keys on that delete cascades to the lead's
+// activities, contacts and drafts. An upsert updates the row in place.
 function writeProspectToDb(db: ReturnType<typeof getDb>, p: Prospect): void {
-  try {
-    db.prepare(`
-      INSERT OR REPLACE INTO prospects (
-        id, company, contact_name, phone, email, website,
-        address_strasse, address_plz, address_ort, uid_number,
-        stage, status, amount_chf, confidence_pct,
-        next_action_date, next_action_label, tags, starred, owner,
-        notes, created_at, standby_plan, lost_reason,
-        sub_stage, intel_json, auto_respond, auto_respond_goals
-      ) VALUES (
-        @id, @company, @contact_name, @phone, @email, @website,
-        @address_strasse, @address_plz, @address_ort, @uid_number,
-        @stage, @status, @amount_chf, @confidence_pct,
-        @next_action_date, @next_action_label, @tags, @starred, @owner,
-        @notes, @created_at, @standby_plan, @lost_reason,
-        @sub_stage, @intel_json, @auto_respond, @auto_respond_goals
-      )
-    `).run({
-      ...p,
-      starred: p.starred ? 1 : 0,
-      auto_respond: p.auto_respond ? 1 : 0,
-      auto_respond_goals: p.auto_respond_goals ?? '',
-      created_at: p.created_at || null,
-      intel_json: p.intel_json || '{}',
-      // Default the address/UID named params so an incomplete Prospect (e.g. from
-      // the create-lead POST or bulk import, which historically omitted these)
-      // never throws "Missing named parameter" — which the catch below would
-      // SWALLOW, returning 200 while persisting nothing. The DB columns already
-      // default to '' and the replay path (crm-replay) defaults via str(); this
-      // makes the live write path consistent. Ralph 2026-05-31.
-      address_strasse: p.address_strasse ?? '',
-      address_plz: p.address_plz ?? '',
-      address_ort: p.address_ort ?? '',
-      uid_number: p.uid_number ?? '',
-    })
-  } catch (err) {
-    console.warn('[crm-store] SQLite prospect insert/replace failed; will recover on next boot replay:', err)
-  }
+  db.prepare(`
+    INSERT INTO prospects (${PROSPECT_COLS.join(', ')})
+    VALUES (${PROSPECT_COLS.map(c => '@' + c).join(', ')})
+    ON CONFLICT(id) DO UPDATE SET
+      ${PROSPECT_COLS.filter(c => c !== 'id').map(c => `${c} = excluded.${c}`).join(',\n      ')}
+  `).run({
+    ...p,
+    starred: p.starred ? 1 : 0,
+    auto_respond: p.auto_respond ? 1 : 0,
+    auto_respond_goals: p.auto_respond_goals ?? '',
+    created_at: p.created_at || null,
+    intel_json: p.intel_json || '{}',
+    // Default the address/UID named params so an incomplete Prospect never
+    // throws "Missing named parameter" (Ralph 2026-05-31).
+    address_strasse: p.address_strasse ?? '',
+    address_plz: p.address_plz ?? '',
+    address_ort: p.address_ort ?? '',
+    uid_number: p.uid_number ?? '',
+  })
 }
 
 function updateProspectField(db: ReturnType<typeof getDb>, id: string, field: string, value: unknown): void {
-  try {
-    const coerced = (field === 'starred' || field === 'auto_respond')
-      ? (value ? 1 : 0)
-      : (field === 'amount_chf' || field === 'confidence_pct')
-        ? Number(value ?? 0)
-        : (value === null || value === undefined ? null : String(value))
-    db.prepare(`UPDATE prospects SET ${field} = ? WHERE id = ?`).run(coerced, id)
-  } catch (err) {
-    console.warn(`[crm-store] SQLite prospect field update failed (${field}); will recover on next boot replay:`, err)
-  }
+  const coerced = (field === 'starred' || field === 'auto_respond')
+    ? (value ? 1 : 0)
+    : (field === 'amount_chf' || field === 'confidence_pct')
+      ? Number(value ?? 0)
+      : (value === null || value === undefined ? null : String(value))
+  db.prepare(`UPDATE prospects SET ${field} = ? WHERE id = ?`).run(coerced, id)
 }
 
 // ─── Raw prospects: the Scout pre-Kanban pool (Scout v1, Ralph 2026-06-03) ───
@@ -500,38 +452,30 @@ const RAW_PROSPECT_FIELDS = [
 ] as const
 
 function writeRawProspectToDb(db: ReturnType<typeof getDb>, p: RawProspect): void {
-  try {
-    db.prepare(`
-      INSERT OR REPLACE INTO raw_prospects (
-        id, source, scraped_at, raw_payload,
-        name, company, phone, email, website, country, industry,
-        promoted_at, promoted_to, rejected_at, rejected_reason, scout_json
-      ) VALUES (
-        @id, @source, @scraped_at, @raw_payload,
-        @name, @company, @phone, @email, @website, @country, @industry,
-        @promoted_at, @promoted_to, @rejected_at, @rejected_reason, @scout_json
-      )
-    `).run({
-      id: p.id,
-      source: p.source ?? '',
-      scraped_at: p.scraped_at || new Date().toISOString(),
-      raw_payload: p.raw_payload ?? '{}',
-      name: p.name ?? null,
-      company: p.company ?? null,
-      phone: p.phone ?? null,
-      email: p.email ?? null,
-      website: p.website ?? null,
-      country: p.country ?? null,
-      industry: p.industry ?? null,
-      promoted_at: p.promoted_at ?? null,
-      promoted_to: p.promoted_to ?? null,
-      rejected_at: p.rejected_at ?? null,
-      rejected_reason: p.rejected_reason ?? null,
-      scout_json: p.scout_json ?? '{}',
-    })
-  } catch (err) {
-    console.warn('[crm-store] SQLite raw_prospect insert/replace failed; will recover on next boot replay:', err)
-  }
+  const cols = ['id', ...RAW_PROSPECT_FIELDS]
+  db.prepare(`
+    INSERT INTO raw_prospects (${cols.join(', ')})
+    VALUES (${cols.map(c => '@' + c).join(', ')})
+    ON CONFLICT(id) DO UPDATE SET
+      ${RAW_PROSPECT_FIELDS.map(c => `${c} = excluded.${c}`).join(',\n      ')}
+  `).run({
+    id: p.id,
+    source: p.source ?? '',
+    scraped_at: p.scraped_at || new Date().toISOString(),
+    raw_payload: p.raw_payload ?? '{}',
+    name: p.name ?? null,
+    company: p.company ?? null,
+    phone: p.phone ?? null,
+    email: p.email ?? null,
+    website: p.website ?? null,
+    country: p.country ?? null,
+    industry: p.industry ?? null,
+    promoted_at: p.promoted_at ?? null,
+    promoted_to: p.promoted_to ?? null,
+    rejected_at: p.rejected_at ?? null,
+    rejected_reason: p.rejected_reason ?? null,
+    scout_json: p.scout_json ?? '{}',
+  })
 }
 
 /** Add a lead to the pool. Without an `id` the next free R-number is allocated
@@ -575,22 +519,23 @@ function buildRawProspect(p: Partial<RawProspect> & { id: string; source: string
   }
 }
 
-/** Patch pool-row fields (event-first, one update event per field). Used by
- *  Taste (scout_json), Promote (promoted_at/promoted_to), Discard (rejected_*). */
+/** Patch pool-row fields (one transaction, then one event line per field).
+ *  Used by Taste (scout_json), Promote (promoted_at/promoted_to), Discard
+ *  (rejected_*). Throws when SQLite refuses. */
 export async function patchRawProspect(id: string, patch: Partial<RawProspect>): Promise<void> {
   const db = getDb()
-  for (const [field, value] of Object.entries(patch)) {
-    if (field === 'id') continue
-    if (!(RAW_PROSPECT_FIELDS as readonly string[]).includes(field)) continue
+  const fields = Object.entries(patch)
+    .filter(([field]) => field !== 'id' && (RAW_PROSPECT_FIELDS as readonly string[]).includes(field))
+  inWriteTx(db, () => {
+    for (const [field, value] of fields) {
+      db.prepare(`UPDATE raw_prospects SET ${field} = ? WHERE id = ?`)
+        .run(value === null || value === undefined ? null : String(value), id)
+    }
+  })
+  for (const [field, value] of fields) {
     await appendEvent(makeEvent({
       actor: 'system', entity: 'raw_prospect', entity_id: id, op: 'update', field, next: value ?? null,
     }))
-    try {
-      db.prepare(`UPDATE raw_prospects SET ${field} = ? WHERE id = ?`)
-        .run(value === null || value === undefined ? null : String(value), id)
-    } catch (err) {
-      console.warn(`[crm-store] SQLite raw_prospect field update failed (${field}); will recover on next boot replay:`, err)
-    }
   }
 }
 
@@ -665,32 +610,28 @@ export async function appendActivity(input: {
     }
 
     const row = buildActivity(nextNumericId(db, 'A'), input)
-    try {
-      db.prepare(`
-        INSERT INTO activities (
-          id, prospect_id, timestamp, type, icon, color,
-          duration_min, notes, session_id, user_id, subject,
-          wa_message_id, wa_status, media_path, media_mime,
-          email_message_id, email_thread_id,
-          soft_deleted
-        ) VALUES (
-          @id, @prospect_id, @timestamp, @type, @icon, @color,
-          @duration_min, @notes, @session_id, @user_id, @subject,
-          @wa_message_id, @wa_status, @media_path, @media_mime,
-          @email_message_id, @email_thread_id,
-          0
-        )
-      `).run({
-        ...row,
-        // No id = NULL, never '': '' rows (170 of them by 2026-11-22) fill the
-        // partial wa_message_id index and would break a UNIQUE one (Step 1.5).
-        wa_message_id: row.wa_message_id || null,
-        email_message_id: row.email_message_id || null,
-        email_thread_id: row.email_thread_id || null,
-      })
-    } catch (err) {
-      console.warn('[crm-store] SQLite activity insert failed; will recover on next boot replay:', err)
-    }
+    db.prepare(`
+      INSERT INTO activities (
+        id, prospect_id, timestamp, type, icon, color,
+        duration_min, notes, session_id, user_id, subject,
+        wa_message_id, wa_status, media_path, media_mime,
+        email_message_id, email_thread_id,
+        soft_deleted
+      ) VALUES (
+        @id, @prospect_id, @timestamp, @type, @icon, @color,
+        @duration_min, @notes, @session_id, @user_id, @subject,
+        @wa_message_id, @wa_status, @media_path, @media_mime,
+        @email_message_id, @email_thread_id,
+        0
+      )
+    `).run({
+      ...row,
+      // No id = NULL, never '': '' rows (170 of them by 2026-11-22) fill the
+      // partial wa_message_id index and would break a UNIQUE one (Step 1.5).
+      wa_message_id: row.wa_message_id || null,
+      email_message_id: row.email_message_id || null,
+      email_thread_id: row.email_thread_id || null,
+    })
     return { row, isNew: true }
   })
   if (!written.isNew) return written.row
@@ -731,9 +672,8 @@ function buildActivity(id: string, input: Parameters<typeof appendActivity>[0]):
 
 // ─── Suggestions (POSTMASTER PM-9, spec §11) ────────────────────────────────
 // Consular reply drafts. One pending draft per prospect per channel (PK).
-// Log-first like everything else: suggestion.upsert / suggestion.delete events
-// through the append-only log, then a best-effort cache write mirroring
-// applySuggestionEvent — replay rebuilds drafts, Button-A sync carries them.
+// SQLite first like every write (throws when SQLite refuses), then the
+// suggestion.upsert / suggestion.delete event line Button-A sync carries.
 
 export interface Suggestion {
   prospect_id: string
@@ -761,6 +701,13 @@ export async function upsertSuggestion(input: {
     in_reply_to: input.in_reply_to ?? null,
     created_at: new Date().toISOString(),
   }
+  db.prepare(`
+    INSERT INTO suggestions (prospect_id, channel, body, subject, in_reply_to, created_at)
+    VALUES (@prospect_id, @channel, @body, @subject, @in_reply_to, @created_at)
+    ON CONFLICT(prospect_id, channel) DO UPDATE SET
+      body = excluded.body, subject = excluded.subject,
+      in_reply_to = excluded.in_reply_to, created_at = excluded.created_at
+  `).run(row as unknown as Record<string, unknown>)
   await appendEvent(makeEvent({
     actor: input.actor || 'consular',
     entity: 'suggestion',
@@ -768,17 +715,6 @@ export async function upsertSuggestion(input: {
     op: 'upsert',
     payload: row as unknown as Record<string, unknown>,
   }))
-  try {
-    db.prepare(`
-      INSERT INTO suggestions (prospect_id, channel, body, subject, in_reply_to, created_at)
-      VALUES (@prospect_id, @channel, @body, @subject, @in_reply_to, @created_at)
-      ON CONFLICT(prospect_id, channel) DO UPDATE SET
-        body = excluded.body, subject = excluded.subject,
-        in_reply_to = excluded.in_reply_to, created_at = excluded.created_at
-    `).run(row as unknown as Record<string, unknown>)
-  } catch (err) {
-    console.warn('[crm-store] SQLite suggestion upsert failed; will recover on next boot replay:', err)
-  }
   return row
 }
 
@@ -788,6 +724,7 @@ export async function deleteSuggestion(
   actor?: string,
 ): Promise<void> {
   const db = getDb()
+  db.prepare(`DELETE FROM suggestions WHERE prospect_id = ? AND channel = ?`).run(prospect_id, channel)
   await appendEvent(makeEvent({
     actor: actor || 'Filippo',
     entity: 'suggestion',
@@ -795,11 +732,6 @@ export async function deleteSuggestion(
     op: 'delete',
     payload: { channel },
   }))
-  try {
-    db.prepare(`DELETE FROM suggestions WHERE prospect_id = ? AND channel = ?`).run(prospect_id, channel)
-  } catch (err) {
-    console.warn('[crm-store] SQLite suggestion delete failed; will recover on next boot replay:', err)
-  }
 }
 
 export function readSuggestion(prospect_id: string, channel: 'email' | 'whatsapp'): Suggestion | null {
@@ -861,7 +793,8 @@ export async function updateWaStatusByMessageId(
     return rowToActivity(existing)
   }
 
-  const event = makeEvent({
+  db.prepare('UPDATE activities SET wa_status = ? WHERE id = ?').run(status, String(existing.id))
+  await appendEvent(makeEvent({
     actor: 'system',
     entity: 'activity',
     entity_id: String(existing.id),
@@ -869,13 +802,7 @@ export async function updateWaStatusByMessageId(
     field: 'wa_status',
     prev: current,
     next: status,
-  })
-  await appendEvent(event)
-  try {
-    db.prepare('UPDATE activities SET wa_status = ? WHERE id = ?').run(status, String(existing.id))
-  } catch (err) {
-    console.warn('[crm-store] SQLite wa_status update failed; will recover on next boot replay:', err)
-  }
+  }))
   return rowToActivity({ ...existing, wa_status: status })
 }
 
@@ -900,8 +827,10 @@ export async function updateMediaByMessageId(
   const nextPath = media_path || String(existing.media_path ?? '')
   const nextMime = media_mime || String(existing.media_mime ?? '')
 
+  db.prepare('UPDATE activities SET media_path = ?, media_mime = ? WHERE id = ?')
+    .run(nextPath, nextMime, id)
   if (media_path) {
-    const event = makeEvent({
+    await appendEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: id,
@@ -909,11 +838,10 @@ export async function updateMediaByMessageId(
       field: 'media_path',
       prev: existing.media_path,
       next: nextPath,
-    })
-    await appendEvent(event)
+    }))
   }
   if (media_mime) {
-    const event = makeEvent({
+    await appendEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: id,
@@ -921,15 +849,7 @@ export async function updateMediaByMessageId(
       field: 'media_mime',
       prev: existing.media_mime,
       next: nextMime,
-    })
-    await appendEvent(event)
-  }
-
-  try {
-    db.prepare('UPDATE activities SET media_path = ?, media_mime = ? WHERE id = ?')
-      .run(nextPath, nextMime, id)
-  } catch (err) {
-    console.warn('[crm-store] SQLite media update failed; will recover on next boot replay:', err)
+    }))
   }
 
   return rowToActivity({ ...existing, media_path: nextPath, media_mime: nextMime })
@@ -954,8 +874,13 @@ export async function updateActivity(
     updates.push({ field, prev, next })
   }
 
+  if (updates.length > 0) {
+    const setClause = updates.map(u => `${u.field} = ?`).join(', ')
+    const values = updates.map(u => u.next === null || u.next === undefined ? null : (u.field === 'duration_min' ? Number(u.next) : String(u.next)))
+    db.prepare(`UPDATE activities SET ${setClause} WHERE id = ?`).run(...values, id)
+  }
   for (const u of updates) {
-    const event = makeEvent({
+    await appendEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: id,
@@ -963,18 +888,7 @@ export async function updateActivity(
       field: u.field,
       prev: u.prev,
       next: u.next,
-    })
-    await appendEvent(event)
-  }
-
-  if (updates.length > 0) {
-    const setClause = updates.map(u => `${u.field} = ?`).join(', ')
-    const values = updates.map(u => u.next === null || u.next === undefined ? null : (u.field === 'duration_min' ? Number(u.next) : String(u.next)))
-    try {
-      db.prepare(`UPDATE activities SET ${setClause} WHERE id = ?`).run(...values, id)
-    } catch (err) {
-      console.warn('[crm-store] SQLite activity update failed; will recover on next boot replay:', err)
-    }
+    }))
   }
 
   const merged = { ...existing }
@@ -988,19 +902,14 @@ export async function removeActivity(id: string): Promise<Activity | null> {
   if (!existing) return null
 
   // Hard delete (matches prior behavior). soft_delete is reserved for sync.
-  const event = makeEvent({
+  db.prepare('DELETE FROM activities WHERE id = ?').run(id)
+  await appendEvent(makeEvent({
     actor: 'system',
     entity: 'activity',
     entity_id: id,
     op: 'delete',
     prev: existing,
-  })
-  await appendEvent(event)
-  try {
-    db.prepare('DELETE FROM activities WHERE id = ?').run(id)
-  } catch (err) {
-    console.warn('[crm-store] SQLite activity delete failed; will recover on next boot replay:', err)
-  }
+  }))
   return rowToActivity(existing)
 }
 
@@ -1013,42 +922,35 @@ export async function removeProspect(id: string): Promise<{
   const existing = db.prepare('SELECT * FROM prospects WHERE id = ?').get(id) as Record<string, unknown> | undefined
   if (!existing) return { prospect: null, activitiesRemoved: 0, sessionsUnlinked: [] }
 
-  // Count activities about to cascade-delete (for the return shape).
-  const activityCountRow = db.prepare(
-    'SELECT COUNT(*) AS n FROM activities WHERE prospect_id = ?',
-  ).get(id) as { n: number }
-  const activitiesRemoved = activityCountRow.n
+  // 1. Delete in SQLite first: the FK ON DELETE CASCADE takes the lead's
+  //    activities, contacts and drafts with it. The ids are read in the same
+  //    transaction so the event lines below name exactly what went.
+  const acts = inWriteTx(db, () => {
+    const ids = db.prepare('SELECT id FROM activities WHERE prospect_id = ?').all(id) as Array<{ id: string }>
+    db.prepare('DELETE FROM prospects WHERE id = ?').run(id)
+    return ids
+  })
+  const activitiesRemoved = acts.length
 
-  // 1. Emit delete event for prospect (cascade in SQLite handles activities).
-  const prospectEvent = makeEvent({
+  // 2. Event lines: the prospect, then each cascaded activity (so a replay
+  //    on another node matches this state).
+  await appendEvent(makeEvent({
     actor: 'system',
     entity: 'prospect',
     entity_id: id,
     op: 'delete',
     prev: existing,
-  })
-  await appendEvent(prospectEvent)
-
-  // 2. Emit delete events for each cascaded activity (so replay matches state).
-  const acts = db.prepare('SELECT id FROM activities WHERE prospect_id = ?').all(id) as Array<{ id: string }>
+  }))
   for (const a of acts) {
-    const ev = makeEvent({
+    await appendEvent(makeEvent({
       actor: 'system',
       entity: 'activity',
       entity_id: a.id,
       op: 'delete',
-    })
-    await appendEvent(ev)
+    }))
   }
 
-  // 3. Apply to SQLite (cascade handles activities via FK ON DELETE CASCADE).
-  try {
-    db.prepare('DELETE FROM prospects WHERE id = ?').run(id)
-  } catch (err) {
-    console.warn('[crm-store] SQLite prospect delete failed; will recover on next boot replay:', err)
-  }
-
-  // 4. Unlink session configs (clear prospect_id, keep folder + content)
+  // 3. Unlink session configs (clear prospect_id, keep folder + content)
   const links = scanProspectSessions({ force: true })
   const sessionsUnlinked: string[] = []
   const linkedSessions = links[id] || []
@@ -1138,7 +1040,7 @@ export function readContact(id: string): Contact | null {
   return row ? rowToContact(row) : null
 }
 
-// ─── Contacts: writes (event-first, SQLite-second) ──────────────────────────
+// ─── Contacts: writes (SQLite first, then the event line) ───────────────────
 
 const CONTACT_FIELDS = [
   'name', 'role', 'phone', 'email', 'linkedin', 'notes', 'title', 'is_decisive',
@@ -1171,19 +1073,15 @@ export async function addContact(input: {
       is_decisive: input.is_decisive ?? false,
       created_at: new Date().toISOString(),
     }
-    try {
-      db.prepare(`
-        INSERT INTO contacts (
-          id, prospect_id, name, role, phone, email, linkedin,
-          notes, title, is_decisive, created_at
-        ) VALUES (
-          @id, @prospect_id, @name, @role, @phone, @email, @linkedin,
-          @notes, @title, @is_decisive, @created_at
-        )
-      `).run({ ...r, is_decisive: r.is_decisive ? 1 : 0 })
-    } catch (err) {
-      console.warn('[crm-store] SQLite contact insert failed; will recover on next boot replay:', err)
-    }
+    db.prepare(`
+      INSERT INTO contacts (
+        id, prospect_id, name, role, phone, email, linkedin,
+        notes, title, is_decisive, created_at
+      ) VALUES (
+        @id, @prospect_id, @name, @role, @phone, @email, @linkedin,
+        @notes, @title, @is_decisive, @created_at
+      )
+    `).run({ ...r, is_decisive: r.is_decisive ? 1 : 0 })
     return r
   })
 
@@ -1219,7 +1117,11 @@ export async function updateContactField(
     return prev
   }
 
-  const event = makeEvent({
+  const coerced = field === 'is_decisive'
+    ? (next ? 1 : 0)
+    : (next === null || next === undefined ? null : String(next))
+  db.prepare(`UPDATE contacts SET ${field} = ? WHERE id = ?`).run(coerced, id)
+  await appendEvent(makeEvent({
     actor: 'Filippo',
     entity: 'contact',
     entity_id: id,
@@ -1227,17 +1129,7 @@ export async function updateContactField(
     field,
     prev: prevValue,
     next,
-  })
-  await appendEvent(event)
-
-  try {
-    const coerced = field === 'is_decisive'
-      ? (next ? 1 : 0)
-      : (next === null || next === undefined ? null : String(next))
-    db.prepare(`UPDATE contacts SET ${field} = ? WHERE id = ?`).run(coerced, id)
-  } catch (err) {
-    console.warn(`[crm-store] SQLite contact field update failed (${field}); will recover on next boot replay:`, err)
-  }
+  }))
   return readContact(id)
 }
 
@@ -1246,20 +1138,14 @@ export async function removeContact(id: string): Promise<Contact | null> {
   const existing = readContact(id)
   if (!existing) return null
 
-  const event = makeEvent({
+  db.prepare('DELETE FROM contacts WHERE id = ?').run(id)
+  await appendEvent(makeEvent({
     actor: 'Filippo',
     entity: 'contact',
     entity_id: id,
     op: 'delete',
     prev: existing,
-  })
-  await appendEvent(event)
-
-  try {
-    db.prepare('DELETE FROM contacts WHERE id = ?').run(id)
-  } catch (err) {
-    console.warn('[crm-store] SQLite contact delete failed; will recover on next boot replay:', err)
-  }
+  }))
   return existing
 }
 

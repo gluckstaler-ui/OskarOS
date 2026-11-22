@@ -180,3 +180,93 @@ describe('Step 1.5 — scheduled sends stuck in "sending"', () => {
     expect(rows[0].error).toMatch(/check whether it went out/)
   })
 })
+
+describe('Step 1.6 — every writer writes crm.db first and throws when it refuses', () => {
+  beforeEach(wipe)
+
+  /** Make every INSERT/UPDATE/DELETE on `table` fail, as a full disk or a lock would. */
+  function refuse(table: string): () => void {
+    const db = boot.getDb()
+    for (const op of ['INSERT', 'UPDATE', 'DELETE']) {
+      db.exec(`CREATE TRIGGER refuse_${table}_${op} BEFORE ${op} ON ${table} BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    }
+    return () => { for (const op of ['INSERT', 'UPDATE', 'DELETE']) db.exec(`DROP TRIGGER refuse_${table}_${op}`) }
+  }
+
+  it('updateProspect writes only the changed fields and returns the stored row', async () => {
+    const p = await store.createProspect(id => prospectRow(id))
+    const out = await store.updateProspect(p.id, { stage: 'Closing', company: p.company, ...({ stage_age_days: 9 } as object) })
+    expect(out?.stage).toBe('Closing')
+    expect(store.readSheet().find(x => x.id === p.id)?.stage).toBe('Closing')
+    expect(await store.updateProspect('P999', { stage: 'Closing' })).toBeNull()
+  })
+
+  it('a refused write throws instead of answering as if it had been stored', async () => {
+    seedProspect('P001')
+    const undo = refuse('activities')
+    try {
+      await expect(store.appendActivity({ prospect_id: 'P001', type: 'Note', notes: 'x' })).rejects.toThrow('disk full')
+    } finally { undo() }
+    expect(store.readActivities('P001')).toHaveLength(0)
+
+    const undoP = refuse('prospects')
+    try {
+      await expect(store.updateProspect('P001', { stage: 'Closing' })).rejects.toThrow('disk full')
+      await expect(store.createProspect(id => prospectRow(id))).rejects.toThrow('disk full')
+    } finally { undoP() }
+  })
+
+  it('the pool, activity, contact and delete writers all reach crm.db', async () => {
+    seedProspect('P001')
+    const r = await store.ingestRawProspect({ source: 't', name: 'Pool' })
+    await store.patchRawProspect(r.id, { rejected_at: '2026-11-22', rejected_reason: 'dup' })
+    expect(store.readRawProspect(r.id)?.rejected_reason).toBe('dup')
+
+    const a = await store.appendActivity({ prospect_id: 'P001', type: 'WhatsApp Out', wa_message_id: 'W9', notes: 'hi' })
+    await store.updateActivity(a.id, { notes: 'edited' })
+    await store.updateWaStatusByMessageId('W9', 'read')
+    const got = store.readActivities('P001').find(x => x.id === a.id)
+    expect([got?.notes, got?.wa_status]).toEqual(['edited', 'read'])
+
+    const c = await store.addContact({ prospect_id: 'P001', name: 'Anna' })
+    await store.updateContactField(c.id, 'title', 'Dr.')
+    expect(store.readContact(c.id)?.title).toBe('Dr.')
+    await store.removeContact(c.id)
+    expect(store.readContact(c.id)).toBeNull()
+
+    const gone = await store.removeProspect('P001')
+    expect(gone.activitiesRemoved).toBe(1)
+    expect(store.readSheet()).toHaveLength(0)
+    expect(store.readActivities('P001')).toHaveLength(0)
+  })
+
+  it('an activity without a WhatsApp id stores NULL, not an empty string', async () => {
+    seedProspect('P001')
+    const a = await store.appendActivity({ prospect_id: 'P001', type: 'Note', notes: 'x' })
+    const raw = boot.getDb().prepare('SELECT wa_message_id FROM activities WHERE id = ?').get(a.id) as { wa_message_id: unknown }
+    expect(raw.wa_message_id).toBeNull()
+  })
+})
+
+describe('Step 1.6 — inbound WhatsApp that crm.db refuses is parked, not lost', () => {
+  beforeEach(wipe)
+
+  it('parks the message in unmatched.jsonl (tmp+rename) and files it later', async () => {
+    const db = boot.getDb()
+    db.prepare(`INSERT INTO prospects (id, company, phone, created_at) VALUES ('P001', 'Praxis', '0791234567', '2026')`).run()
+    const wa = await import('./wa-inbound-dispatch')
+    db.exec(`CREATE TRIGGER refuse_wa BEFORE INSERT ON activities BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    const res = await wa.dispatchInboundToCrm({ phone: '41791234567', body: 'Termin?', wa_message_id: 'WIN-1', timestamp: '2026-11-22T10:00:00Z' })
+    db.exec('DROP TRIGGER refuse_wa')
+    expect(res).toMatchObject({ matched: true, stashed: true, prospect_id: 'P001' })
+    const { readFileSync, existsSync } = await import('fs')
+    const buf = join(ROOT, 'public', '_whatsapp', 'unmatched.jsonl')
+    expect(readFileSync(buf, 'utf8')).toContain('"wa_message_id":"WIN-1"')
+    expect(existsSync(buf + '.tmp')).toBe(false)
+
+    const promoted = await wa.promoteUnmatchedForPhone('0791234567', 'P001')
+    expect(promoted.promoted).toBe(1)
+    expect(store.readActivities('P001').map(x => x.notes)).toEqual(['Termin?'])
+    expect(readFileSync(buf, 'utf8')).not.toContain('WIN-1')
+  })
+})

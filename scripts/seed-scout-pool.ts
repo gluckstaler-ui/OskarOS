@@ -2,7 +2,7 @@
 // (intelligence/aargau-psyche-leadliste-200_2.xlsx, sheet "Alle Praxen") into
 // the raw_prospects pool. The ~12 Aarau leads that appear in the v2 mockup are
 // pre-scouted so every row-state renders; the rest land `raw` (has site) or
-// `greenfield` (no site). Idempotent by id (INSERT OR REPLACE).
+// `greenfield` (no site). Idempotent by id (an upsert: ON CONFLICT DO UPDATE).
 //
 // Run: npx tsx scripts/seed-scout-pool.ts
 import { join } from 'node:path'

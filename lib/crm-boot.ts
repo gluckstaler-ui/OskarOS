@@ -58,6 +58,13 @@ export function getDb(): Database {
     globalThis.__crmDb = db
   }
   if (!schemaCheckedThisLoad) {
+    // Per-connection settings, set here so they reach the live connection too
+    // (Step 1.6): a writer that finds the db locked waits up to 5 s instead of
+    // failing at once ("database is locked"), and in WAL mode NORMAL syncs at
+    // checkpoints instead of on every commit (a power cut can drop the last
+    // commits, never corrupt the file).
+    db.pragma('busy_timeout = 5000')
+    db.pragma('synchronous = NORMAL')
     ensureSchema(db)
     schemaCheckedThisLoad = true
   }

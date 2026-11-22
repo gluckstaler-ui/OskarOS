@@ -76,7 +76,7 @@ console.log(`✓ XLSX loaded: ${prospectRows.length} prospects, ${activityRows.l
 // ─── Step 3: Direct-insert into SQLite (no event log; just shape check) ─────
 
 const insertProspect = db.prepare(`
-  INSERT OR REPLACE INTO prospects (
+  INSERT INTO prospects (
     id, company, contact_name, phone, email, website,
     stage, status, amount_chf, confidence_pct,
     next_action_date, next_action_label, tags, starred, owner,
@@ -89,6 +89,14 @@ const insertProspect = db.prepare(`
     @notes, @created_at, @standby_plan, @lost_reason,
     @needs_analysis, @solutions_bought, @sub_stage
   )
+  ON CONFLICT(id) DO UPDATE SET
+    company = excluded.company, contact_name = excluded.contact_name, phone = excluded.phone,
+    email = excluded.email, website = excluded.website, stage = excluded.stage,
+    status = excluded.status, amount_chf = excluded.amount_chf, confidence_pct = excluded.confidence_pct,
+    next_action_date = excluded.next_action_date, next_action_label = excluded.next_action_label,
+    tags = excluded.tags, starred = excluded.starred, owner = excluded.owner, notes = excluded.notes,
+    created_at = excluded.created_at, standby_plan = excluded.standby_plan, lost_reason = excluded.lost_reason,
+    needs_analysis = excluded.needs_analysis, solutions_bought = excluded.solutions_bought, sub_stage = excluded.sub_stage
 `)
 
 const txP = db.transaction((rows) => {
@@ -124,7 +132,7 @@ const pCount = db.prepare('SELECT COUNT(*) AS n FROM prospects').get().n
 console.log(`✓ Inserted ${pCount} prospects`)
 
 const insertActivity = db.prepare(`
-  INSERT OR REPLACE INTO activities (
+  INSERT INTO activities (
     id, prospect_id, timestamp, type, icon, color,
     duration_min, notes, session_id, user_id, subject,
     wa_message_id, wa_status, media_path, media_mime, soft_deleted
@@ -133,6 +141,12 @@ const insertActivity = db.prepare(`
     @duration_min, @notes, @session_id, @user_id, @subject,
     @wa_message_id, @wa_status, @media_path, @media_mime, 0
   )
+  ON CONFLICT(id) DO UPDATE SET
+    prospect_id = excluded.prospect_id, timestamp = excluded.timestamp, type = excluded.type,
+    icon = excluded.icon, color = excluded.color, duration_min = excluded.duration_min,
+    notes = excluded.notes, session_id = excluded.session_id, user_id = excluded.user_id,
+    subject = excluded.subject, wa_message_id = excluded.wa_message_id, wa_status = excluded.wa_status,
+    media_path = excluded.media_path, media_mime = excluded.media_mime
 `)
 const txA = db.transaction((rows) => {
   let skipped = 0

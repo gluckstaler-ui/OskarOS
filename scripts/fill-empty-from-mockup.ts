@@ -8,7 +8,7 @@
 // Source: public/2026-01-27-debug/territoryxfathom/crm-data.js
 // Run: OSKAR_NODE_ID=ralph-mac npx tsx scripts/fill-empty-from-mockup.ts [--apply]
 import { readFileSync } from 'node:fs'
-import { readSheet, writeSheet, type Prospect } from '../lib/crm-store'
+import { readSheet, updateProspect, type Prospect } from '../lib/crm-store'
 
 // Load the mockup leads (browser IIFE assigns window.CRMData) via a window shim.
 ;(globalThis as Record<string, unknown>).window = {}
@@ -64,7 +64,8 @@ async function main() {
 
   console.log(changes.join('\n') || '(no empty matching fields)')
   console.log(`\n${changes.length} fields ${APPLY ? 'FILLED' : 'would be filled (dry-run; pass --apply to write)'}`)
-  if (APPLY) await writeSheet(rows)
+  // One updateProspect per lead: only changed fields are written (Step 1.6).
+  if (APPLY) for (const r of rows) await updateProspect(r.id, r)
 }
 
 main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1) })

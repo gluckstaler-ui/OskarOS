@@ -1,11 +1,11 @@
 // Consolidate duplicated fields (Ralph 2026-05-28):
 //   needs_analysis   -> intel.pain   (Opportunity "PAIN POINTS")
 //   solutions_bought -> intel.pitch  (Opportunity "WHAT TO PITCH")
-// Writes intel_json via the event-logged writeSheet path. Run this BEFORE the
+// Writes intel_json through crm-store's updateProspect. Run this BEFORE the
 // columns/code are removed. Lossless: appends if intel.pain/pitch already hold
 // text (none do today, so it just sets them).
 // Run: OSKAR_NODE_ID=ralph-mac npx tsx scripts/migrate-needs-solutions-to-intel.ts
-import { readSheet, writeSheet } from '../lib/crm-store'
+import { readSheet, updateProspect } from '../lib/crm-store'
 
 const merge = (existing: string | undefined, incoming: string) => {
   const a = (existing || '').trim()
@@ -32,7 +32,9 @@ async function main() {
     migrated++
     console.log(`${p.id} ${p.company}: pain<-${na ? na.slice(0, 30) : '—'} | pitch<-${sb ? sb.slice(0, 30) : '—'}`)
   }
-  await writeSheet(rows)
+  // One updateProspect per lead: only changed fields are written (Step 1.6;
+  // the whole-table writeSheet is gone).
+  for (const r of rows) await updateProspect(r.id, r)
   console.log(`\nMigrated ${migrated} prospects.`)
 }
 

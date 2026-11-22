@@ -7,14 +7,13 @@
 // in the agent's judgment AND in the seatbelts here, NOT in a narrow tool
 // surface that would shatter every schema change.
 //
-// THE INVARIANT (Feature-X §15 [SYNC-L]): every state mutation goes through
-// `appendEvent` BEFORE SQLite. A raw `exec`/`UPDATE` on the DB would vanish on
-// the next boot replay and never reach the sync push. So:
-//   · READS  — raw `SELECT` on the better-sqlite3 handle. Fast, direct.
+// READS and WRITES go different ways:
+//   · READS  — raw `SELECT` on the SQLite handle. Fast, direct.
 //   · WRITES — NEVER raw exec. Parsed into a structured mutation and routed
-//              through crm-store's event-logged writers (writeSheet /
-//              appendActivity / updateActivity / addContact / …), which
-//              appendEvent → project. The log stays the single source of truth.
+//              through crm-store's writers (createProspect / updateProspect /
+//              appendActivity / updateActivity / addContact / …), which write
+//              crm.db in a transaction, throw when it refuses, and then add
+//              the event line for sync (Step 1.6, 2026-11-22).
 //
 // SEATBELTS (WP-110 spec + §16.12 risk note):
 //   · single statement only (no multi-statement batches that half-apply)
@@ -34,8 +33,8 @@ import { appendFileSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { getDb } from '../crm-boot'
 import {
-  readSheet,
-  writeSheet,
+  createProspect,
+  updateProspect,
   appendActivity,
   updateActivity,
   removeProspect,
@@ -70,9 +69,10 @@ const FORBIDDEN_LEAD = new Set([
   'release', 'replace', 'grant', 'revoke',
 ])
 
-// Tables the write path knows how to route through the event log. A write to
-// any other table is rejected (fail-closed — there is no honest event-logged
-// path for it yet).
+// The write perimeter: the SQL tool writes exactly THREE tables — prospects,
+// activities, contacts — each through its crm-store writer. Every other table
+// (email_headers, suggestions, scheduled_sends, raw_prospects, events_seen, …)
+// is rejected: fail-closed, whatever the reason the agent has.
 const WRITABLE_TABLES = new Set(['prospects', 'activities', 'contacts'])
 
 // Columns the prospects write path will accept (the event-logged surface).
@@ -291,17 +291,13 @@ async function applyUpdate(table: string, ids: string[], patch: Record<string, u
     for (const col of Object.keys(patch)) {
       if (!PROSPECT_WRITE_COLS.has(col)) throw new Error(`unknown/forbidden prospects column "${col}"`)
     }
-    const rows = readSheet()
-    const idSet = new Set(ids)
+    const coerced: Record<string, unknown> = {}
+    for (const [col, val] of Object.entries(patch)) coerced[col] = coerceProspect(col, val)
     let changed = 0
-    for (const r of rows) {
-      if (!idSet.has(r.id)) continue
-      for (const [col, val] of Object.entries(patch)) {
-        ;(r as unknown as Record<string, unknown>)[col] = coerceProspect(col, val)
-      }
-      changed++
+    for (const id of ids) {
+      // One lead at a time; only fields that really change are written.
+      if (await updateProspect(id, coerced as Partial<Prospect>)) changed++
     }
-    if (changed > 0) await writeSheet(rows) // diffs → per-field update events → projection
     return changed
   }
 
@@ -339,15 +335,19 @@ async function applyInsert(table: string, row: Record<string, unknown>): Promise
     for (const col of Object.keys(row)) {
       if (!PROSPECT_WRITE_COLS.has(col)) throw new Error(`unknown/forbidden prospects column "${col}"`)
     }
-    const rows = readSheet()
-    const id = String(row.id || nextProspectId(rows))
-    if (rows.some((r) => r.id === id)) throw new Error(`prospect "${id}" already exists — use UPDATE`)
-    const fresh = { ...blankProspect(), ...row, id } as unknown as Record<string, unknown>
-    for (const c of PROSPECT_NUMERIC) fresh[c] = Number(fresh[c] ?? 0)
-    fresh.starred = fresh.starred ? true : false
-    rows.push(fresh as unknown as Prospect)
-    await writeSheet(rows) // → insert event → projection
-    return id
+    // The CRM allocates lead ids (the highest P-number already used anywhere
+    // in crm.db + 1, in the insert's transaction — Step 1.1). A chosen id could
+    // re-use a deleted lead's number that rows elsewhere still point at.
+    if (row.id != null) {
+      throw new Error('leave id out of INSERT INTO prospects — the CRM allocates it and returns it in affectedIds')
+    }
+    const created = await createProspect((id) => {
+      const fresh = { ...blankProspect(), ...row, id } as unknown as Record<string, unknown>
+      for (const c of PROSPECT_NUMERIC) fresh[c] = Number(fresh[c] ?? 0)
+      fresh.starred = fresh.starred ? true : false
+      return fresh as unknown as Prospect
+    })
+    return created.id
   }
 
   if (table === 'activities') {
@@ -414,15 +414,6 @@ function coerceProspect(col: string, val: unknown): unknown {
   if (col === 'starred') return Boolean(val)
   if (PROSPECT_NUMERIC.has(col)) return Number(val ?? 0)
   return val == null ? '' : String(val)
-}
-
-function nextProspectId(rows: Prospect[]): string {
-  let max = 0
-  for (const r of rows) {
-    const n = parseInt(String(r.id).replace(/^P/, ''), 10)
-    if (Number.isFinite(n) && n > max) max = n
-  }
-  return 'P' + String(max + 1).padStart(3, '0')
 }
 
 function blankProspect(): Prospect {

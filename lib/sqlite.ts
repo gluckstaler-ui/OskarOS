@@ -96,12 +96,17 @@ export default class Database {
     catch { this._db.exec(`PRAGMA ${source}`); return [] }
   }
 
-  /** Returns a function that runs `fn` inside a transaction (nestable via savepoints). */
-  transaction<F extends (...args: never[]) => unknown>(fn: F): F {
+  /** Returns a function that runs `fn` inside a transaction (nestable via savepoints).
+   *  Like better-sqlite3: calling it begins DEFERRED; `.immediate()` and
+   *  `.exclusive()` begin IMMEDIATE / EXCLUSIVE. All three were plain `BEGIN`
+   *  until 2026-11-22 (Step 1.6), so `.immediate()` took no write lock up front
+   *  and two connections could both read before either wrote. A nested call
+   *  is a SAVEPOINT whatever its mode (SQLite has no nested BEGIN). */
+  transaction<F extends (...args: never[]) => unknown>(fn: F): F & { deferred: F; immediate: F; exclusive: F } {
     const self = this
-    const wrapped = function (this: unknown, ...args: never[]): unknown {
+    const make = (mode: 'DEFERRED' | 'IMMEDIATE' | 'EXCLUSIVE'): F => (function (this: unknown, ...args: never[]): unknown {
       const sp = `_sp${self._txDepth}`
-      self._db.exec(self._txDepth === 0 ? 'BEGIN' : `SAVEPOINT ${sp}`)
+      self._db.exec(self._txDepth === 0 ? `BEGIN ${mode}` : `SAVEPOINT ${sp}`)
       self._txDepth++
       try {
         const r = fn.apply(this, args)
@@ -113,10 +118,11 @@ export default class Database {
         try { self._db.exec(self._txDepth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${sp}`) } catch { /* ignore */ }
         throw e
       }
-    } as unknown as F & { deferred: F; immediate: F; exclusive: F }
+    }) as unknown as F
+    const wrapped = make('DEFERRED') as F & { deferred: F; immediate: F; exclusive: F }
     wrapped.deferred = wrapped
-    wrapped.immediate = wrapped
-    wrapped.exclusive = wrapped
+    wrapped.immediate = make('IMMEDIATE')
+    wrapped.exclusive = make('EXCLUSIVE')
     return wrapped
   }
 

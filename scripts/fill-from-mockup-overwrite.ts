@@ -6,7 +6,7 @@
 // Source: public/2026-01-27-debug/territoryxfathom/crm-data.js
 // Run: OSKAR_NODE_ID=ralph-mac npx tsx scripts/fill-from-mockup-overwrite.ts
 import { readFileSync } from 'node:fs'
-import { readSheet, writeSheet, type Prospect, type ProspectStage, type ProspectStatus } from '../lib/crm-store'
+import { readSheet, updateProspect, type Prospect, type ProspectStage, type ProspectStatus } from '../lib/crm-store'
 
 ;(globalThis as Record<string, unknown>).window = {}
 ;(0, eval)(readFileSync('public/2026-01-27-debug/territoryxfathom/crm-data.js', 'utf-8'))
@@ -60,7 +60,9 @@ async function main() {
 
   console.log(changes.join('\n'))
   console.log(`\n${matched} prospects matched the mockup; ${changes.length} fields overwritten.`)
-  await writeSheet(rows)
+  // One updateProspect per lead: only changed fields are written (Step 1.6;
+  // the whole-table writeSheet is gone).
+  for (const r of rows) await updateProspect(r.id, r)
 }
 
 main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1) })

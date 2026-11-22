@@ -24,7 +24,7 @@
 //
 // No idempotency dance: a PATCH with the same body twice is the same write.
 // readRawProspect → 404 if missing; otherwise patchRawProspect drives the
-// merge (the helper's SQL is `INSERT OR REPLACE` so the patch is whole-row).
+// merge (one UPDATE per patched column, in one transaction).
 // ============================================================================
 
 import { NextRequest, NextResponse } from 'next/server'

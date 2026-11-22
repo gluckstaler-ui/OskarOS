@@ -9,7 +9,7 @@
 // and the triage rows can be rendered + dismissed/matched/created-as-lead.
 // ============================================================================
 import { NextRequest, NextResponse } from 'next/server'
-import { readFile, writeFile } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { join } from 'path'
 
@@ -62,15 +62,15 @@ export async function DELETE(req: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'wa_message_id required' }, { status: 400 })
     }
-    const messages = await readUnmatched()
-    const remaining = messages.filter(m => m.wa_message_id !== id)
-    const removed = messages.length - remaining.length
+    // Atomic read → .tmp → rename, shared with the inbound stash (Step 1.6),
+    // so a message arriving during a dismiss is never written over.
+    const { rewriteUnmatched } = await import('@/lib/wa-inbound-dispatch')
+    const removed = rewriteUnmatched(m => m.wa_message_id !== id)
     if (removed === 0) {
       return NextResponse.json({ error: `wa_message_id ${id} not found` }, { status: 404 })
     }
-    const out = remaining.map(m => JSON.stringify(m)).join('\n') + (remaining.length ? '\n' : '')
-    await writeFile(UNMATCHED_PATH, out, 'utf8')
-    return NextResponse.json({ removed, remaining: remaining.length })
+    const remaining = (await readUnmatched()).length
+    return NextResponse.json({ removed, remaining })
   } catch (err) {
     console.error('[wa-unmatched] DELETE failed:', err)
     return NextResponse.json({ error: String(err) }, { status: 500 })

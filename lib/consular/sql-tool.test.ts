@@ -1,33 +1,42 @@
 // Tests for WP-110 — the Consular SQL tool. Seatbelts + read/write routing.
 // Hermetic: getDb + crm-store writers are mocked, so no real DB is touched.
+// Step 1.6 (2026-11-22): prospects writes go through createProspect /
+// updateProspect (the whole-table writeSheet is gone); the write perimeter is
+// exactly prospects, activities, contacts.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const prepareMock = vi.fn()
 vi.mock('../crm-boot', () => ({ getDb: () => ({ prepare: prepareMock }) }))
 
-const readSheet = vi.fn(() => [{ id: 'P1', next_action_label: 'old', stage: 'Incoming' }])
-const writeSheet = vi.fn(async () => {})
-const appendActivity = vi.fn(async () => ({ id: 'A1' }))
-const updateActivity = vi.fn(async () => ({ id: 'A1' }))
-const removeProspect = vi.fn(async () => ({ prospect: { id: 'P1' } }))
-const addContact = vi.fn(async () => ({ id: 'C1' }))
-const updateContactField = vi.fn(async () => ({ id: 'C1' }))
+type Row = Record<string, unknown>
+const updateProspect = vi.fn(async (id: string, _patch: Row): Promise<Row | null> => (id === 'P1' ? { id: 'P1' } : null))
+const createProspect = vi.fn(async (build: (id: string) => Row): Promise<Row> => build('P041'))
+const appendActivity = vi.fn(async (_input: Row) => ({ id: 'A1' }))
+const updateActivity = vi.fn(async (_id: string, _patch: Row) => ({ id: 'A1' }))
+const removeProspect = vi.fn(async (_id: string) => ({ prospect: { id: 'P1' } }))
+const addContact = vi.fn(async (_input: Row) => ({ id: 'C1' }))
+const updateContactField = vi.fn(async (_id: string, _col: string, _val: unknown) => ({ id: 'C1' }))
 vi.mock('../crm-store', () => ({
-  readSheet: () => readSheet(),
-  writeSheet: (...a: unknown[]) => writeSheet(...a),
-  appendActivity: (...a: unknown[]) => appendActivity(...a),
-  updateActivity: (...a: unknown[]) => updateActivity(...a),
-  removeProspect: (...a: unknown[]) => removeProspect(...a),
-  addContact: (...a: unknown[]) => addContact(...a),
-  updateContactField: (...a: unknown[]) => updateContactField(...a),
+  updateProspect: (id: string, patch: Row) => updateProspect(id, patch),
+  createProspect: (build: (id: string) => Row) => createProspect(build),
+  appendActivity: (input: Row) => appendActivity(input),
+  updateActivity: (id: string, patch: Row) => updateActivity(id, patch),
+  removeProspect: (id: string) => removeProspect(id),
+  addContact: (input: Row) => addContact(input),
+  updateContactField: (id: string, col: string, val: unknown) => updateContactField(id, col, val),
 }))
+
+/** Every crm-store writer the SQL tool could reach. */
+const anyWrite = () =>
+  updateProspect.mock.calls.length + createProspect.mock.calls.length + appendActivity.mock.calls.length +
+  updateActivity.mock.calls.length + removeProspect.mock.calls.length + addContact.mock.calls.length +
+  updateContactField.mock.calls.length
 
 const { consularSql } = await import('./sql-tool')
 
 beforeEach(() => {
   vi.clearAllMocks()
-  readSheet.mockReturnValue([{ id: 'P1', next_action_label: 'old', stage: 'Incoming' }])
 })
 
 describe('seatbelts (rejected before any DB/write call)', () => {
@@ -40,7 +49,7 @@ describe('seatbelts (rejected before any DB/write call)', () => {
     const r = await consularSql("SELECT id FROM prospects; DROP TABLE prospects")
     expect(r.kind).toBe('rejected')
     expect(r.statementType).toBe('MULTI')
-    expect(writeSheet).not.toHaveBeenCalled()
+    expect(anyWrite()).toBe(0)
   })
 
   it('rejects DDL', async () => {
@@ -60,7 +69,7 @@ describe('seatbelts (rejected before any DB/write call)', () => {
   it('rejects UPDATE without WHERE', async () => {
     const r = await consularSql("UPDATE prospects SET stage = 'Closing'")
     expect(r.kind).toBe('rejected')
-    expect(writeSheet).not.toHaveBeenCalled()
+    expect(anyWrite()).toBe(0)
   })
 
   it('rejects DELETE without WHERE', async () => {
@@ -72,24 +81,46 @@ describe('seatbelts (rejected before any DB/write call)', () => {
   it('rejects non-literal values in a write', async () => {
     const r = await consularSql("UPDATE prospects SET next_action_date = date('now') WHERE id = 'P1'")
     expect(r.kind).toBe('rejected')
-    expect(writeSheet).not.toHaveBeenCalled()
+    expect(anyWrite()).toBe(0)
   })
 
   it('rejects an unknown/forbidden prospects column', async () => {
     const r = await consularSql("UPDATE prospects SET soft_deleted = 1 WHERE id = 'P1'")
     expect(r.kind).toBe('rejected')
-    expect(writeSheet).not.toHaveBeenCalled()
+    expect(anyWrite()).toBe(0)
   })
 
   it('rejects a WHERE that does not target the primary key', async () => {
     const r = await consularSql("UPDATE prospects SET stage = 'Closing' WHERE stage = 'Incoming'")
     expect(r.kind).toBe('rejected')
-    expect(writeSheet).not.toHaveBeenCalled()
+    expect(anyWrite()).toBe(0)
   })
 
   it('rejects writes to a non-whitelisted table', async () => {
     const r = await consularSql("UPDATE events SET x = 1 WHERE id = 'e1'")
     expect(r.kind).toBe('rejected')
+  })
+
+  it('rejects every write to email_headers (outside the 3-table perimeter)', async () => {
+    for (const sql of [
+      "UPDATE email_headers SET hidden = 1 WHERE id = 'INBOX:1:2'",
+      "INSERT INTO email_headers (id, folder) VALUES ('x', 'INBOX')",
+      "DELETE FROM email_headers WHERE id = 'INBOX:1:2'",
+    ]) {
+      const r = await consularSql(sql)
+      expect(r.kind, sql).toBe('rejected')
+    }
+    expect(anyWrite()).toBe(0)
+  })
+
+  it('the HTTP route answers a rejected email_headers write with 400', async () => {
+    const { POST } = await import('../../app/api/admin/crm/consular/sql/route')
+    const res = await POST(new Request('http://t/api/admin/crm/consular/sql', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sql: "UPDATE email_headers SET hidden = 1 WHERE id = 'INBOX:1:2'" }),
+    }) as never)
+    expect(res.status).toBe(400)
+    expect(anyWrite()).toBe(0)
   })
 })
 
@@ -111,24 +142,34 @@ describe('read path', () => {
   })
 })
 
-describe('write path → event-logged crm-store writers', () => {
-  it('UPDATE prospects routes through writeSheet (never raw exec)', async () => {
+describe('write path → crm-store writers', () => {
+  it('UPDATE prospects routes through updateProspect (never raw exec)', async () => {
     const r = await consularSql("UPDATE prospects SET stage = 'Closing' WHERE id = 'P1'")
     expect(r.ok).toBe(true)
     expect(r.kind).toBe('write')
     expect(r.changes).toBe(1)
     expect(r.affectedIds).toEqual(['P1'])
-    expect(writeSheet).toHaveBeenCalledTimes(1)
-    // the mutated row carries the new value
-    const passedRows = writeSheet.mock.calls[0][0] as Array<Record<string, unknown>>
-    expect(passedRows.find((x) => x.id === 'P1')?.stage).toBe('Closing')
+    expect(updateProspect).toHaveBeenCalledTimes(1)
+    expect(updateProspect.mock.calls[0]).toEqual(['P1', { stage: 'Closing' }])
   })
 
-  it('UPDATE matching zero rows does not call writeSheet', async () => {
+  it('UPDATE matching no lead changes nothing', async () => {
     const r = await consularSql("UPDATE prospects SET stage = 'Closing' WHERE id = 'P999'")
     expect(r.ok).toBe(true)
     expect(r.changes).toBe(0)
-    expect(writeSheet).not.toHaveBeenCalled()
+  })
+
+  it('INSERT INTO prospects goes through createProspect; the CRM allocates the id', async () => {
+    const r = await consularSql("INSERT INTO prospects (company, stage) VALUES ('Neue Praxis', 'Incoming')")
+    expect(r.ok).toBe(true)
+    expect(r.affectedIds).toEqual(['P041'])
+    expect(createProspect).toHaveBeenCalledTimes(1)
+  })
+
+  it('INSERT INTO prospects with a chosen id is rejected (it could re-use a deleted lead\'s number)', async () => {
+    const r = await consularSql("INSERT INTO prospects (id, company) VALUES ('P018', 'X')")
+    expect(r.kind).toBe('rejected')
+    expect(anyWrite()).toBe(0)
   })
 
   it('INSERT INTO activities routes through appendActivity', async () => {
@@ -139,7 +180,7 @@ describe('write path → event-logged crm-store writers', () => {
     expect(appendActivity.mock.calls[0][0]).toMatchObject({ prospect_id: 'P1', type: 'note', notes: 'lore' })
   })
 
-  it('UPDATE activities only allows the event-logged fields', async () => {
+  it('UPDATE activities only allows its writable fields', async () => {
     const r = await consularSql("UPDATE activities SET notes = 'edited' WHERE id = 'A1'")
     expect(r.ok).toBe(true)
     expect(updateActivity).toHaveBeenCalledWith('A1', { notes: 'edited' })
@@ -155,14 +196,12 @@ describe('write path → event-logged crm-store writers', () => {
     const r = await consularSql("UPDATE prospects SET notes = 'meet them where they work' WHERE id = 'P1'")
     expect(r.ok).toBe(true)
     expect(r.affectedIds).toEqual(['P1'])
-    const passedRows = writeSheet.mock.calls[0][0] as Array<Record<string, unknown>>
-    expect(passedRows.find((x) => x.id === 'P1')?.notes).toBe('meet them where they work')
+    expect(updateProspect.mock.calls[0]).toEqual(['P1', { notes: 'meet them where they work' }])
   })
 
   it('escaped quotes inside a string literal survive', async () => {
     const r = await consularSql("UPDATE prospects SET notes = 'it''s fine' WHERE id = 'P1'")
     expect(r.ok).toBe(true)
-    const passedRows = writeSheet.mock.calls[0][0] as Array<Record<string, unknown>>
-    expect(passedRows.find((x) => x.id === 'P1')?.notes).toBe("it's fine")
+    expect(updateProspect.mock.calls[0]).toEqual(['P1', { notes: "it's fine" }])
   })
 })

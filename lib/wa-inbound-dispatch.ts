@@ -12,10 +12,9 @@
 // public/_whatsapp/unmatched.jsonl for later triage. We do NOT auto-create
 // prospect rows from unknown senders — that's a manual call.
 // ============================================================================
-import { appendFileSync, existsSync, mkdirSync } from 'fs'
-import { readFile, writeFile } from 'fs/promises'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { readSheet, writeSheet, appendActivity, normalizeWhatsAppNumber } from './crm-store'
+import { readSheet, updateProspect, appendActivity, normalizeWhatsAppNumber } from './crm-store'
 
 export interface InboundPayload {
   phone?: string
@@ -37,6 +36,39 @@ export interface InboundResult {
 
 const UNMATCHED_DIR = join(process.cwd(), 'public', '_whatsapp')
 const UNMATCHED_PATH = join(UNMATCHED_DIR, 'unmatched.jsonl')
+
+// ─── The unmatched buffer: every write is read → .tmp → rename (Step 1.6) ────
+// Synchronous end to end, so nothing else in this process writes between the
+// read and the rename, and a crash leaves the old file or the new one, never
+// half of either. (Before, a rewrite that awaited between its read and its
+// write could drop a message that was stashed in between.)
+
+function writeUnmatchedAtomically(content: string): void {
+  if (!existsSync(UNMATCHED_DIR)) mkdirSync(UNMATCHED_DIR, { recursive: true })
+  const tmp = `${UNMATCHED_PATH}.tmp`
+  writeFileSync(tmp, content, 'utf8')
+  renameSync(tmp, UNMATCHED_PATH)
+}
+
+/** Add one message to public/_whatsapp/unmatched.jsonl. */
+export function appendUnmatched(entry: Record<string, unknown>): void {
+  const current = existsSync(UNMATCHED_PATH) ? readFileSync(UNMATCHED_PATH, 'utf8') : ''
+  const sep = current && !current.endsWith('\n') ? '\n' : ''
+  writeUnmatchedAtomically(current + sep + JSON.stringify(entry) + '\n')
+}
+
+/** Rewrite the buffer keeping the lines `keep` says yes to. Unparseable lines
+ *  are always kept. Returns how many lines were dropped. */
+export function rewriteUnmatched(keep: (entry: Record<string, unknown>) => boolean): number {
+  if (!existsSync(UNMATCHED_PATH)) return 0
+  const lines = readFileSync(UNMATCHED_PATH, 'utf8').split('\n').filter(l => l.trim())
+  const kept = lines.filter(line => {
+    try { return keep(JSON.parse(line) as Record<string, unknown>) } catch { return true }
+  })
+  if (kept.length === lines.length) return 0
+  writeUnmatchedAtomically(kept.length ? kept.join('\n') + '\n' : '')
+  return lines.length - kept.length
+}
 
 function isoFromTs(ts: string | number | undefined): string {
   if (!ts) return new Date().toISOString()
@@ -79,8 +111,7 @@ export async function dispatchInboundToCrm(payload: InboundPayload): Promise<Inb
 
   if (!matched) {
     try {
-      if (!existsSync(UNMATCHED_DIR)) mkdirSync(UNMATCHED_DIR, { recursive: true })
-      appendFileSync(UNMATCHED_PATH, JSON.stringify({
+      appendUnmatched({
         phone: incomingPhone,
         push_name: payload.push_name ?? null,
         body: text,
@@ -88,7 +119,7 @@ export async function dispatchInboundToCrm(payload: InboundPayload): Promise<Inb
         media_path: payload.media_path ?? null,
         media_mime: payload.media_mime ?? null,
         timestamp,
-      }) + '\n')
+      })
     } catch (err) {
       console.warn('[wa-inbound-dispatch] unmatched.jsonl write failed:', err)
     }
@@ -103,9 +134,8 @@ export async function dispatchInboundToCrm(payload: InboundPayload): Promise<Inb
   const fullProspect = prospects.find(p => p.id === matched.id)
   if (fullProspect && fullProspect.status === 'Awaiting reply') {
     const prevStatus = fullProspect.status
-    fullProspect.status = 'To do'
     try {
-      await writeSheet(prospects)
+      await updateProspect(matched.id, { status: 'To do' })
       await appendActivity({
         prospect_id: matched.id,
         type: 'status_changed',
@@ -122,17 +152,37 @@ export async function dispatchInboundToCrm(payload: InboundPayload): Promise<Inb
 
   // Matched — write WhatsApp In activity. appendActivity dedups on
   // (wa_message_id, prospect_id) so bridge replays are safe.
-  const activity = await appendActivity({
-    prospect_id: matched.id,
-    type: 'WhatsApp In',
-    icon: 'message-circle',
-    color: '#25D366',
-    notes: text,
-    wa_message_id: payload.wa_message_id ?? '',
-    media_path: payload.media_path ?? '',
-    media_mime: payload.media_mime ?? '',
-    timestamp,
-  })
+  // If crm.db refuses the row (Step 1.6: writes throw now), the message is
+  // PARKED in the unmatched buffer instead of lost: it shows in the unmatched
+  // banner, and promoteUnmatchedForPhone files it onto the lead later.
+  let activity: Awaited<ReturnType<typeof appendActivity>>
+  try {
+    activity = await appendActivity({
+      prospect_id: matched.id,
+      type: 'WhatsApp In',
+      icon: 'message-circle',
+      color: '#25D366',
+      notes: text,
+      wa_message_id: payload.wa_message_id ?? '',
+      media_path: payload.media_path ?? '',
+      media_mime: payload.media_mime ?? '',
+      timestamp,
+    })
+  } catch (err) {
+    console.error(`[wa-inbound-dispatch] WhatsApp In for ${matched.id} could not be written — parked in unmatched.jsonl:`, err)
+    appendUnmatched({
+      phone: incomingPhone,
+      push_name: payload.push_name ?? null,
+      body: text,
+      wa_message_id: payload.wa_message_id ?? null,
+      media_path: payload.media_path ?? null,
+      media_mime: payload.media_mime ?? null,
+      timestamp,
+      parked_for: matched.id,
+      parked_reason: String(err instanceof Error ? err.message : err),
+    })
+    return { matched: true, stashed: true, prospect_id: matched.id, error: 'activity write failed — parked in unmatched.jsonl' }
+  }
 
   // Auto-respond hook (Ralph 2026-08-22): fresh inbound on a flagged prospect
   // arms the Consular's quiet-window timer. No-op when unflagged.
@@ -188,25 +238,14 @@ export async function promoteUnmatchedForPhone(
     return { promoted: 0, activity_ids: [], prospect_id }
   }
 
-  const content = await readFile(UNMATCHED_PATH, 'utf8')
-  const remaining: string[] = []
   const matches: Array<Record<string, unknown>> = []
-  for (const line of content.split('\n')) {
+  for (const line of readFileSync(UNMATCHED_PATH, 'utf8').split('\n')) {
     const trimmed = line.trim()
     if (!trimmed) continue
     let parsed: Record<string, unknown>
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch {
-      // Keep corrupted lines untouched — don't silently drop on disk.
-      remaining.push(line)
-      continue
-    }
-    if (normalizeWhatsAppNumber(parsed.phone as string | undefined) === normalized) {
-      matches.push(parsed)
-    } else {
-      remaining.push(line)
-    }
+    // Corrupted lines stay on disk untouched (rewriteUnmatched keeps them).
+    try { parsed = JSON.parse(trimmed) } catch { continue }
+    if (normalizeWhatsAppNumber(parsed.phone as string | undefined) === normalized) matches.push(parsed)
   }
 
   if (matches.length === 0) {
@@ -216,6 +255,12 @@ export async function promoteUnmatchedForPhone(
   }
 
   const activity_ids: string[] = []
+  // Each message leaves the buffer only once its activity row is written; if
+  // one write throws, the ones already filed are removed and the rest stay.
+  const filed = new Set<Record<string, unknown>>()
+  const sameEntry = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+    JSON.stringify(a) === JSON.stringify(b)
+  try {
   for (const m of matches) {
     const activity = await appendActivity({
       prospect_id,
@@ -229,6 +274,19 @@ export async function promoteUnmatchedForPhone(
       timestamp: (m.timestamp as string | undefined) ?? new Date().toISOString(),
     })
     activity_ids.push(activity.id)
+    filed.add(m)
+  }
+  } finally {
+    // Re-read at write time and drop only what was filed, so a message
+    // stashed while the loop awaited stays in the buffer.
+    try {
+      rewriteUnmatched(e => ![...filed].some(f => sameEntry(f, e)))
+    } catch (err) {
+      // Activities already wrote (and dedupe on wa_message_id): the promoted
+      // entries may reappear in the unmatched view until the next rewrite;
+      // a retry will not double-post.
+      console.warn('[wa-inbound-dispatch] promote: unmatched.jsonl rewrite failed:', err)
+    }
   }
 
   // Auto-respond hook — promoted backlog counts as fresh inbound too.
@@ -237,21 +295,6 @@ export async function promoteUnmatchedForPhone(
     maybeAutoRespond(prospect_id)
   } catch (err) {
     console.warn('[wa-inbound-dispatch] auto-respond hook failed (non-fatal):', err)
-  }
-
-  // Write back only non-matching lines. Matches the dispatcher's trailing-
-  // newline convention so the file stays append-friendly for the next inbound.
-  const out = remaining.length
-    ? remaining.filter(l => l.trim()).join('\n') + '\n'
-    : ''
-  try {
-    if (!existsSync(UNMATCHED_DIR)) mkdirSync(UNMATCHED_DIR, { recursive: true })
-    await writeFile(UNMATCHED_PATH, out, 'utf8')
-  } catch (err) {
-    // Non-fatal: activities already wrote (and dedupe on wa_message_id). The
-    // promoted entries may briefly reappear in the wa-unmatched view until
-    // the next successful rewrite; a manual retry will not double-post.
-    console.warn('[wa-inbound-dispatch] promote: unmatched.jsonl rewrite failed:', err)
   }
 
   // Move this number's media into media/<phone>/ now that it's matched (Ralph

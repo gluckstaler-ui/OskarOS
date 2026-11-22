@@ -9,9 +9,10 @@
 //     Fricker    → Merkurstrasse 25, 8400 Winterthur  (ff-law.ch)
 //   UID/MWST left blank — not published on their sites; not fabricated.
 //
-// Writes via crm-store.writeSheet → event-first (events.jsonl) then SQLite.
+// Writes through crm-store: updateProspect for existing leads, createProspect
+// for a missing one (which then gets the next free P-number, printed below).
 // Run: npx tsx scripts/seed-company-addresses.ts
-import { readSheet, writeSheet, type Prospect } from '../lib/crm-store'
+import { readSheet, updateProspect, createProspect, type Prospect } from '../lib/crm-store'
 
 const nowIso = () => new Date().toISOString()
 
@@ -107,13 +108,15 @@ async function main() {
     notes: 'Boutique 6-lawyer firm in Winterthur. WordPress + Elementor, regularly maintained. 500+ reviews, active blog, strong social. Their content engine works — no reason to rip it out.',
   }))
 
+  if (filomax) await updateProspect(filomax.id, filomax)
   for (const t of targets) {
-    const i = rows.findIndex((r) => r.id === t.id)
-    if (i >= 0) rows[i] = { ...t, created_at: rows[i].created_at }
-    else rows.push(t)
+    const existing = rows.find((r) => r.id === t.id)
+    if (existing) await updateProspect(t.id, { ...t, created_at: existing.created_at })
+    else {
+      const made = await createProspect((id) => ({ ...t, id }))
+      console.log(`  ${t.id} was missing — created as ${made.id}`)
+    }
   }
-
-  await writeSheet(rows)
   console.log(`Filomax address set: ${!!filomax}`)
   console.log(`Upserted (${targets.length}): ${targets.map((t) => `${t.id} ${t.company}`).join(' | ')}`)
 }

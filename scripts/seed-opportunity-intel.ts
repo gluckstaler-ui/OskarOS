@@ -4,7 +4,7 @@
 // LOW/MID/HIGH, buying 0-5, prose/pain/pitch newline-bulleted, employees one
 // of 1–4 / 5–9 / 10–24 / 25–49 / 50+. Merges into existing intel_json.
 // Run: OSKAR_NODE_ID=ralph-mac npx tsx scripts/seed-opportunity-intel.ts
-import { readSheet, writeSheet } from '../lib/crm-store'
+import { readSheet, updateProspect } from '../lib/crm-store'
 
 const INTEL: Record<string, Record<string, unknown>> = {
   // P029 — Aequitas Studio (Lugano)
@@ -78,7 +78,9 @@ async function main() {
     filled++
     console.log(`${p.id} ${p.company}: ${intel.verdict_tag}`)
   }
-  await writeSheet(rows)
+  // One updateProspect per lead: only changed fields are written (Step 1.6;
+  // the whole-table writeSheet is gone).
+  for (const r of rows) await updateProspect(r.id, r)
   console.log(`\nFilled the Opportunity dashboard for ${filled} prospects.`)
 }
 

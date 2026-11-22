@@ -4,21 +4,19 @@
 // ==========================================
 
 import { NextRequest, NextResponse } from 'next/server'
-import { readSheet, writeSheet, appendActivity, removeProspect, type Prospect } from '@/lib/crm-store'
+import { readSheet, updateProspect, appendActivity, removeProspect, type Prospect } from '@/lib/crm-store'
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params
     const patch = (await req.json()) as Partial<Prospect>
-    const rows = readSheet()
-    const idx = rows.findIndex(r => r.id === id)
-    if (idx < 0) {
+    const before = readSheet().find(r => r.id === id)
+    // Only the changed fields of this one lead are written (Step 1.6; the
+    // whole-table writeSheet is gone). A refused write throws → 500.
+    const updated = before ? await updateProspect(id, { ...patch, id: before.id }) : null
+    if (!before || !updated) {
       return NextResponse.json({ error: `prospect ${id} not found` }, { status: 404 })
     }
-    const before = rows[idx]
-    const merged: Prospect = { ...before, ...patch, id: before.id }
-    rows[idx] = merged
-    await writeSheet(rows)
 
     // S13 fix · Auto-write a stage_changed activity when the stage actually
     // moved. Previously this was only written by the drag-drop frontend path
@@ -47,7 +45,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
     }
 
-    return NextResponse.json({ prospect: merged })
+    return NextResponse.json({ prospect: updated })
   } catch (err) {
     console.error('[CRM] PATCH prospect failed:', err)
     return NextResponse.json({ error: String(err) }, { status: 500 })
