@@ -215,4 +215,38 @@ describe('/api/director/text-edit (e2e)', () => {
     const out = await readFile(path.join(SESSION_DIR, 'vibe-7.html'), 'utf-8')
     expect(out).toBe(VIBE)
   })
+
+  // Step 1.2 (2026-11-22): the path must stay inside public/<session>/.
+  it('400s for a pageFilename that climbs out of the session (../db/crm.db)', async () => {
+    const res = await textEditPOST(
+      req('http://t/api/director/text-edit', {
+        sessionId: SESSION,
+        pageFilename: '../../db/crm.db',
+        oskarId: 'auto-' + SEL.h1,
+        newText: 'x',
+      }) as never,
+    )
+    expect(res.status).toBe(400)
+    const res2 = await textEditPOST(
+      req('http://t/api/director/text-edit', {
+        sessionId: SESSION,
+        pageFilename: '../db/crm.db',
+        oskarId: 'auto-' + SEL.h1,
+        newText: 'x',
+      }) as never,
+    )
+    expect(res2.status).toBe(400)
+  })
+
+  it('400s for a sessionId that climbs out of public/ (..)', async () => {
+    const res = await textEditPOST(
+      req('http://t/api/director/text-edit', {
+        sessionId: '..',
+        pageFilename: 'db/crm.db',
+        oskarId: 'auto-' + SEL.h1,
+        newText: 'x',
+      }) as never,
+    )
+    expect(res.status).toBe(400)
+  })
 })

@@ -26,6 +26,26 @@
  * the cheap unblock until that refactor lands.
  */
 
+// Dev-mode heap leak (Step 1.2, 2026-11-22). React 19's Flight server, in
+// DEV builds only, installs an async_hooks hook that records every promise in
+// a `pendingOperations` map and chains them (.awaited / .previous), which
+// keeps them alive: the MacBook dev server grew past 1.3 GB in 3 days while
+// the production hub stays flat (facebook/react#38085, #38106; next 16.2.6 /
+// react 19.2.6). This refuses ONLY that hook (its four callbacks and the
+// `pendingOperations` name, checked against the installed build) and hands
+// React an inert one. What is lost: React's dev-only async debug info.
+// It must run before Next loads React, so it sits above require('next').
+if (process.env.NODE_ENV !== 'production') {
+  const ah = require('async_hooks'), orig = ah.createHook
+  ah.createHook = function (cbs) {
+    if (cbs?.init && cbs?.before && cbs?.promiseResolve && cbs?.destroy
+        && String(cbs.init).includes('pendingOperations')) {
+      return { enable() { return this }, disable() { return this } }
+    }
+    return orig.apply(this, arguments)
+  }
+}
+
 const { createServer } = require('http')
 const { parse } = require('url')
 const next = require('next')
@@ -50,9 +70,14 @@ app.prepare().then(() => {
   server.headersTimeout = 905_000   // must be ≥ requestTimeout per Node docs
   server.keepAliveTimeout = 65_000  // > typical LB idle to avoid 502s
 
-  server.listen(port, () => {
+  // Dev listens on 127.0.0.1 only (Step 1.2): on *:3000 every API route was
+  // open to any network the MacBook joins. Production keeps Node's default
+  // (all interfaces) for the hub's web server in front. BIND_HOST overrides
+  // both, e.g. BIND_HOST=0.0.0.0 to reach a dev server from a phone on the LAN.
+  const bindHost = process.env.BIND_HOST || (dev ? '127.0.0.1' : undefined)
+  server.listen(port, bindHost, () => {
     console.log(
-      `> Ready on http://${hostname}:${port} ` +
+      `> Ready on http://${bindHost || hostname}:${port} ` +
       `(requestTimeout=${server.requestTimeout}ms — long-Nano-call safe)`
     )
   })

@@ -41,7 +41,18 @@ export async function POST(req: NextRequest) {
 
     // pageFilename is a real session-relative path (may include a subfolder,
     // e.g. "Old_Vibes/vibe-11.html") — `parseHtmlPath` already decoded it.
-    const htmlPath = path.join(process.cwd(), 'public', sessionId, pageFilename)
+    // Both must stay inside public/<session>/: '../db/crm.db' as pageFilename,
+    // or '..' as sessionId, would otherwise read and overwrite any file the
+    // server can reach (Step 1.2, 2026-11-22).
+    const publicRoot = path.resolve(process.cwd(), 'public')
+    const sessionRoot = path.resolve(publicRoot, String(sessionId))
+    const htmlPath = path.resolve(sessionRoot, String(pageFilename))
+    if (!sessionRoot.startsWith(publicRoot + path.sep) || !htmlPath.startsWith(sessionRoot + path.sep)) {
+      return NextResponse.json(
+        { error: 'pageFilename must be a file inside the session folder' },
+        { status: 400 }
+      )
+    }
     let html: string
     try {
       html = await readFile(htmlPath, 'utf-8')
