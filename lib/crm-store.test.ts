@@ -136,3 +136,24 @@ describe('Step 1.1 — numeric ids from crm.db', () => {
     expect(store.readRawProspect('R009')?.promoted_to).toBe('P001')   // untouched
   })
 })
+
+describe('Step 1.3 — an emptied Composer box deletes the draft', () => {
+  beforeEach(wipe)
+
+  it('DELETE /api/admin/crm/suggestions removes the draft and logs no "verworfen" note', async () => {
+    seedProspect('P001')
+    await store.upsertSuggestion({ prospect_id: 'P001', channel: 'email', body: 'Hallo', actor: 'filippo' })
+    const { DELETE } = await import('../app/api/admin/crm/suggestions/route')
+    const call = () => DELETE(new Request('http://t/api/admin/crm/suggestions', {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prospect_id: 'P001', channel: 'email' }),
+    }) as never)
+    const res = await call()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true, deleted: true })
+    expect(store.readSuggestion('P001', 'email')).toBeNull()
+    expect(store.readActivities('P001')).toHaveLength(0)
+    // A second clear finds nothing and writes nothing.
+    expect(await (await call()).json()).toEqual({ ok: true, deleted: false })
+  })
+})

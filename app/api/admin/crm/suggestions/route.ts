@@ -7,10 +7,13 @@
 // Consular's pending draft. GET is read-only; POST is the durable draft save
 // from the LeadDetail Composer (human or Consular — same table, one truth,
 // event-logged via upsertSuggestion). Consular 2026-08-15.
+// DELETE { prospect_id, channel } removes the draft when the user empties the
+// Composer box (Step 1.3, 2026-11-22) — unlike /discard it logs no
+// "Entwurf verworfen" note, because nothing was decided, the box was cleared.
 // ==========================================
 
 import { NextRequest, NextResponse } from 'next/server'
-import { readSuggestions, upsertSuggestion } from '@/lib/crm-store'
+import { readSuggestion, readSuggestions, upsertSuggestion, deleteSuggestion } from '@/lib/crm-store'
 
 export async function GET(req: NextRequest) {
   const ch = new URL(req.url).searchParams.get('channel')
@@ -41,6 +44,21 @@ export async function POST(req: NextRequest) {
       actor: b.actor === 'consular' ? 'consular' : 'filippo',
     })
     return NextResponse.json({ ok: true, suggestion: row })
+  } catch (err) {
+    return NextResponse.json({ error: String(err) }, { status: 500 })
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  let b: { prospect_id?: string; channel?: string }
+  try { b = await req.json() } catch { return NextResponse.json({ error: 'invalid JSON' }, { status: 400 }) }
+  const prospect_id = String(b.prospect_id || '').trim()
+  const channel = b.channel === 'whatsapp' ? ('whatsapp' as const) : ('email' as const)
+  if (!prospect_id) return NextResponse.json({ error: 'prospect_id required' }, { status: 400 })
+  try {
+    if (!readSuggestion(prospect_id, channel)) return NextResponse.json({ ok: true, deleted: false })
+    await deleteSuggestion(prospect_id, channel, 'filippo')
+    return NextResponse.json({ ok: true, deleted: true })
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 })
   }

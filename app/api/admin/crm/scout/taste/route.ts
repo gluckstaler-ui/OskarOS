@@ -157,7 +157,7 @@ async function mapWithConcurrency<T, R>(
  *
  * Honors the user's TopBar CLI/API selector instead of hardwiring (Ralph
  * 2026-06-03). 3-tier read order matches the rest of the project:
- *   1. POST body — what ScoutPool sent (read from localStorage.oskar_billing_mode
+ *   1. POST body — what ScoutPool sent (read from localStorage["oskar-billing"]
  *      + the mapped model). Always present in normal use.
  *   2. _session-config.json on the CRM session — fallback when the client
  *      didn't send anything (an API caller, a curl test, …).

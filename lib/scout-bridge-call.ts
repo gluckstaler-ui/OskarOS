@@ -141,7 +141,7 @@ function deriveVerdict(raw: Record<string, unknown> | undefined): ScoutVerdict |
  *
  * Model + transport are REQUIRED params (Ralph 2026-06-03 — no hardwire).
  * The caller (the taste route) resolves them from:
- *   1. the request body (client passes localStorage.oskar_billing_mode +
+ *   1. the request body (client passes localStorage["oskar-billing"] +
  *      the Scout's per-mode model — SCOUT_MODE_DEFAULTS[mode], Sonnet),
  *   2. the route's SCOUT_MODE_DEFAULTS fallback (also Sonnet),
  *   3. caller default if neither — `cli` + `claude-sonnet-4-6[1m]`.

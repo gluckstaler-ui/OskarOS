@@ -253,16 +253,23 @@ export function Composer({ prospectId, prospectName, prospectEmail, prospectPhon
 
   // ── Durable autosave ─────────────────────────────────────────────────────
   const persist = useCallback(async (b: string, subj: string) => {
-    if (!b.trim()) return
+    // An emptied box is a save too: it removes the stored draft, so a reload
+    // shows the box empty instead of bringing the old text back (Step 1.3).
+    const empty = !b.trim()
     setStatus('saving')
     try {
-      const res = await fetch('/api/admin/crm/suggestions', {
+      const res = await fetch('/api/admin/crm/suggestions', empty ? {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prospect_id: prospectId, channel }),
+      } : {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prospect_id: prospectId, channel, body: b, subject: subj, in_reply_to: inReplyTo }),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      setStatus('saved')
+      if (empty) setDraft(null)
+      setStatus(empty ? 'idle' : 'saved')
     } catch (err) {
       setStatus('error'); setErrText(String(err instanceof Error ? err.message : err))
     }

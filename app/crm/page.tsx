@@ -124,11 +124,16 @@ export default function CrmPage() {
 
   useEffect(() => {
     if (!persistedOnce.current) { persistedOnce.current = true; return }
-    try { localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages)) } catch { /* quota — best-effort */ }
+    try {
+      // An empty chat leaves no key behind (Order 66 empties it, Step 1.3).
+      if (messages.length === 0) localStorage.removeItem(CHAT_STORAGE_KEY)
+      else localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages))
+    } catch { /* quota — best-effort */ }
   }, [messages])
 
   // Theme — /crm has no toggle source of its own, so mirror the stored pref
-  // ('oskar_theme'/'oskar-theme') + a sticky ?theme= override, matching
+  // ('oskar-theme', one key for every surface since 2026-11-22; the old
+  // Studio key 'oskar_theme' is read once) + a sticky ?theme= override, matching
   // _shell.js. Without this the [data-theme="polar"] editorial rules in
   // crm.css never apply (the root cause of the old "/crm looks wrong"). Ralph.
   const [theme, setTheme] = useState<'onyx' | 'polar'>('onyx')
@@ -142,12 +147,12 @@ export default function CrmPage() {
     try {
       const q = new URL(window.location.href).searchParams.get('theme')
       if (q === 'polar' || q === 'onyx') {
-        localStorage.setItem('oskar_theme', q)
         localStorage.setItem('oskar-theme', q)
+        localStorage.removeItem('oskar_theme')
         applyTheme(q)
         return
       }
-      const stored = localStorage.getItem('oskar_theme') || localStorage.getItem('oskar-theme')
+      const stored = localStorage.getItem('oskar-theme') || localStorage.getItem('oskar_theme')
       applyTheme(stored === 'polar' ? 'polar' : 'onyx')
     } catch { /* SSR / incognito — onyx default */ }
   }, [applyTheme])
@@ -160,8 +165,8 @@ export default function CrmPage() {
   // nothing on screen. Ralph.
   const selectTheme = useCallback((t: 'onyx' | 'polar') => {
     try {
-      localStorage.setItem('oskar_theme', t)
       localStorage.setItem('oskar-theme', t)
+      localStorage.removeItem('oskar_theme')
     } catch { /* best-effort */ }
     applyTheme(t)
   }, [applyTheme])
@@ -300,6 +305,17 @@ export default function CrmPage() {
   // backend routes still accept it for legacy compatibility but the pill is
   // gone from both Studio and CRM).
   const [billingMode, setBillingMode] = useState<'cli' | 'api'>('cli')
+  // The pill is saved under the CRM/admin key 'oskar-billing' (the admin top
+  // bar and _shell.js use the same one; Studio keeps 'oskar_billing_mode' by
+  // design). Scout reads it from here (Step 1.3).
+  const billingHydrated = useRef(false)
+  useEffect(() => {
+    try { if (localStorage.getItem('oskar-billing') === 'api') setBillingMode('api') } catch { /* private mode */ }
+  }, [])
+  useEffect(() => {
+    if (!billingHydrated.current) { billingHydrated.current = true; return }
+    try { localStorage.setItem('oskar-billing', billingMode) } catch { /* private mode */ }
+  }, [billingMode])
   // THE model switch (one variable, one lit) — hydrates from the __crm__
   // session config; every flip POSTs the position and the brain route writes
   // the full preset (cdModel + webDevModel) atomically, group-SIGKILLing the
@@ -803,6 +819,10 @@ export default function CrmPage() {
           endpoint="order66"
           onContinue={() => setOrder66Status('idle')}
           onComplete={() => {
+            // The Consular's memory was just compacted; the stored chat is the
+            // pre-compaction conversation, so it goes too (Step 1.3).
+            setMessages([])
+            try { localStorage.removeItem(CHAT_STORAGE_KEY) } catch { /* best-effort */ }
             setOrder66Status('complete')
             setTimeout(() => setOrder66Status('idle'), 3000)
           }}

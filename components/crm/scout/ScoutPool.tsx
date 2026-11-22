@@ -466,7 +466,9 @@ export function ScoutPool({ onPromoted, onViewKanban }: Props) {
   }
   const readMode = (): { mode: ExecutionMode; model: string } => {
     if (typeof window === 'undefined') return { mode: 'cli', model: SCOUT_MODE_DEFAULTS.cli }
-    const saved = window.localStorage.getItem('oskar_billing_mode')
+    // The CRM's own pill ('oskar-billing', saved by /crm and the admin top
+    // bar), not Studio's 'oskar_billing_mode' (Step 1.3, 2026-11-22).
+    const saved = window.localStorage.getItem('oskar-billing')
     const mode: ExecutionMode =
       saved === 'smpl' || saved === 'cli' || saved === 'api' ? saved : 'cli'
     return { mode, model: SCOUT_MODE_DEFAULTS[mode] }

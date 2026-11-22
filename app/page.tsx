@@ -314,7 +314,8 @@ export default function Home() {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-theme', next)
       // Persist in the same synchronous step so a refresh mid-animation is safe
-      try { localStorage.setItem('oskar_theme', next) } catch { /* SSR / incognito */ }
+      // One key for every surface: 'oskar-theme' (Step 1.3, 2026-11-22).
+      try { localStorage.setItem('oskar-theme', next); localStorage.removeItem('oskar_theme') } catch { /* SSR / incognito */ }
     }
     setThemeState(next)
   }, [])
@@ -1011,7 +1012,8 @@ export default function Home() {
 
   // Load theme preference from localStorage
   useEffect(() => {
-    const savedTheme = localStorage.getItem('oskar_theme')
+    // 'oskar_theme' is the old Studio key, read once until setTheme rewrites it.
+    const savedTheme = localStorage.getItem('oskar-theme') || localStorage.getItem('oskar_theme')
     if (savedTheme === 'onyx' || savedTheme === 'polar') {
       setTheme(savedTheme)
     }
