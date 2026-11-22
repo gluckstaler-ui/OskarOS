@@ -27,7 +27,7 @@ import { join } from 'path'
 import Database from './sqlite'
 import { read as readXlsx, utils as xlsxUtils } from 'xlsx'
 import { appendEvent, makeEvent } from './event-log'
-import { applyEventsToDb, incrementalReplay } from './crm-replay'
+import { applyEventsToDb, incrementalReplay, baselineLogCursors } from './crm-replay'
 
 const PROJECT_ROOT = process.cwd()
 const DB_DIR = join(PROJECT_ROOT, 'db')
@@ -223,7 +223,9 @@ function ensureSchema(db: Database): void {
       node            TEXT PRIMARY KEY,
       highest_lamport INTEGER NOT NULL,
       highest_event_id TEXT NOT NULL,
-      applied_at      TEXT NOT NULL
+      applied_at      TEXT NOT NULL,
+      applied_lines   INTEGER,          -- complete lines of events-<node>.jsonl applied (Step 2.2)
+      first_event_id  TEXT              -- that file's first line: a new one means the file was replaced
     );
 
     -- WP-121 People: contacts are 1:many per prospect. Supersedes the
@@ -319,6 +321,19 @@ function ensureSchema(db: Database): void {
       processed_until TEXT NOT NULL
     );
   `)
+  // Line cursors for the event log (Step 2.2, 2026-11-22). An existing crm.db
+  // gets them once: every line already in the log counts as applied — this db
+  // holds what its old Lamport replay could apply, and replaying the old files
+  // now would carry over rows from before the merge whose ids collide.
+  const seenCols = new Set(
+    (db.prepare("PRAGMA table_info(events_seen)").all() as Array<{ name: string }>).map(c => c.name),
+  )
+  if (!seenCols.has('applied_lines') || !seenCols.has('first_event_id')) {
+    if (!seenCols.has('applied_lines')) db.exec(`ALTER TABLE events_seen ADD COLUMN applied_lines INTEGER`)
+    if (!seenCols.has('first_event_id')) db.exec(`ALTER TABLE events_seen ADD COLUMN first_event_id TEXT`)
+    baselineLogCursors(db)
+  }
+
   const sendCols = new Set(
     (db.prepare("PRAGMA table_info(scheduled_sends)").all() as Array<{ name: string }>).map(c => c.name),
   )
