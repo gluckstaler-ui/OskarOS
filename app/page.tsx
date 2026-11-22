@@ -279,11 +279,11 @@ export default function Home() {
 
   // Conversation
   const [messages, setMessages] = useState<ConversationMessage[]>([])
-  // Ralph 2026-05-12 — Option A persistence fix for `mcp_chat_echo`.
-  // The SSE handler in useEffect([sessionId]) captures `messages` at
-  // subscribe time, so its closure is permanently stale. A ref mirrors
-  // the latest messages so the echo handler's dedupe sees fresh state
-  // when deciding whether to persist to SESSION.md.
+  // Ralph 2026-05-12 — the `mcp_chat_echo` handler's dedupe. The SSE
+  // handler in useEffect([sessionId]) captures `messages` at subscribe
+  // time, so its closure is permanently stale. A ref mirrors the latest
+  // messages so the echo handler sees fresh state when deciding whether to
+  // render. (SESSION.md is written by /api/mcp/echo-chat since 2026-11-22.)
   const messagesRef = useRef<ConversationMessage[]>([])
   useEffect(() => { messagesRef.current = messages }, [messages])
   const [isLoading, setIsLoading] = useState(false)
@@ -1712,10 +1712,11 @@ export default function Home() {
             // Dedupe by content using `messagesRef.current` (fresh state;
             // closure's `messages` is permanently stale because the SSE
             // useEffect deps are [sessionId] only). Same check gates both
-            // the render and the SESSION.md write.
-            // Ralph 2026-05-12 (Option A): persist MCP-driven turns to
-            // disk so COO test runs leave a SESSION.md trail. Works only
-            // while the browser is open and listening on /api/events.
+            // the render.
+            // SESSION.md: /api/mcp/echo-chat writes these turns on the
+            // server (Step 1.8, 2026-11-22). This handler used to write them,
+            // so they reached SESSION.md only while a tab was open — once
+            // per open tab. It only renders now.
             const tail = messagesRef.current.slice(-4)
             const userIsNew = !!userText && !tail.some((m) => m.role === 'user' && m.content === userText)
             const assistantIsNew = !!assistantText && !tail.some((m) => m.role === 'assistant' && m.content === assistantText)
@@ -1729,12 +1730,6 @@ export default function Home() {
               }
               return additions.length > 0 ? [...prev, ...additions] : prev
             })
-            if (userIsNew) {
-              void appendToSessionLogAction(sessionId, 'User', userText)
-            }
-            if (assistantIsNew) {
-              void appendToSessionLogAction(sessionId, 'CD', assistantText)
-            }
             break
           }
           case 'screenshot_taken': {

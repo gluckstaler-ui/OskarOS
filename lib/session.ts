@@ -13,7 +13,7 @@
  * - *.html         - Vibe outputs
  */
 
-import { readFile, writeFile, readdir, mkdir, stat, unlink } from 'fs/promises'
+import { readFile, writeFile, appendFile, readdir, mkdir, stat, unlink } from 'fs/promises'
 import path from 'path'
 import {
   getLogsDir, getSessionMdPath, getUserMemoryPath,
@@ -917,7 +917,8 @@ export async function appendToSessionLog(
   // session log lives in db/, not public/.
   const sessionMdPath = getSessionMdPath(sessionId)
 
-  const existingContent = await readFile(sessionMdPath, 'utf-8')
+  // The session must exist: stat throws ENOENT like the old read did.
+  await stat(sessionMdPath)
   const timestamp = formatLogTimestamp()
 
   const entry = `
@@ -927,7 +928,11 @@ export async function appendToSessionLog(
 ${content}
 `
 
-  await writeFile(sessionMdPath, existingContent + entry)
+  // A real append (Step 1.8, 2026-11-22). It was read-whole-file, then write
+  // it back plus the entry: two appends at the same moment (the server
+  // writing an agent turn while a page writes a typed one) each wrote back
+  // the file as they had read it, and one entry was lost.
+  await appendFile(sessionMdPath, entry)
 }
 
 /**
