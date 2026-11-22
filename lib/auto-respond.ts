@@ -30,21 +30,11 @@
 import { getDb } from '@/lib/crm-boot'
 import { callConsularBridge } from '@/lib/consular-bridge-call'
 
-const STATE_DDL = `
-  CREATE TABLE IF NOT EXISTS auto_respond_state (
-    prospect_id     TEXT PRIMARY KEY,
-    processed_until TEXT NOT NULL
-  );
-`
-
 const QUIET_WINDOW_MS = 3 * 60_000
 const HEARTBEAT_MS = 15 * 60_000
 
-function db() {
-  const d = getDb()
-  d.exec(STATE_DDL)
-  return d
-}
+// auto_respond_state is created by lib/crm-boot.ts with the other tables.
+const db = getDb
 
 interface FlaggedProspect {
   id: string

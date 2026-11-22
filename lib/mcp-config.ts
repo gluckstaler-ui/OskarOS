@@ -299,7 +299,7 @@ export const SENTINEL_ALLOWED_TOOLS = [
 ].join(',')
 
 // WP-110 (Ralph 2026-05-29). SPAWN-TIME `--allowed-tools` gate for the Consular.
-// The `crm_query` SQL MCP tool was RETIRED 2026-05-29 — DB access is via the
+// The SQL MCP tool (mcp-server/tools-consular.ts) was RETIRED 2026-05-29 — DB access is via the
 // HTTP route POST /api/admin/crm/consular/sql (event-logged), NOT an MCP tool;
 // a bridged agent already has shell + HTTP, so an advertised full-SQL MCP tool
 // was a redundant, wider attack surface. Commented out (not deleted); mirrors
@@ -311,7 +311,7 @@ export const SENTINEL_ALLOWED_TOOLS = [
 // rep pastes into the chat. Persona/behavior stays distinct via the agent file
 // (agents/CONSULAR-agent.md) — tools are capability, not character.
 //
-// (History: the `crm_query` SQL MCP was RETIRED 2026-05-29 — the Consular
+// (History: the SQL MCP tool was RETIRED 2026-05-29 — the Consular
 // reaches the CRM DB via the HTTP route POST /api/admin/crm/consular/sql, not an
 // MCP tool. The earlier minimal allowlist — submit_image_prompt, snackbar,
 // modal, WebSearch/Fetch, bus — is subsumed by CD's superset.)

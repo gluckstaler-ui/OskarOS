@@ -157,3 +157,26 @@ describe('Step 1.3 — an emptied Composer box deletes the draft', () => {
     expect(await (await call()).json()).toEqual({ ok: true, deleted: false })
   })
 })
+
+describe('Step 1.5 — scheduled sends stuck in "sending"', () => {
+  beforeEach(() => { boot.getDb().exec('DELETE FROM scheduled_sends') })
+
+  it('a row claimed over 5 minutes ago goes to failed (never back to pending); a fresh claim is left alone', async () => {
+    const db = boot.getDb()
+    const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    const ins = db.prepare(`
+      INSERT INTO scheduled_sends (prospect_id, channel, body, send_at, status, created_at, claimed_at)
+      VALUES ('P001', 'whatsapp', ?, ?, 'sending', ?, ?)
+    `)
+    ins.run('stale', ago(30), ago(30), ago(10))
+    ins.run('fresh', ago(2), ago(2), ago(1))
+    ins.run('legacy-no-claim', ago(30), ago(30), null)
+    const { tick } = await import('./scheduled-sends')
+    await tick()
+    const rows = db.prepare(`SELECT body, status, error FROM scheduled_sends ORDER BY id`).all() as Array<{ body: string; status: string; error: string | null }>
+    expect(rows.map(r => [r.body, r.status])).toEqual([
+      ['stale', 'failed'], ['fresh', 'sending'], ['legacy-no-claim', 'failed'],
+    ])
+    expect(rows[0].error).toMatch(/check whether it went out/)
+  })
+})

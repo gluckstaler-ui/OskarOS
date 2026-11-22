@@ -1,8 +1,8 @@
 // ============================================================================
 // POST /api/admin/crm/consular/sql — WP-110 · the Consular's SQL tool route
 //
-// The MCP tool `crm_query` (mcp-server/tools-consular.ts) POSTs the agent's
-// SQL here; this route runs lib/consular/sql-tool.ts against the live CRM DB
+// The Consular POSTs its SQL here over HTTP (the MCP tool in
+// mcp-server/tools-consular.ts that used to do it is retired since 2026-05-29); this route runs lib/consular/sql-tool.ts against the live CRM DB
 // (reads raw SELECT, writes through the event log) and returns the result.
 //
 // Status mapping (so the MCP api-client classifies correctly):

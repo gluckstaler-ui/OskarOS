@@ -16,23 +16,8 @@
 import { NextRequest } from 'next/server'
 import { getDb } from '@/lib/crm-boot'
 
-export const SCHEDULED_SENDS_DDL = `
-  CREATE TABLE IF NOT EXISTS scheduled_sends (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    prospect_id TEXT NOT NULL,
-    channel     TEXT NOT NULL,            -- 'email' | 'whatsapp'
-    to_addr     TEXT,                     -- email only
-    subject     TEXT,                     -- email only
-    body        TEXT NOT NULL,
-    in_reply_to TEXT,                     -- email only
-    attachments TEXT,                     -- email only: JSON array of media/ paths
-    send_at     TEXT NOT NULL,            -- ISO, UTC
-    status      TEXT NOT NULL DEFAULT 'pending',  -- pending | sending | sent | failed
-    error       TEXT,
-    created_at  TEXT NOT NULL,
-    sent_at     TEXT
-  );
-`
+// The table (scheduled_sends) is created by lib/crm-boot.ts with the other
+// tables, on the live connection too (Step 1.5, 2026-11-22).
 
 export interface ScheduledSend {
   id: number
@@ -48,18 +33,10 @@ export interface ScheduledSend {
   error: string | null
   created_at: string
   sent_at: string | null
+  claimed_at: string | null
 }
 
-// The table ships after the running server's boot DDL — ensure lazily so the
-// API route works over HMR without a restart (CREATE IF NOT EXISTS is cheap).
-function db() {
-  const d = getDb()
-  d.exec(SCHEDULED_SENDS_DDL)
-  // attachments arrived after the first tables were created (2026-08-22, same
-  // day) — idempotent add for any crm.db that already has the v1 shape.
-  try { d.exec(`ALTER TABLE scheduled_sends ADD COLUMN attachments TEXT`) } catch { /* exists */ }
-  return d
-}
+const db = getDb
 
 export function createScheduledSend(input: {
   prospect_id: string
@@ -152,7 +129,9 @@ export async function cancelScheduledSend(id: number): Promise<CancelResult> {
 
 // ── Ticker ──────────────────────────────────────────────────────────────────
 
-async function fireOne(row: ScheduledSend): Promise<void> {
+/** Fires the row; resolves to the route's `recorded` (false = sent, but its
+ *  timeline row could not be written). */
+async function fireOne(row: ScheduledSend): Promise<boolean> {
   const isEmail = row.channel === 'email'
   const payload = isEmail
     ? {
@@ -180,25 +159,42 @@ async function fireOne(row: ScheduledSend): Promise<void> {
     body: JSON.stringify(payload),
   })
   const res = await mod.POST(req)
-  const data = (await res.json().catch(() => ({}))) as { error?: string }
+  const data = (await res.json().catch(() => ({}))) as { error?: string; recorded?: boolean }
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.recorded !== false
 }
+
+// A row stays 'sending' only while fireOne runs (seconds). One still 'sending'
+// after 5 minutes was claimed by a process that died mid-send (Step 1.5): it
+// goes to 'failed' — not back to 'pending', because the message may already
+// have gone out and a retry could send it twice. The composer shows failed
+// rows; a person checks and resends. Rows claimed before claimed_at existed
+// fall back to send_at.
+const STALE_SENDING_MS = 5 * 60_000
 
 export async function tick(): Promise<void> {
   const now = new Date().toISOString()
+  const staleBefore = new Date(Date.now() - STALE_SENDING_MS).toISOString()
+  const stale = db().prepare(`
+    UPDATE scheduled_sends
+    SET status = 'failed',
+        error = 'interrupted while sending (no result after 5 min) — check whether it went out before resending'
+    WHERE status = 'sending' AND COALESCE(claimed_at, send_at) < ?
+  `).run(staleBefore)
+  if (Number(stale.changes) > 0) console.warn(`[scheduled-sends] ${stale.changes} row(s) stuck in 'sending' → failed`)
   const due = db().prepare(`
     SELECT * FROM scheduled_sends WHERE status = 'pending' AND send_at <= ? ORDER BY send_at ASC
   `).all(now) as unknown as ScheduledSend[]
   for (const row of due) {
     // Claim before firing — a second overlapping tick must not double-send.
     const claimed = db().prepare(
-      `UPDATE scheduled_sends SET status = 'sending' WHERE id = ? AND status = 'pending'`,
-    ).run(row.id)
+      `UPDATE scheduled_sends SET status = 'sending', claimed_at = ? WHERE id = ? AND status = 'pending'`,
+    ).run(new Date().toISOString(), row.id)
     if (claimed.changes === 0) continue
     try {
-      await fireOne(row)
-      db().prepare(`UPDATE scheduled_sends SET status = 'sent', sent_at = ?, error = NULL WHERE id = ?`)
-        .run(new Date().toISOString(), row.id)
+      const recorded = await fireOne(row)
+      db().prepare(`UPDATE scheduled_sends SET status = 'sent', sent_at = ?, error = ? WHERE id = ?`)
+        .run(new Date().toISOString(), recorded ? null : 'sent, but not recorded in the timeline', row.id)
       console.log(`[scheduled-sends] fired #${row.id} ${row.channel} → prospect ${row.prospect_id}`)
     } catch (err) {
       const msg = String(err instanceof Error ? err.message : err)

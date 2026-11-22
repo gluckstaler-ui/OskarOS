@@ -680,7 +680,14 @@ export async function appendActivity(input: {
           @email_message_id, @email_thread_id,
           0
         )
-      `).run({ ...row, email_message_id: row.email_message_id || null, email_thread_id: row.email_thread_id || null })
+      `).run({
+        ...row,
+        // No id = NULL, never '': '' rows (170 of them by 2026-11-22) fill the
+        // partial wa_message_id index and would break a UNIQUE one (Step 1.5).
+        wa_message_id: row.wa_message_id || null,
+        email_message_id: row.email_message_id || null,
+        email_thread_id: row.email_thread_id || null,
+      })
     } catch (err) {
       console.warn('[crm-store] SQLite activity insert failed; will recover on next boot replay:', err)
     }

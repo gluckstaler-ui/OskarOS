@@ -127,24 +127,34 @@ export async function POST(req: NextRequest) {
 
     // Log a `WhatsApp Out` activity only when there's a prospect to attach it
     // to. An unmatched-sender reply has no lead, so it just sends.
+    // The message is OUT at this point. A failed timeline write must not turn
+    // into an HTTP 500, or the client (and a human) would send it again
+    // (Step 1.5, 2026-11-22): it answers ok with recorded:false instead.
     let activity_id: string | undefined
+    let recorded = true
     if (prospect_id) {
       const attachedName = attachRel ? (String(body.attachment_name || '').trim() || basename(attachRel)) : ''
-      const activity = await appendActivity({
-        prospect_id,
-        type: 'WhatsApp Out',
-        icon: 'message-circle',
-        color: '#25D366',
-        notes: attachRel ? `${text}${text ? '\n' : ''} · 📎 ${attachedName}` : text,
-        wa_message_id: sendResult.wa_message_id || '',
-        wa_status: 'sent',
-        ...(attachRel ? { media_path: attachRel.startsWith('media/') ? attachRel : `media/${attachRel}` } : {}),
-      })
-      activity_id = activity.id
+      try {
+        const activity = await appendActivity({
+          prospect_id,
+          type: 'WhatsApp Out',
+          icon: 'message-circle',
+          color: '#25D366',
+          notes: attachRel ? `${text}${text ? '\n' : ''} · 📎 ${attachedName}` : text,
+          wa_message_id: sendResult.wa_message_id || '',
+          wa_status: 'sent',
+          ...(attachRel ? { media_path: attachRel.startsWith('media/') ? attachRel : `media/${attachRel}` } : {}),
+        })
+        activity_id = activity.id
+      } catch (err) {
+        recorded = false
+        console.error(`[wa-outbound] SENT to +${phone} (wa_message_id ${sendResult.wa_message_id || '?'}) but the timeline write failed:`, err)
+      }
     }
 
     return NextResponse.json({
       ok: true,
+      recorded,
       prospect_id,
       phone,
       activity_id,

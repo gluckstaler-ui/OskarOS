@@ -41,15 +41,27 @@ declare global {
   var __crmBootDone: boolean | undefined
 }
 
+// Per module load, not per connection (Step 1.5, 2026-11-22): the connection
+// lives on globalThis for the life of the process, so a schema step that ran
+// only when it opened would never reach a server that is already up. Each new
+// load of this file (a deploy, a dev hot reload) runs the idempotent schema
+// step once on the live connection — new tables and columns need no restart.
+let schemaCheckedThisLoad = false
+
 export function getDb(): Database {
-  if (globalThis.__crmDb) return globalThis.__crmDb
-  mkdirSync(DB_DIR, { recursive: true })
-  const fresh = new Database(DB_PATH)
-  fresh.pragma('journal_mode = WAL')
-  fresh.pragma('foreign_keys = ON')
-  ensureSchema(fresh)
-  globalThis.__crmDb = fresh
-  return fresh
+  let db = globalThis.__crmDb
+  if (!db) {
+    mkdirSync(DB_DIR, { recursive: true })
+    db = new Database(DB_PATH)
+    db.pragma('journal_mode = WAL')
+    db.pragma('foreign_keys = ON')
+    globalThis.__crmDb = db
+  }
+  if (!schemaCheckedThisLoad) {
+    ensureSchema(db)
+    schemaCheckedThisLoad = true
+  }
+  return db
 }
 
 /**
@@ -273,6 +285,40 @@ function ensureSchema(db: Database): void {
       UNIQUE(folder, uid_validity, uid)
     );
   `)
+  // Node-local tables (never event-logged, never synced). Their DDL lived in
+  // lib/scheduled-sends.ts and lib/auto-respond.ts and ran on every call; it
+  // lives here once now (Step 1.5).
+  //   scheduled_sends — a delayed button-press (see lib/scheduled-sends.ts).
+  //   auto_respond_state — the Consular auto-respond watermark per prospect.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS scheduled_sends (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      prospect_id TEXT NOT NULL,
+      channel     TEXT NOT NULL,            -- 'email' | 'whatsapp'
+      to_addr     TEXT,                     -- email only
+      subject     TEXT,                     -- email only
+      body        TEXT NOT NULL,
+      in_reply_to TEXT,                     -- email only
+      attachments TEXT,                     -- email only: JSON array of media/ paths
+      send_at     TEXT NOT NULL,            -- ISO, UTC
+      status      TEXT NOT NULL DEFAULT 'pending',  -- pending | sending | sent | failed
+      error       TEXT,
+      created_at  TEXT NOT NULL,
+      sent_at     TEXT,
+      claimed_at  TEXT                      -- when the ticker set 'sending'
+    );
+    CREATE TABLE IF NOT EXISTS auto_respond_state (
+      prospect_id     TEXT PRIMARY KEY,
+      processed_until TEXT NOT NULL
+    );
+  `)
+  const sendCols = new Set(
+    (db.prepare("PRAGMA table_info(scheduled_sends)").all() as Array<{ name: string }>).map(c => c.name),
+  )
+  for (const col of ['attachments', 'claimed_at']) {
+    if (!sendCols.has(col)) db.exec(`ALTER TABLE scheduled_sends ADD COLUMN ${col} TEXT`)
+  }
+
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_email_headers_bucket ON email_headers(bucket) WHERE hidden = 0;
     CREATE INDEX IF NOT EXISTS idx_email_headers_from   ON email_headers(from_addr);

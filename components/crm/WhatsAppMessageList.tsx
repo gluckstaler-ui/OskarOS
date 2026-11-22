@@ -157,10 +157,10 @@ export function WhatsAppMessageList({ activities, prospects, onSelectProspect, l
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prospect_id: prospectId, body: text }),
       })
-      if (!res.ok) {
-        const e = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(e.error || `HTTP ${res.status}`)
-      }
+      const sent = (await res.json().catch(() => ({}))) as { error?: string; recorded?: boolean }
+      if (!res.ok) throw new Error(sent.error || `HTTP ${res.status}`)
+      // Sent, but its timeline row failed (Step 1.5): tell, never resend.
+      if (sent.recorded === false) alert('WhatsApp sent — but not recorded in the timeline.')
       setReplyDrafts((prev) => ({ ...prev, [prospectId]: '' }))
       setReplyBusy((prev) => ({ ...prev, [prospectId]: 'sent' }))
     } catch (err) {

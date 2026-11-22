@@ -101,7 +101,7 @@ export async function briefConsular(prospectIds: string[]): Promise<BriefingResu
   const directive =
     `[OSKAR-SYSTEM EVAL-INBOUND]\n\n` +
     `Prospects with fresh inbound mail — brief and reply per your agent file's EVAL-INBOUND doctrine.\n` +
-    `Read each prospect's fresh E-mail In activities via crm_query, decide per prospect: commit a draft via suggest_reply, decline with a one-line note, or silently skip. One chat paragraph summarizing the batch is expected.\n\n` +
+    `Read each prospect's fresh E-mail In activities via your SQL tool, decide per prospect: commit a draft via suggest_reply, decline with a one-line note, or silently skip. One chat paragraph summarizing the batch is expected.\n\n` +
     `Prospect IDs:\n` +
     prospectIds.map(id => `- ${id}`).join('\n')
 

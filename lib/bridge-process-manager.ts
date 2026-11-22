@@ -129,7 +129,8 @@ export interface BridgeOptions {
    * default to CD, so every existing caller (chat-stream, cd-bridge-call,
    * WebDev/Sentinel via their own paths) is unchanged. The Consular bridge
    * (`__crm__` session) passes `agentRole:'consular'` + `CONSULAR_ALLOWED_TOOLS`
-   * so the subprocess gets the `crm_query` SQL tool instead of CD's surface.
+   * so the subprocess runs as the Consular (its SQL goes through
+   * POST /api/admin/crm/consular/sql).
    */
   agentRole?: AgentRole
   allowedTools?: string

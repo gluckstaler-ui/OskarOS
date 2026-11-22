@@ -245,10 +245,10 @@ export function EmailMessageList({ activities, prospects, onSelectProspect, onSe
           in_reply_to: t.in_reply_to, attachments: attachments[id] || [],
         }),
       })
-      if (!res.ok) {
-        const e = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(e.error || `HTTP ${res.status}`)
-      }
+      const sent = (await res.json().catch(() => ({}))) as { error?: string; recorded?: boolean }
+      if (!res.ok) throw new Error(sent.error || `HTTP ${res.status}`)
+      // Sent, but its timeline row failed (Step 1.5): tell, never resend.
+      if (sent.recorded === false) alert('Email sent — but not recorded in the timeline.')
       setDrafts((d) => ({ ...d, [id]: '' }))
       setAttachments((a) => ({ ...a, [id]: [] }))
       setBusy((b) => { const n = { ...b }; delete n[id]; return n })

@@ -145,7 +145,7 @@ export function Composer({ prospectId, prospectName, prospectEmail, prospectPhon
   const [consularDraft, setConsularDraft] = useState<{ body: string; subject: string | null; created_at: string } | null>(null)
   const [tplBase, setTplBase] = useState('')
   const [tplLang, setTplLang] = useState<'de' | 'en' | 'it'>('de')
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'sending' | 'asking' | 'error'>('idle')
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'sending' | 'asking' | 'error' | 'unrecorded'>('idle')
   const [errText, setErrText] = useState('')
   const [feedback, setFeedback] = useState('')
   const [preview, setPreview] = useState(false)
@@ -365,7 +365,7 @@ export function Composer({ prospectId, prospectName, prospectEmail, prospectPhon
       const res = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       })
-      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string; recorded?: boolean }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       if (channel === 'whatsapp' && draft) {
         await fetch('/api/admin/crm/suggestions/discard', {
@@ -373,7 +373,9 @@ export function Composer({ prospectId, prospectName, prospectEmail, prospectPhon
           body: JSON.stringify({ prospect_id: prospectId, channel }),
         }).catch(() => {})
       }
-      setBody(''); setSubject(''); setDraft(null); setFeedback(''); setStatus('idle')
+      // recorded:false = the message went out but its timeline row could not be
+      // written (Step 1.5). Say so, so nobody sends it a second time.
+      setBody(''); setSubject(''); setDraft(null); setFeedback(''); setStatus(data.recorded === false ? 'unrecorded' : 'idle')
       onSent?.()
     } catch (err) {
       setStatus('error'); setErrText(String(err instanceof Error ? err.message : err))
@@ -491,6 +493,7 @@ export function Composer({ prospectId, prospectName, prospectEmail, prospectPhon
             <span style={{ ...S.hint, marginLeft: 'auto', marginTop: 0 }}>
               {status === 'saving' && 'speichert…'}
               {status === 'saved' && '✓ Entwurf gesichert'}
+              {status === 'unrecorded' && <span style={{ color: RED }}>Gesendet — nicht in der Timeline gespeichert</span>}
               {status === 'error' && <span style={{ color: RED }}>Fehler: {errText}</span>}
             </span>
           </div>

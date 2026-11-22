@@ -66,6 +66,8 @@ export function WaComposeModal({ prospectId, company, phone, contactName, onClos
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) { setError(data.error || `Send failed (${res.status})`); setSending(false); return }
+      // Sent, but its timeline row failed (Step 1.5): tell, never resend.
+      if (data.recorded === false) alert('WhatsApp sent — but not recorded in the timeline.')
       onSent()
       onClose()
     } catch (e) {

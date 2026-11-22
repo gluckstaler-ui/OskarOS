@@ -8,7 +8,7 @@
  * messages until Order 66 cuts the session log.
  *
  * Body `{ message }` → `[OSKAR-SYSTEM ASK-CONSULAR]` → `{ reply }` (the
- * Consular's text). The agent SQL-reads whatever it needs via `crm_query`.
+ * Consular's text). The agent SQL-reads whatever it needs through its SQL tool.
  */
 
 import { readFileSync } from 'fs'

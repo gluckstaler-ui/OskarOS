@@ -3,7 +3,7 @@
  *
  * The "Ask AI" button in the Send-WhatsApp modal. Mirrors `/api/ask-cd`,
  * pointed at the Consular instead of CD. The rep's field text + the client
- * id go to the Consular; it SQL-reads the client (`crm_query`), drafts in
+ * id go to the Consular; it SQL-reads the client (POST /api/admin/crm/consular/sql), drafts in
  * Filippo's voice grounded on what the rep wrote, and commits the message
  * via `submit_image_prompt`.
  *
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     (prospectName ? ` name=${prospectName}` : '') +
     ` channel=whatsapp\n\n` +
     `Draft a WhatsApp message for this client. First SELECT what you need about them ` +
-    `(lead row, recent activities, lead_notes, matching voice anchors) via crm_query — ` +
+    `(lead row, recent activities, lead_notes, matching voice anchors) via your SQL tool — ` +
     `never from {first_name} stubs — then write it in Filippo's voice. The rep's steer:\n\n` +
     (draftText && draftText.trim() ? draftText.trim() : '(field empty — open from what you find)') +
     `\n\nCommit the final message with submit_image_prompt. Keep the snackbar note to one line.`

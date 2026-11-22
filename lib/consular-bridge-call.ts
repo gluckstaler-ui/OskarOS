@@ -4,13 +4,14 @@
  * One-shot helper around `bridgeManager.sendMessage()` for the Consular,
  * modelled on `lib/cd-bridge-call.ts`. It reuses the SAME bridge as CD — the
  * only differences are the agent file (`agents/CONSULAR-agent.md`), the MCP
- * role (`'consular'` → the `crm_query` SQL tool, per `mcp-config.ts`), and the
+ * role (`'consular'`, per `mcp-config.ts`; SQL goes through POST
+ * /api/admin/crm/consular/sql), and the
  * session id (`__crm__`, the Order-66 session). No bespoke runtime, no
  * `runClaudeAgentLoop` fork.
  *
  * WP-111 is retired: callers pass a directive + the prospect id, NOT a
  * pre-assembled envelope. The Consular reads everything it needs about the
- * client itself via `crm_query` (agent-file doctrine), which is also where
+ * client itself through its SQL tool (agent-file doctrine), which is also where
  * the notes/amount_chf/lost_reason exclusion + voice-grounding live.
  */
 

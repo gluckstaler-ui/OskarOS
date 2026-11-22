@@ -33,7 +33,7 @@
 // activity events travel.
 // ==========================================
 
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeFileSync } from 'fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { join, basename } from 'path'
 import { tmpdir } from 'os'
 import { JSDOM } from 'jsdom'
@@ -204,46 +204,58 @@ export async function processFetchedMessage(
 
   // Canonical raw — media/<slug>/eml/<folder>-<uidvalidity>-<uid>.eml (the
   // ONLY copy besides the activity row; Filippo 2026-07-13, no sidecars).
-  // Written BEFORE any cursor movement matters — the filename itself advances
-  // the cursor, so a crash after this point refetches nothing; a crash before
-  // it refetches and rewrites (idempotent).
+  // The filename itself advances the cursor, so it may only appear once the
+  // mail is filed (Step 1.5, 2026-11-22): the raw is written as `.eml.tmp`
+  // (EML_RE never matches it) and renamed after appendActivity() committed.
+  // If filing throws, the .tmp goes and the next sweep fetches the mail again;
+  // before this, a failed filing left the .eml behind and the mail was never
+  // filed. A crash between write and rename leaves only a stray .tmp, which
+  // the next sweep overwrites.
   const dir = emlDir(slug)
   mkdirSync(dir, { recursive: true })
   const emlPath = join(dir, `${folder}-${uidValidity}-${uid}.eml`)
-  writeFileSync(emlPath, raw)
+  const tmpPath = `${emlPath}.tmp`
+  writeFileSync(tmpPath, raw)
   const text = (parsed.text || parsed.html?.toString().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') || '').trim()
 
   // File the activity — matched mail only. Unmatched stays an eml in
   // media/unmatched/eml/ (the derived pool for PM-4's banner). appendActivity
   // dedups by Message-ID globally, so re-processing is a no-op.
   let filed = false
-  if (match) {
-    // Filippo 2026-07-13: store the FULL body, no truncation. The 400-char
-    // excerpt lied — Filippo couldn't read his own client mail. Whitespace-
-    // normalize preserved (paragraph breaks read fine as single blank lines).
-    const excerpt = text.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
-    const activity: Activity = await appendActivity({
-      prospect_id: match.id,
-      type: direction === 'in' ? 'E-mail In' : 'E-mail Out',
-      timestamp: (parsed.date || new Date()).toISOString(),
-      subject: parsed.subject || '',
-      notes: excerpt + (written.length ? ` · 📎 ${written.map(w => basename(w)).join(', ')}` : ''),
-      user_id: direction === 'out' ? 'Filippo' : 'postmaster',
-      email_message_id: messageId,
-      email_thread_id: threadId,
-      media_path: written[0] || '',
-      media_mime: attachmentMeta[0]?.mime || '',
-    })
-    filed = Boolean(activity)
-    // Auto-respond hook (Ralph 2026-08-22): fresh inbound on a flagged
-    // prospect arms the Consular's quiet-window timer. No-op when unflagged.
-    if (direction === 'in' && filed) {
-      try {
-        const { maybeAutoRespond } = await import('./auto-respond')
-        maybeAutoRespond(match.id)
-      } catch (err) {
-        console.warn('[mail-eyes] auto-respond hook failed (non-fatal):', err)
-      }
+  try {
+    if (match) {
+      // Filippo 2026-07-13: store the FULL body, no truncation. The 400-char
+      // excerpt lied — Filippo couldn't read his own client mail. Whitespace-
+      // normalize preserved (paragraph breaks read fine as single blank lines).
+      const excerpt = text.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+      const activity: Activity = await appendActivity({
+        prospect_id: match.id,
+        type: direction === 'in' ? 'E-mail In' : 'E-mail Out',
+        timestamp: (parsed.date || new Date()).toISOString(),
+        subject: parsed.subject || '',
+        notes: excerpt + (written.length ? ` · 📎 ${written.map(w => basename(w)).join(', ')}` : ''),
+        user_id: direction === 'out' ? 'Filippo' : 'postmaster',
+        email_message_id: messageId,
+        email_thread_id: threadId,
+        media_path: written[0] || '',
+        media_mime: attachmentMeta[0]?.mime || '',
+      })
+      filed = Boolean(activity)
+    }
+    renameSync(tmpPath, emlPath)
+  } catch (err) {
+    try { unlinkSync(tmpPath) } catch { /* already gone */ }
+    throw err
+  }
+
+  // Auto-respond hook (Ralph 2026-08-22): fresh inbound on a flagged
+  // prospect arms the Consular's quiet-window timer. No-op when unflagged.
+  if (match && direction === 'in' && filed) {
+    try {
+      const { maybeAutoRespond } = await import('./auto-respond')
+      maybeAutoRespond(match.id)
+    } catch (err) {
+      console.warn('[mail-eyes] auto-respond hook failed (non-fatal):', err)
     }
   }
 

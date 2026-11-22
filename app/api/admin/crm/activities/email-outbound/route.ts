@@ -108,22 +108,32 @@ export async function POST(req: NextRequest) {
   // Log-first record of the send. Thread id: the reply target, else this mail
   // roots its own thread. appendActivity dedups by Message-ID — the Sent-folder
   // sweep will meet this same id later and file nothing twice.
+  // The mail is OUT at this point. A failed timeline write must not become an
+  // HTTP 500, or the client (and a human) would send it again (Step 1.5,
+  // 2026-11-22): it answers ok with recorded:false. The Sent-folder sweep files
+  // the same Message-ID later anyway.
   const relAttachments = attachPaths.map((p) => p.slice(process.cwd().length + 1))
-  await appendActivity({
-    prospect_id: prospectId,
-    type: 'E-mail Out',
-    subject,
-    // Filippo 2026-08-18: store the FULL body, no truncation — same rule as the
-    // inbound sweep (lib/mail-eyes.ts). The 400-char slice cut mails mid-word
-    // in the history feed, and `\s+ → ' '` flattened every paragraph into one
-    // run. Whitespace-normalize only: collapse runs of spaces/tabs, cap blank
-    // lines at one, keep the line breaks Filippo actually wrote.
-    notes: text.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() + (relAttachments.length ? ` · 📎 ${relAttachments.map((r) => basename(r)).join(', ')}` : ''),
-    user_id: 'Filippo',
-    email_message_id: messageId,
-    email_thread_id: b.in_reply_to || messageId,
-    media_path: relAttachments[0] || '',
-  })
+  let recorded = true
+  try {
+    await appendActivity({
+      prospect_id: prospectId,
+      type: 'E-mail Out',
+      subject,
+      // Filippo 2026-08-18: store the FULL body, no truncation — same rule as the
+      // inbound sweep (lib/mail-eyes.ts). The 400-char slice cut mails mid-word
+      // in the history feed, and `\s+ → ' '` flattened every paragraph into one
+      // run. Whitespace-normalize only: collapse runs of spaces/tabs, cap blank
+      // lines at one, keep the line breaks Filippo actually wrote.
+      notes: text.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() + (relAttachments.length ? ` · 📎 ${relAttachments.map((r) => basename(r)).join(', ')}` : ''),
+      user_id: 'Filippo',
+      email_message_id: messageId,
+      email_thread_id: b.in_reply_to || messageId,
+      media_path: relAttachments[0] || '',
+    })
+  } catch (err) {
+    recorded = false
+    console.error(`[email-outbound] SENT ${messageId} to ${to} but the timeline write failed:`, err)
+  }
 
   // Consume the pending suggestion (if any) and hand the Consular both texts —
   // it reads the diff; the lesson is its to draw. Fire-and-forget: the send
@@ -133,7 +143,12 @@ export async function POST(req: NextRequest) {
   // consuming it here would bulldoze work in progress (scheduled-sends ticker,
   // Ralph 2026-08-22).
   const suggestion = b.skip_suggestion ? null : readSuggestion(prospectId, 'email')
-  if (suggestion) await deleteSuggestion(prospectId, 'email', 'Filippo')
+  // Also after the send: a draft that could not be consumed stays visible,
+  // which is harmless; a 500 here would invite a second send.
+  if (suggestion) {
+    try { await deleteSuggestion(prospectId, 'email', 'Filippo') }
+    catch (err) { console.error(`[email-outbound] SENT ${messageId} but the draft could not be consumed:`, err) }
+  }
   const chatLines = [
     `[OSKAR-SYSTEM EMAIL-SENT] prospect=${prospectId} (${prospect.company}) to=${to}`,
     `subject: ${subject || '(none)'}`,
@@ -146,5 +161,5 @@ export async function POST(req: NextRequest) {
   void callConsularBridge(chatLines).catch((err) =>
     console.warn('[email-outbound] Consular chat post failed (send already succeeded):', err))
 
-  return NextResponse.json({ ok: true, email_message_id: messageId })
+  return NextResponse.json({ ok: true, recorded, email_message_id: messageId })
 }
