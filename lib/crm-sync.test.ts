@@ -127,6 +127,61 @@ describe('conflicts between the two machines', () => {
   })
 })
 
+describe('schema version 1 (Step 2.2)', () => {
+  it('a new crm.db starts on version 1: one activity per WhatsApp id', () => {
+    const db = boot.getDb()
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+    const idx = db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'idx_activities_wa_message_id'`).get() as { sql: string }
+    expect(idx.sql).toMatch(/^CREATE UNIQUE INDEX/)
+  })
+
+  it('both machines got the same WhatsApp message: the hub\'s copy is refused, it shows once', async () => {
+    const p = await store.createProspect(id => blank(id))
+    await store.appendActivity({ prospect_id: p.id, type: 'WhatsApp In', notes: 'Ciao', wa_message_id: 'WA-1' })
+    writeFileSync(HUB, line({ entity: 'activity', entity_id: 'A50001', op: 'insert',
+      payload: { prospect_id: p.id, timestamp: '2026-11-22T10:00:00.000Z', type: 'WhatsApp In', notes: 'Ciao', wa_message_id: 'WA-1' } }))
+    expect(replay.incrementalReplay(boot.getDb()).refusedSkipped).toBe(1)
+    expect(store.readActivities(p.id)).toHaveLength(1)
+  })
+
+  it('migrateToV1 on an old crm.db: empty ids → NULL, pointers to gone leads cleared, FKs + UNIQUE in place', async () => {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')
+    const { migrateToV1 } = await import('./crm-schema-v1')
+    const d = new DatabaseSync(':memory:')
+    d.exec(`PRAGMA foreign_keys = OFF;                                 -- how the old dbs got their orphans
+      CREATE TABLE prospects (id TEXT PRIMARY KEY, company TEXT);
+      CREATE TABLE activities (id TEXT PRIMARY KEY, prospect_id TEXT NOT NULL REFERENCES prospects(id) ON DELETE CASCADE,
+        timestamp TEXT NOT NULL, type TEXT NOT NULL, wa_message_id TEXT, email_message_id TEXT);
+      CREATE INDEX idx_activities_wa_message_id ON activities(wa_message_id) WHERE wa_message_id IS NOT NULL;
+      CREATE TABLE raw_prospects (id TEXT PRIMARY KEY, source TEXT NOT NULL, scraped_at TEXT NOT NULL, raw_payload TEXT NOT NULL,
+        promoted_at TEXT, promoted_to TEXT REFERENCES prospects(id), scout_json TEXT DEFAULT '{}');
+      CREATE TABLE email_headers (id TEXT PRIMARY KEY, folder TEXT NOT NULL, uid_validity INTEGER NOT NULL, uid INTEGER NOT NULL,
+        date TEXT NOT NULL, bucket TEXT NOT NULL, prospect_id TEXT, hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+      CREATE TABLE scheduled_sends (id INTEGER PRIMARY KEY AUTOINCREMENT, prospect_id TEXT NOT NULL, channel TEXT NOT NULL,
+        body TEXT NOT NULL, send_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL);
+      CREATE TABLE auto_respond_state (prospect_id TEXT PRIMARY KEY, processed_until TEXT NOT NULL);
+      INSERT INTO prospects VALUES ('P001', 'Kept');
+      INSERT INTO activities VALUES ('A0001', 'P001', 't', 'Note', '', NULL), ('A0002', 'P001', 't', 'Note', '', NULL);
+      INSERT INTO raw_prospects (id, source, scraped_at, raw_payload, promoted_to) VALUES ('R001', 's', 't', '{}', 'P099');
+      INSERT INTO email_headers VALUES ('INBOX:1:1', 'INBOX', 1, 1, 'd', 'client', 'P099', 0, 'c');
+      INSERT INTO scheduled_sends (prospect_id, channel, body, send_at, created_at) VALUES ('P001', 'email', 'x', 's', 'c'), ('P099', 'email', 'y', 's', 'c');
+      INSERT INTO auto_respond_state VALUES ('P099', 't');
+      PRAGMA foreign_keys = ON;`)
+    d.exec('BEGIN')
+    const r = migrateToV1(d)
+    d.exec('COMMIT')
+    expect(r.emptyWaIds).toBe(2)
+    expect(r.danglingCleared).toEqual({ raw_prospects: 1, email_headers: 1, scheduled_sends: 1, auto_respond_state: 1 })
+    expect(d.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+    expect(d.prepare(`SELECT COUNT(*) AS n FROM scheduled_sends`).get()).toEqual({ n: 1 })
+    d.exec(`DELETE FROM prospects WHERE id = 'P001'`)                 // the lead goes → its send goes with it
+    expect(d.prepare(`SELECT COUNT(*) AS n FROM scheduled_sends`).get()).toEqual({ n: 0 })
+    expect(() => d.exec(`INSERT INTO prospects VALUES ('P002', 'x');
+      INSERT INTO activities VALUES ('A0003', 'P002', 't', 'WA', 'W1', NULL), ('A0004', 'P002', 't', 'WA', 'W1', NULL)`)).toThrow(/UNIQUE/)
+    expect(migrateToV1(d)).toEqual({ emptyWaIds: 0, emptyEmailIds: 0, danglingCleared: {} })   // idempotent
+  })
+})
+
 function blank(id: string): import('./crm-store').Prospect {
   return {
     id, company: `Co ${id}`, contact_name: '', phone: '', email: '', website: '',

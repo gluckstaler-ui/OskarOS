@@ -28,6 +28,7 @@ import Database from './sqlite'
 import { read as readXlsx, utils as xlsxUtils } from 'xlsx'
 import { appendEvent, makeEvent } from './event-log'
 import { applyEventsToDb, incrementalReplay, baselineLogCursors } from './crm-replay'
+import { migrateToV1, schemaVersion, SCHEMA_VERSION } from './crm-schema-v1'
 
 const PROJECT_ROOT = process.cwd()
 const DB_DIR = join(PROJECT_ROOT, 'db')
@@ -416,6 +417,14 @@ function ensureSchema(db: Database): void {
   // Default '{}' so reads against pre-WP-122 rows produce a valid empty intel.
   if (!prospectCols.has('intel_json')) {
     db.exec(`ALTER TABLE prospects ADD COLUMN intel_json TEXT DEFAULT '{}'`)
+  }
+
+  // Schema version 1 (Step 2.2): a new, empty crm.db starts on it. A crm.db
+  // that holds data reaches it only through the go-live of the merge
+  // (scripts/crm-apply-merge.mjs), on Ralph's word — never from here.
+  if (schemaVersion(db) < SCHEMA_VERSION) {
+    const empty = (db.prepare(`SELECT (SELECT COUNT(*) FROM prospects) + (SELECT COUNT(*) FROM activities) AS n`).get() as { n: number }).n === 0
+    if (empty) db.transaction(() => migrateToV1(db)).immediate()
   }
 }
 

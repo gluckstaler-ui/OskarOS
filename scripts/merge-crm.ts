@@ -6,7 +6,10 @@
 // Reads two snapshots and each machine's own change log; writes ONE new
 // database file and a report. It never opens a live crm.db for writing.
 //
-//   npx tsx scripts/merge-crm.ts            (paths default to db/snapshots-2026-11-22/)
+//   npx tsx scripts/merge-crm.ts [dir]      (dir defaults to db/snapshots-2026-11-22/)
+//
+// The dir holds crm-ralph-mac.db + crm-hub.db (scripts/crm-snapshot.mjs) and
+// each side's own logs as mac-events-*.jsonl / hub-events-*.jsonl.
 //
 // Rules:
 //  · The MacBook's rows keep their numbers. Its orphans are dropped.
@@ -28,18 +31,25 @@
 //    content hashes) / same name + e-mail + phone.
 //  · email_headers: union. Node-local tables (scheduled_sends,
 //    auto_respond_state) and events_seen are left out of the merge.
+//  · The merged file is brought to schema version 1 (lib/crm-schema-v1.ts)
+//    and records, for the go-live (scripts/crm-apply-merge.mjs), each
+//    snapshot's fingerprint (merge_meta) and which lead number each side's
+//    leads now have (merge_map).
 // ============================================================================
 
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join, resolve } from 'path'
+import { migrateToV1 } from '../lib/crm-schema-v1'
+import { fingerprint } from './crm-fingerprint.mjs'
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')
 
-const DIR = join(process.cwd(), 'db', 'snapshots-2026-11-22')
+const DIR = process.argv[2] ? resolve(process.argv[2]) : join(process.cwd(), 'db', 'snapshots-2026-11-22')
 const MAC = join(DIR, 'crm-ralph-mac.db')
 const HUB = join(DIR, 'crm-hub.db')
-const MAC_LOG = join(DIR, 'mac-events-ralph-mac.jsonl')
-const HUB_LOG = join(DIR, 'hub-events-unknown.jsonl')
+const logs = (side: string) => readdirSync(DIR).filter(f => f.startsWith(`${side}-events-`) && f.endsWith('.jsonl')).map(f => join(DIR, f))
+const MAC_LOGS = logs('mac')
+const HUB_LOGS = logs('hub')
 const OUT = join(DIR, 'crm-merged.db')
 const REPORT = join(DIR, 'merge-report.md')
 
@@ -51,7 +61,8 @@ const HUB_START = { A: 50000, C: 5000, P: 500 }
 for (const live of [join(process.cwd(), 'db', 'crm.db')]) {
   if (resolve(OUT) === resolve(live)) throw new Error('refusing to write the merge into a live crm.db')
 }
-for (const f of [MAC, HUB, MAC_LOG, HUB_LOG]) if (!existsSync(f)) throw new Error(`missing ${f}`)
+for (const f of [MAC, HUB]) if (!existsSync(f)) throw new Error(`missing ${f}`)
+if (!MAC_LOGS.length || !HUB_LOGS.length) throw new Error(`need mac-events-*.jsonl and hub-events-*.jsonl in ${DIR}`)
 
 type Row = Record<string, unknown>
 const report: string[] = []
@@ -69,9 +80,9 @@ const cols = (schema: string, table: string) =>
   (db.prepare(`PRAGMA ${schema}.table_info(${table})`).all() as Array<{ name: string }>).map(c => c.name)
 
 // ── each side's own change log: the time of the latest change per lead field ─
-function lastChanges(path: string): Map<string, string> {
+function lastChanges(paths: string[]): Map<string, string> {
   const m = new Map<string, string>()
-  for (const text of readFileSync(path, 'utf8').split('\n')) {
+  for (const text of paths.flatMap(p => readFileSync(p, 'utf8').split('\n'))) {
     if (!text) continue
     let e: Row
     try { e = JSON.parse(text) } catch { continue }
@@ -81,8 +92,8 @@ function lastChanges(path: string): Map<string, string> {
   }
   return m
 }
-const macChanges = lastChanges(MAC_LOG)
-const hubChanges = lastChanges(HUB_LOG)
+const macChanges = lastChanges(MAC_LOGS)
+const hubChanges = lastChanges(HUB_LOGS)
 const changedAt = (m: Map<string, string>, id: string, field: string) =>
   [m.get(`${id}|${field}`) ?? '', m.get(`${id}|*`) ?? ''].sort().at(-1) ?? ''
 /** The stage also changes with a stage_changed activity on that machine. */
@@ -103,6 +114,7 @@ for (const t of ['activities', 'contacts', 'suggestions']) {
 const norm = (s: unknown) => String(s ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const digits = (s: unknown) => { const d = String(s ?? '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : '' }
 const macLeads = all(`SELECT * FROM main.prospects`)
+const macIds = macLeads.map(m => String(m.id))
 const hubLeads = all(`SELECT * FROM h.prospects`)
 function findMac(h: Row): Row | undefined {
   return macLeads.find(m => norm(m.company) && norm(m.company) === norm(h.company))
@@ -239,6 +251,27 @@ db.exec(`DELETE FROM main.events_seen`)
 db.exec('COMMIT')
 db.exec('DETACH h')
 
+// ── schema version 1 + what the go-live needs ──────────────────────────────
+db.exec('BEGIN')
+const v1 = migrateToV1(db)
+db.exec(`
+  CREATE TABLE merge_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE merge_map (side TEXT NOT NULL, old_id TEXT NOT NULL, new_id TEXT NOT NULL, PRIMARY KEY (side, old_id));
+`)
+const snapshotFingerprint = (path: string) => { const d = new DatabaseSync(path, { readOnly: true }); const f = fingerprint(d); d.close(); return JSON.stringify(f) }
+const meta = db.prepare(`INSERT INTO merge_meta (key, value) VALUES (?, ?)`)
+meta.run('fingerprint:mac', snapshotFingerprint(MAC))
+meta.run('fingerprint:hub', snapshotFingerprint(HUB))
+meta.run('merged_at', new Date().toISOString())
+const map = db.prepare(`INSERT INTO merge_map (side, old_id, new_id) VALUES (?, ?, ?)`)
+for (const id of macIds) map.run('mac', id, id)
+for (const [hid, mid] of leadMap) map.run('hub', hid, mid)
+db.exec('COMMIT')
+say('\n## 7. Schema version 1')
+say(`- empty WhatsApp ids → NULL: ${v1.emptyWaIds}; empty Message-IDs → NULL: ${v1.emptyEmailIds}`)
+say(`- rows pointing at a missing lead, cleared: ${Object.entries(v1.danglingCleared).map(([t, k]) => `${t} ${k}`).join(', ') || 'none'}`)
+say('- WhatsApp id and Message-ID now UNIQUE; raw_prospects / email_headers → SET NULL, scheduled_sends / auto_respond_state → CASCADE')
+
 // ── checks ─────────────────────────────────────────────────────────────────
 const integrity = (db.prepare('PRAGMA integrity_check').all() as Row[]).map(r => r.integrity_check).join('; ')
 const fk = db.prepare('PRAGMA foreign_key_check').all() as Row[]
@@ -255,7 +288,7 @@ const head = [
     return `| ${t} | ${s(MAC)} | ${s(HUB)} | ${count(t)} |`
   }),
   '',
-  `integrity_check: **${integrity}** · foreign_key_check: **${fk.length} broken**`,
+  `integrity_check: **${integrity}** · foreign_key_check: **${fk.length} broken** · schema version **${one('PRAGMA user_version')!.user_version}**`,
   '',
   'Not merged on purpose: `scheduled_sends`, `auto_respond_state` (each machine keeps its own) and `events_seen` (reset at go-live).',
   '',

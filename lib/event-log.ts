@@ -23,13 +23,26 @@
 //      kill mid-append), logs a warning and skips. Earlier lines are intact.
 // ============================================================================
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, writeSync } from 'fs'
 import { join } from 'path'
+import { parseEnv } from 'util'
 import * as lockfile from 'proper-lockfile'
 import { ulid } from 'ulid'
 
 const PROJECT_ROOT = process.cwd()
 const EVENTS_DIR = join(PROJECT_ROOT, 'db', 'events')
+
+// The machine's name lives in its .env.local (Step 2.2). The Next server loads
+// that file; a script started with `npx tsx` does not, so it used to write
+// events-unknown.jsonl (which the sync never carries) and, on the hub, number
+// from the MacBook's range (crm-store.ts idRange reads OSKAR_NODE_ID). Every
+// process in this folder now takes the same name from the same file.
+if (!process.env.OSKAR_NODE_ID) {
+  try {
+    const fromFile = parseEnv(readFileSync(join(PROJECT_ROOT, '.env.local'), 'utf8')).OSKAR_NODE_ID
+    if (fromFile) process.env.OSKAR_NODE_ID = fromFile
+  } catch { /* no .env.local in this folder: the name stays unset */ }
+}
 const NODE_ID = process.env.OSKAR_NODE_ID || 'unknown'
 const LOG_PATH = join(EVENTS_DIR, `events-${NODE_ID}.jsonl`)
 
