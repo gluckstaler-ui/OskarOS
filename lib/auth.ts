@@ -14,12 +14,20 @@
 //                       calls, screenshots, its own API fetches)
 //   OSKAR_AUTH_USERS    name:hash,name:hash — hash = argon2id via Node's
 //                       built-in crypto.argon2 (no native addon; el8-safe)
+//   OSKAR_AUTH_HTPASSWD path of an Apache password file (name:$apr1$…), e.g.
+//                       the hub's ~/.htpasswds/webbuilder/public/passwd behind
+//                       the admin.html popup: Ralph and Fil sign in with the
+//                       password they already have, nobody makes a new one.
+//                       A name in OSKAR_AUTH_USERS wins over the file.
 //   OSKAR_SYNC_TOKEN    the spoke's key for /api/admin/sync/{state,apply}
+//
+// Back in, always without a password: delete the OSKAR_AUTH_SECRET line and the
+// gate is off on the next request (also from cPanel's File Manager).
 //
 // Node runtime only (proxy.ts runs on Node in Next 16).
 // ============================================================================
 
-import { createHmac, randomBytes, timingSafeEqual, argon2Sync } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual, argon2Sync } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
@@ -65,7 +73,33 @@ export function hashPassword(password: string): string {
   return ['argon2id', ARGON.memory, ARGON.passes, ARGON.parallelism, nonce.toString('base64url'), tag.toString('base64url')].join('.')
 }
 
+// ─── Apache's $apr1$ (MD5-crypt), the format of the admin.html password file ─
+const ITOA64 = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+const md5 = (...parts: Buffer[]) => createHash('md5').update(Buffer.concat(parts)).digest()
+
+export function apr1(password: string, salt: string): string {
+  const pw = Buffer.from(password), s = Buffer.from(salt.slice(0, 8)), magic = Buffer.from('$apr1$')
+  let fin = md5(pw, s, pw)
+  const ctx: Buffer[] = [pw, magic, s]
+  for (let n = pw.length; n > 0; n -= 16) ctx.push(fin.subarray(0, Math.min(n, 16)))
+  for (let i = pw.length; i; i >>= 1) ctx.push(i & 1 ? Buffer.from([0]) : pw.subarray(0, 1))
+  fin = md5(...ctx)
+  for (let i = 0; i < 1000; i++) {
+    const c: Buffer[] = [i & 1 ? pw : fin]
+    if (i % 3) c.push(s)
+    if (i % 7) c.push(pw)
+    c.push(i & 1 ? fin : pw)
+    fin = md5(...c)
+  }
+  let out = ''
+  const enc = (v: number, n: number) => { for (; n > 0; n--, v >>= 6) out += ITOA64[v & 0x3f] }
+  for (const [a, b, c] of [[0, 6, 12], [1, 7, 13], [2, 8, 14], [3, 9, 15], [4, 10, 5]]) enc((fin[a] << 16) | (fin[b] << 8) | fin[c], 4)
+  enc(fin[11], 2)
+  return `$apr1$${s.toString()}$${out}`
+}
+
 export function verifyPassword(password: string, stored: string): boolean {
+  if (stored.startsWith('$apr1$')) return same(apr1(password, stored.split('$')[2] ?? ''), stored)
   const [alg, m, t, p, salt, hash] = stored.split('.')
   if (alg !== 'argon2id' || !salt || !hash) return false
   const want = Buffer.from(hash, 'base64url')
@@ -76,9 +110,27 @@ export function verifyPassword(password: string, stored: string): boolean {
   return got.length === want.length && timingSafeEqual(got, want)
 }
 
-/** name → stored hash, from OSKAR_AUTH_USERS. */
+/** The Apache password file named by OSKAR_AUTH_HTPASSWD, re-read when it changes. */
+let htCache: { path: string; mtimeMs: number; text: string } | null = null
+function htpasswdText(): string {
+  const path = setting('OSKAR_AUTH_HTPASSWD')
+  if (!path) return ''
+  let mtimeMs = -1
+  try { mtimeMs = statSync(path).mtimeMs } catch { /* no file */ }
+  if (htCache && htCache.path === path && htCache.mtimeMs === mtimeMs) return htCache.text
+  let text = ''
+  try { text = readFileSync(path, 'utf8') } catch { /* no file */ }
+  htCache = { path, mtimeMs, text }
+  return text
+}
+
+/** name → stored hash, from the password file and OSKAR_AUTH_USERS (which wins). */
 export function users(): Map<string, string> {
   const out = new Map<string, string>()
+  for (const line of htpasswdText().split('\n')) {
+    const i = line.indexOf(':')
+    if (i > 0) out.set(line.slice(0, i).trim().toLowerCase(), line.slice(i + 1).trim())
+  }
   for (const entry of setting('OSKAR_AUTH_USERS').split(',')) {
     const i = entry.indexOf(':')
     if (i > 0) out.set(entry.slice(0, i).trim().toLowerCase(), entry.slice(i + 1).trim())

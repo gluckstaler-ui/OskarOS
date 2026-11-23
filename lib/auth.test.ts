@@ -53,6 +53,38 @@ describe('passwords and the login cookie', () => {
     writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, 'OSKAR_AUTH_USERS='])
     expect(auth.readSessionCookie(value)).toBeNull()
   })
+
+  it('$apr1$ (the admin.html password file) gives what openssl passwd -apr1 gives', () => {
+    expect(auth.apr1('test-only-pw', 'Tq8xZr0b')).toBe('$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.')
+    expect(auth.apr1('a-much-longer-test-password-over-16', 'Tq8xZr0b')).toBe('$apr1$Tq8xZr0b$Ymg1EcuGbhSD7OW./Ip.C.')
+    expect(auth.apr1('x', 'Tq8xZr0b')).toBe('$apr1$Tq8xZr0b$RLNDxJUvSwoKyamDEsURM1')
+    expect(auth.apr1('short-salt-test', 'ab')).toBe('$apr1$ab$acjpK4YBnFaYfIWZrEkVc1')
+  })
+
+  it('OSKAR_AUTH_HTPASSWD: Ralph and Fil sign in with the password file\'s passwords; the file is re-read when it changes', () => {
+    const file = join(ROOT, 'passwd')
+    writeFileSync(file, 'Ralph:$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.\nFil:$apr1$Tq8xZr0b$RLNDxJUvSwoKyamDEsURM1\n')
+    writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, `OSKAR_AUTH_HTPASSWD=${file}`])
+    expect(auth.checkLogin('ralph', 'test-only-pw')).toBe('ralph')
+    expect(auth.checkLogin('Fil', 'x')).toBe('fil')
+    expect(auth.checkLogin('ralph', 'x')).toBeNull()
+    const { value } = auth.makeSessionCookie('fil')
+    expect(auth.readSessionCookie(value)).toBe('fil')
+    writeFileSync(file, 'Ralph:$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.\n')
+    utimesSync(file, new Date(), new Date(Date.now() + tick++ * 1000))
+    expect(auth.checkLogin('fil', 'x')).toBeNull()
+    expect(auth.readSessionCookie(value)).toBeNull()
+    // a name in OSKAR_AUTH_USERS wins over the file
+    writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, `OSKAR_AUTH_HTPASSWD=${file}`, `OSKAR_AUTH_USERS=ralph:${auth.hashPassword(PW)}`])
+    expect(auth.checkLogin('ralph', PW)).toBe('ralph')
+    expect(auth.checkLogin('ralph', 'test-only-pw')).toBeNull()
+  })
+
+  it('back in without a password: no OSKAR_AUTH_SECRET → the gate is off', () => {
+    writeEnv([`OSKAR_AUTH_USERS=ralph:${auth.hashPassword(PW)}`])
+    expect(auth.authEnabled()).toBe(false)
+    expect(gate(req('/api/admin/crm/prospects')).pass).toBe(true)
+  })
 })
 
 describe('who passes the gate', () => {
