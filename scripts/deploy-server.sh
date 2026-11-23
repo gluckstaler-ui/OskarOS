@@ -130,6 +130,17 @@ if [ -f "$WT/scripts/capture-worker.cjs" ]; then
   echo "shipped scripts/capture-worker.cjs"
 fi
 
+# ship the plain-Node CRM + ops tools the hub runs outside Next (refactor
+# Part 2, 2026-11-23): its cron (ops/nightly-audit.sh → crm-backup.mjs), the
+# merge go-live (crm-snapshot / crm-fingerprint / crm-apply-merge) and the
+# login setup (auth-user.mjs). The hub has no tsx; these need only node.
+"${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts $REMOTE_ROOT/ops" 2>/dev/null || true
+for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/auth-user.mjs ops/nightly-audit.sh; do
+  [ -f "$WT/$f" ] || continue
+  < "$WT/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/$f"
+  echo "shipped $f"
+done
+
 # ship the top-level public/ static assets (admin-topbar.js, crm.html, admin.html,
 # _shell.{js,css}, overlays, source maps, etc.). Until 2026-06-25 the deploy only
 # rsync'd .next/ and one specific flight-deck.jsx — every other top-level public
