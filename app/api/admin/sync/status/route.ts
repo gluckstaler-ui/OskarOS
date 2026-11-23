@@ -15,6 +15,7 @@ import {
 } from '@/lib/sync/state'
 import { getNodeId } from '@/lib/event-log'
 import { recordHubContact, readHubContact, readClients } from '@/lib/sync/clients'
+import { syncToken } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -28,7 +29,7 @@ async function hubState(target: SyncTarget, versionLabel: string, id?: string): 
   if (id) u.searchParams.set('id', id)
   // Identify ourselves to the hub: node id + our build, so the hub's presence
   // panel can show which version each connected spoke is running.
-  const r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'X-Oskar-Node': getNodeId(), 'X-Oskar-Version': versionLabel } })
+  const r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'X-Oskar-Node': getNodeId(), 'X-Oskar-Version': versionLabel, ...(syncToken() ? { 'X-Oskar-Sync-Token': syncToken() } : {}) } })
   if (!r.ok) throw new Error(`hub ${r.status}`)
   recordHubContact(HUB)   // spoke side: remember our last successful hub contact
   return r.json()

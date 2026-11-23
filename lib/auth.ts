@@ -136,7 +136,12 @@ export function isInternal(header: string | null): boolean {
   return !!t && !!header && same(header, t)
 }
 
+/** The spoke's key for the hub's sync routes (the same value on both machines). */
+export function syncToken(): string {
+  return setting('OSKAR_SYNC_TOKEN')
+}
+
 export function isSyncCaller(header: string | null): boolean {
-  const t = setting('OSKAR_SYNC_TOKEN')
+  const t = syncToken()
   return t.length >= 32 && !!header && same(header, t)
 }
