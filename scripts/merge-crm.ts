@@ -31,6 +31,9 @@
 //    content hashes) / same name + e-mail + phone.
 //  · email_headers: union. Node-local tables (scheduled_sends,
 //    auto_respond_state) and events_seen are left out of the merge.
+//  · Then every record is numbered once, by date (Ralph, 23 Nov: one unique
+//    id per record): leads P001…, activities A0001…, contacts C0001…. No
+//    machine's old numbers survive; merge_map says what each old lead became.
 //  · The merged file is brought to schema version 1 (lib/crm-schema-v1.ts)
 //    and records, for the go-live (scripts/crm-apply-merge.mjs), each
 //    snapshot's fingerprint (merge_meta) and which lead number each side's
@@ -147,7 +150,7 @@ for (const hid of KEEP_HUB) {
   const h = one(`SELECT * FROM h.prospects WHERE id = ?`, hid)!
   db.prepare(`INSERT INTO main.prospects (${pCols.join(',')}) VALUES (${pCols.map(() => '?').join(',')})`)
     .run(...(pCols.map(c => (c === 'id' ? newId : h[c] ?? null)) as never[]))
-  say(`- kept: **${h.company}** hub ${hid} → ${newId}${newId === hid ? ' (same number)' : ' (its number is taken here)'}`)
+  say(`- kept: **${h.company}** (hub ${hid})`)
 }
 for (const hid of DROP_HUB) say(`- left out: ${one(`SELECT company FROM h.prospects WHERE id = ?`, hid)?.company} (hub ${hid})`)
 
@@ -172,7 +175,7 @@ for (const [hid, mid] of leadMap) {
 }
 
 // ── 5. hub activities that are not here yet ─────────────────────────────────
-say('\n## 4. Activities brought in from the hub (numbered A50000 up)')
+say('\n## 4. Activities brought in from the hub')
 const aKey = (a: Row) => a.wa_message_id ? `wa:${a.wa_message_id}` : a.email_message_id ? `em:${a.email_message_id}`
   : `${a.prospect_id}|${a.timestamp}|${a.type}|${a.notes ?? ''}`
 const have = new Set(all(`SELECT * FROM main.activities`).map(aKey))
@@ -203,12 +206,12 @@ for (const a of all(`SELECT * FROM h.activities ORDER BY timestamp`)) {
     .run(...(aCols.map(c => (c === 'id' ? id : c === 'prospect_id' ? mid : a[c] ?? null)) as never[]))
   perLead.set(mid, (perLead.get(mid) ?? 0) + 1)
 }
-for (const [mid, n] of perLead) say(`- ${one(`SELECT company FROM main.prospects WHERE id = ?`, mid)?.company} (${mid}): ${n}`)
+for (const [mid, n] of perLead) say(`- ${one(`SELECT company FROM main.prospects WHERE id = ?`, mid)?.company}: ${n}`)
 say(`- left out: ${bellucci} activities of hub P014 older than that lead (the deleted Atelier Bellucci lead's history)`)
 say(`- left out: ${nearDupes} hub activities already here (same lead, type and text within 15 minutes, or the same media file)`)
 
 // ── 6. hub contacts that are not here yet ───────────────────────────────────
-say('\n## 5. Contacts brought in from the hub (numbered C5000 up)')
+say('\n## 5. Contacts brought in from the hub')
 const cKey = (c: Row) => `${c.prospect_id}|${norm(c.name)}|${String(c.email ?? '').toLowerCase()}|${digits(c.phone)}`
 const haveC = new Set(all(`SELECT * FROM main.contacts`).map(cKey))
 const cCols = cols('main', 'contacts').filter(c => cols('h', 'contacts').includes(c))
@@ -220,7 +223,7 @@ for (const c of all(`SELECT * FROM h.contacts ORDER BY created_at`)) {
   const id = `C${nextC++}`
   db.prepare(`INSERT INTO main.contacts (${cCols.join(',')}) VALUES (${cCols.map(() => '?').join(',')})`)
     .run(...(cCols.map(k => (k === 'id' ? id : k === 'prospect_id' ? mid : c[k] ?? null)) as never[]))
-  say(`- ${c.name || '(no name)'} → ${one(`SELECT company FROM main.prospects WHERE id = ?`, mid)?.company} (${mid}) as ${id}`)
+  say(`- ${c.name || '(no name)'} → ${one(`SELECT company FROM main.prospects WHERE id = ?`, mid)?.company}`)
 }
 
 // ── 7. Scout pool: same rows on both; take the hub's promote/reject stamps the MacBook lacks
@@ -251,6 +254,34 @@ db.exec(`DELETE FROM main.events_seen`)
 db.exec('COMMIT')
 db.exec('DETACH h')
 
+// ── normalize: one id per record, numbered once (Ralph, 23 Nov) ────────────
+// Neither machine's numbers survive: every lead, activity and contact gets a
+// fresh number in date order, and both machines receive the same set.
+const pad = (prefix: string, n: number, width: number) => `${prefix}${String(n).padStart(width, '0')}`
+const pNorm = new Map<string, string>()
+db.exec('PRAGMA foreign_keys = OFF')
+db.exec('BEGIN')
+// Each machine keeps its own scheduled sends + auto-respond marks (the go-live
+// carries them over from the live db, renumbered): none in the merged file.
+db.exec(`DELETE FROM main.scheduled_sends; DELETE FROM main.auto_respond_state`)
+db.exec(`CREATE TEMP TABLE idmap (tbl TEXT, old TEXT, new TEXT, PRIMARY KEY (tbl, old))`)
+const putMap = db.prepare(`INSERT INTO temp.idmap (tbl, old, new) VALUES (?, ?, ?)`)
+const renumber = (table: string, order: string, prefix: string, width: number) => {
+  all(`SELECT id FROM main.${table} ORDER BY ${order}`).forEach((r, i) => putMap.run(table, String(r.id), pad(prefix, i + 1, width)))
+  db.exec(`UPDATE main.${table} SET id = '~' || id`)
+  db.exec(`UPDATE main.${table} SET id = (SELECT new FROM temp.idmap WHERE tbl = '${table}' AND old = substr(main.${table}.id, 2))`)
+}
+renumber('prospects', 'created_at, id', 'P', 3)
+renumber('activities', 'timestamp, id', 'A', 4)
+renumber('contacts', 'created_at, id', 'C', 4)
+const lead = `(SELECT new FROM temp.idmap WHERE tbl = 'prospects' AND old = %s)`
+for (const t of ['activities', 'contacts', 'suggestions']) db.exec(`UPDATE main.${t} SET prospect_id = ${lead.replace('%s', `main.${t}.prospect_id`)}`)
+db.exec(`UPDATE main.raw_prospects SET promoted_to = ${lead.replace('%s', 'main.raw_prospects.promoted_to')} WHERE promoted_to IS NOT NULL`)
+db.exec(`UPDATE main.email_headers SET prospect_id = ${lead.replace('%s', 'main.email_headers.prospect_id')} WHERE prospect_id IS NOT NULL`)
+for (const r of all(`SELECT old, new FROM temp.idmap WHERE tbl = 'prospects'`)) pNorm.set(String(r.old), String(r.new))
+db.exec('COMMIT')
+db.exec('PRAGMA foreign_keys = ON')
+
 // ── schema version 1 + what the go-live needs ──────────────────────────────
 db.exec('BEGIN')
 const v1 = migrateToV1(db)
@@ -264,9 +295,18 @@ meta.run('fingerprint:mac', snapshotFingerprint(MAC))
 meta.run('fingerprint:hub', snapshotFingerprint(HUB))
 meta.run('merged_at', new Date().toISOString())
 const map = db.prepare(`INSERT INTO merge_map (side, old_id, new_id) VALUES (?, ?, ?)`)
-for (const id of macIds) map.run('mac', id, id)
-for (const [hid, mid] of leadMap) map.run('hub', hid, mid)
+for (const id of macIds) map.run('mac', id, pNorm.get(id)!)
+for (const [hid, mid] of leadMap) map.run('hub', hid, pNorm.get(mid)!)
 db.exec('COMMIT')
+const mapRows = all(`SELECT side, old_id, new_id FROM merge_map`)
+const oldOn = (side: string, id: string) => mapRows.filter(r => r.side === side && r.new_id === id).map(r => r.old_id).join(', ') || '—'
+const firstTopLine = report.length
+say('## Every lead, one number (normalized)')
+say('| new | company | stage | was on the MacBook | was on the hub |')
+say('|---|---|---|---|---|')
+for (const p of all(`SELECT id, company, stage FROM prospects ORDER BY id`)) say(`| ${p.id} | ${p.company} | ${p.stage} | ${oldOn('mac', String(p.id))} | ${oldOn('hub', String(p.id))} |`)
+say(`\nActivities A0001–${pad('A', Number(one('SELECT COUNT(*) AS n FROM activities')!.n), 4)} and contacts C0001–${pad('C', Number(one('SELECT COUNT(*) AS n FROM contacts')!.n), 4)} are numbered by date. Sections 1–6 below name leads by their numbers from before.\n`)
+const top = report.splice(firstTopLine)
 say('\n## 7. Schema version 1')
 say(`- empty WhatsApp ids → NULL: ${v1.emptyWaIds}; empty Message-IDs → NULL: ${v1.emptyEmailIds}`)
 say(`- rows pointing at a missing lead, cleared: ${Object.entries(v1.danglingCleared).map(([t, k]) => `${t} ${k}`).join(', ') || 'none'}`)
@@ -294,5 +334,5 @@ const head = [
   '',
 ]
 db.close()
-writeFileSync(REPORT, [...head, ...report].join('\n') + '\n')
+writeFileSync(REPORT, [...head, ...top, ...report].join('\n') + '\n')
 console.log(readFileSync(REPORT, 'utf8'))
