@@ -1,7 +1,9 @@
 // ============================================================================
-// Step 2.4 — the two-account login gate. A temp folder stands in for the
-// machine: its .env.local switches the gate on, and changes to it apply on the
-// next request (no restart). Test passwords are made up here.
+// Step 2.4 — one login for Node and the static files, from one password file
+// (Ralph 2026-11-23). A temp folder stands in for the machine: its .env.local
+// switches the gate on and names the password file; changes to either apply
+// on the next request (no restart). Test passwords are made up here; their
+// $apr1$ hashes come from `openssl passwd -apr1 -salt Tq8xZr0b <password>`.
 // ============================================================================
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,148 +22,131 @@ const { gate } = await import('./auth-gate')
 const { proxy } = await import('../proxy')
 
 const ENV = join(ROOT, '.env.local')
+const PASSWD = join(ROOT, 'passwd')
 let tick = 1
-function writeEnv(lines: string[]) {
-  writeFileSync(ENV, lines.join('\n') + '\n')
-  utimesSync(ENV, new Date(), new Date(Date.now() + tick++ * 1000))   // a new mtime → re-read
-}
-const PW = 'test-only-' + Math.random().toString(36).slice(2)
+const touch = (f: string) => utimesSync(f, new Date(), new Date(Date.now() + tick++ * 1000))   // a new mtime → re-read
+function writeEnv(lines: string[]) { writeFileSync(ENV, lines.join('\n') + '\n'); touch(ENV) }
+function writePasswd(text: string) { writeFileSync(PASSWD, text); touch(PASSWD) }
+
+const RALPH_PW = 'test-only-pw', FIL_PW = 'x'
+const FILE = 'Ralph:$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.\nFil:$apr1$Tq8xZr0b$RLNDxJUvSwoKyamDEsURM1\n'
 const SECRET = 'x'.repeat(48)
 const SYNC = 's'.repeat(40)
-const req = (pathname: string, o: { method?: string; headers?: Record<string, string>; cookie?: string } = {}) => ({
-  method: o.method ?? 'GET', pathname, cookie: o.cookie,
+const basic = (name: string, pw: string) => ({ Authorization: `Basic ${Buffer.from(`${name}:${pw}`).toString('base64')}` })
+const req = (pathname: string, o: { method?: string; headers?: Record<string, string> } = {}) => ({
+  method: o.method ?? 'GET', pathname,
   header: (n: string) => Object.entries(o.headers ?? {}).find(([k]) => k.toLowerCase() === n)?.[1] ?? null,
 })
 
-beforeEach(() => writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, `OSKAR_AUTH_USERS=ralph:${auth.hashPassword(PW)}`, `OSKAR_SYNC_TOKEN=${SYNC}`]))
+beforeEach(() => {
+  writePasswd(FILE)
+  writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, `OSKAR_AUTH_HTPASSWD=${PASSWD}`, `OSKAR_SYNC_TOKEN=${SYNC}`])
+})
 
-describe('passwords and the login cookie', () => {
-  it('argon2id: the right password passes, a wrong one does not', () => {
-    expect(auth.checkLogin('Ralph', PW)).toBe('ralph')
-    expect(auth.checkLogin('ralph', PW + 'x')).toBeNull()
-    expect(auth.checkLogin('fil', PW)).toBeNull()
-  })
-
-  it('a cookie is good until it expires, is changed, or its user is removed', () => {
-    const { value, maxAge } = auth.makeSessionCookie('ralph')
-    expect(auth.readSessionCookie(value)).toBe('ralph')
-    expect(auth.readSessionCookie(value, Date.now() + maxAge * 1000 + 1)).toBeNull()
-    const [payload, mac] = value.split('.')
-    const forged = Buffer.from(JSON.stringify({ u: 'ralph', exp: Date.now() + 9e12 })).toString('base64url')
-    expect(auth.readSessionCookie(`${forged}.${mac}`)).toBeNull()
-    expect(auth.readSessionCookie(`${payload}.${mac.slice(0, -2)}xx`)).toBeNull()
-    writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, 'OSKAR_AUTH_USERS='])
-    expect(auth.readSessionCookie(value)).toBeNull()
-  })
-
-  it('$apr1$ (the admin.html password file) gives what openssl passwd -apr1 gives', () => {
+describe('one password file', () => {
+  it('$apr1$ gives what openssl passwd -apr1 gives', () => {
     expect(auth.apr1('test-only-pw', 'Tq8xZr0b')).toBe('$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.')
     expect(auth.apr1('a-much-longer-test-password-over-16', 'Tq8xZr0b')).toBe('$apr1$Tq8xZr0b$Ymg1EcuGbhSD7OW./Ip.C.')
     expect(auth.apr1('x', 'Tq8xZr0b')).toBe('$apr1$Tq8xZr0b$RLNDxJUvSwoKyamDEsURM1')
     expect(auth.apr1('short-salt-test', 'ab')).toBe('$apr1$ab$acjpK4YBnFaYfIWZrEkVc1')
   })
 
-  it('OSKAR_AUTH_HTPASSWD: Ralph and Fil sign in with the password file\'s passwords; the file is re-read when it changes', () => {
-    const file = join(ROOT, 'passwd')
-    writeFileSync(file, 'Ralph:$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.\nFil:$apr1$Tq8xZr0b$RLNDxJUvSwoKyamDEsURM1\n')
-    writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, `OSKAR_AUTH_HTPASSWD=${file}`])
-    expect(auth.checkLogin('ralph', 'test-only-pw')).toBe('ralph')
-    expect(auth.checkLogin('Fil', 'x')).toBe('fil')
-    expect(auth.checkLogin('ralph', 'x')).toBeNull()
-    const { value } = auth.makeSessionCookie('fil')
-    expect(auth.readSessionCookie(value)).toBe('fil')
-    writeFileSync(file, 'Ralph:$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.\n')
-    utimesSync(file, new Date(), new Date(Date.now() + tick++ * 1000))
-    expect(auth.checkLogin('fil', 'x')).toBeNull()
-    expect(auth.readSessionCookie(value)).toBeNull()
-    // a name in OSKAR_AUTH_USERS wins over the file
-    writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, `OSKAR_AUTH_HTPASSWD=${file}`, `OSKAR_AUTH_USERS=ralph:${auth.hashPassword(PW)}`])
-    expect(auth.checkLogin('ralph', PW)).toBe('ralph')
-    expect(auth.checkLogin('ralph', 'test-only-pw')).toBeNull()
+  it('Ralph and Fil sign in with the file\'s passwords; names ignore case; a wrong password does not pass', () => {
+    expect(auth.checkLogin('ralph', RALPH_PW)).toBe('ralph')
+    expect(auth.checkLogin('Fil', FIL_PW)).toBe('fil')
+    expect(auth.checkLogin('ralph', FIL_PW)).toBeNull()
+    expect(auth.checkLogin('nobody', RALPH_PW)).toBeNull()
+    expect(auth.checkBasic(basic('Ralph', RALPH_PW).Authorization)).toBe('ralph')
+    expect(auth.checkBasic(basic('Ralph', 'nope').Authorization)).toBeNull()
+    expect(auth.checkBasic('Bearer abc')).toBeNull()
   })
 
-  it('back in without a password: no OSKAR_AUTH_SECRET → the gate is off', () => {
-    writeEnv([`OSKAR_AUTH_USERS=ralph:${auth.hashPassword(PW)}`])
+  it('a change to the file applies on the next request', () => {
+    writePasswd('Ralph:$apr1$Tq8xZr0b$TUhV04FX/0iXe57ZTdL3u.\n')
+    expect(auth.checkLogin('fil', FIL_PW)).toBeNull()
+    expect(auth.checkLogin('ralph', RALPH_PW)).toBe('ralph')
+  })
+
+  it('never locked out: no secret, or no users in the file → the gate is off', () => {
+    writeEnv([`OSKAR_AUTH_HTPASSWD=${PASSWD}`])
     expect(auth.authEnabled()).toBe(false)
-    expect(gate(req('/api/admin/crm/prospects')).pass).toBe(true)
+    expect(gate(req('/api/admin/crm/prospects'))).toEqual({ pass: true, why: 'gate off' })
+    writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`, `OSKAR_AUTH_HTPASSWD=${join(ROOT, 'missing')}`])
+    expect(auth.authEnabled()).toBe(false)
+    writeEnv([`OSKAR_AUTH_SECRET=${SECRET}`])
+    expect(auth.authEnabled()).toBe(false)
   })
 })
 
-describe('who passes the gate', () => {
-  it('everything, while this machine has no OSKAR_AUTH_SECRET (the MacBook)', () => {
-    writeEnv(['OSKAR_NODE_ID=ralph-mac'])
-    expect(gate(req('/api/admin/settings/keys'))).toEqual({ pass: true, why: 'gate off' })
+describe('what needs the login', () => {
+  it('awesome-ux.ch itself stays open: Studio, client pages, contact forms, agents, cron, the watchdog', () => {
+    for (const p of ['/', '/2026-05-31-weingut-barbazza/index.html', '/api/barbazza-contact', '/api/silke-contact', '/api/mcp/server',
+      '/api/cron/sage-all', '/api/dream', '/api/sessions/x/brain', '/api/claude-code', '/api/upload'])
+      expect(gate(req(p, { method: 'POST' })), p).toEqual({ pass: true, why: 'open' })
   })
 
-  it('without a login: 401 for the API, the login page for pages', () => {
-    for (const p of ['/api/admin/crm/prospects', '/api/admin/settings/keys', '/api/admin/settings/mail', '/api/mcp/server'])
-      expect(gate(req(p))).toEqual({ pass: false, why: 'no login', api: true })
-    expect(gate(req('/crm'))).toEqual({ pass: false, why: 'no login', api: false })
-    expect(gate(req('/'))).toEqual({ pass: false, why: 'no login', api: false })
+  it('the CRM and the admin API need it: the browser popup, 401', () => {
+    for (const p of ['/api/admin/crm/prospects', '/api/admin/crm/activities', '/api/admin/sessions', '/api/admin/settings/keys', '/api/admin/settings/mail', '/api/admin/media/abc'])
+      expect(gate(req(p))).toEqual({ pass: false, why: 'login required', api: true, triedLogin: false })
+    expect(gate(req('/crm'))).toEqual({ pass: false, why: 'login required', api: false, triedLogin: false })
+    expect(gate(req('/crm/anything')).pass).toBe(false)
+    expect(gate(req('/api/admin/crm/prospects', { headers: basic('ralph', 'nope') }))).toEqual({ pass: false, why: 'wrong name or password', api: true, triedLogin: true })
   })
 
-  it('the watchdog, client contact forms, cron, static files and the login itself pass', () => {
-    expect(gate(req('/api/dream')).pass).toBe(true)
-    expect(gate(req('/api/dream', { method: 'POST' })).pass).toBe(false)
-    for (const p of ['/api/barbazza-contact', '/api/silke-contact', '/api/feyer-contact', '/api/paradiso-contact', '/api/barbazza-fb-latest', '/api/cron/sage-all', '/login', '/api/auth/login'])
-      expect(gate(req(p, { method: 'POST' })).pass, p).toBe(true)
-    expect(gate(req('/2026-05-31-weingut-barbazza/index.html')).pass).toBe(true)
-    expect(gate(req('/api/admin/thumbnail/s/vibe.html')).pass).toBe(false)   // an extension under /api is not a static file
+  it('the popup\'s name + password from the file open them', () => {
+    expect(gate(req('/api/admin/settings/keys', { headers: basic('Ralph', RALPH_PW) }))).toEqual({ pass: true, why: 'login' })
+    expect(gate(req('/crm', { headers: basic('fil', FIL_PW) })).pass).toBe(true)
+  })
+
+  it('Studio\'s two reads stay open; deleting a session does not', () => {
+    expect(gate(req('/api/admin/sessions/2026-04-24-3'))).toEqual({ pass: true, why: 'studio read' })
+    expect(gate(req('/api/admin/crm/sessions'))).toEqual({ pass: true, why: 'studio read' })
+    expect(gate(req('/api/admin/sessions/2026-04-24-3', { method: 'DELETE' })).pass).toBe(false)
+    expect(gate(req('/api/admin/sessions')).pass).toBe(false)
   })
 
   it('agents and the server\'s own callers pass on the internal token; a wrong one does not', () => {
-    expect(gate(req('/api/mcp/server', { method: 'POST', headers: auth.internalHeaders() }))).toEqual({ pass: true, why: 'internal' })
-    expect(gate(req('/api/mcp/server', { method: 'POST', headers: { 'X-Oskar-Internal': 'nope' } })).pass).toBe(false)
+    expect(gate(req('/api/admin/crm/consular/chat', { method: 'POST', headers: auth.internalHeaders() }))).toEqual({ pass: true, why: 'internal' })
+    expect(gate(req('/api/admin/crm/consular/chat', { method: 'POST', headers: { 'X-Oskar-Internal': 'nope' } })).pass).toBe(false)
   })
 
-  it('the spoke\'s sync token opens the two sync routes, nothing else', () => {
+  it('the spoke\'s sync token opens /api/admin/sync/*, nothing else', () => {
     const h = { 'X-Oskar-Sync-Token': SYNC }
     expect(gate(req('/api/admin/sync/apply', { method: 'POST', headers: h }))).toEqual({ pass: true, why: 'sync' })
     expect(gate(req('/api/admin/sync/state', { headers: h })).pass).toBe(true)
+    expect(gate(req('/api/admin/sync/status', { headers: h })).pass).toBe(true)
     expect(gate(req('/api/admin/crm/prospects', { headers: h })).pass).toBe(false)
-  })
-
-  it('a login cookie passes everything', () => {
-    expect(gate(req('/api/admin/settings/keys', { cookie: auth.makeSessionCookie('ralph').value })).pass).toBe(true)
   })
 })
 
 describe('proxy.ts', () => {
-  it('answers 401 JSON for the API and sends pages to /login?next=…', async () => {
+  it('refuses with the browser popup (same realm as the .htaccess blocks), JSON for the API, a short page otherwise', async () => {
     const api = proxy(new NextRequest('https://awesome-ux.ch/api/admin/crm/prospects'))
     expect(api.status).toBe(401)
+    expect(api.headers.get('www-authenticate')).toBe('Basic realm="Restricted", charset="UTF-8"')
     expect(await api.json()).toEqual({ ok: false, error: 'login required' })
     const page = proxy(new NextRequest('https://awesome-ux.ch/crm?view=overview'))
-    expect(page.status).toBe(307)
-    expect(page.headers.get('location')).toBe('https://awesome-ux.ch/login?next=%2Fcrm%3Fview%3Doverview')
+    expect(page.status).toBe(401)
+    expect(page.headers.get('www-authenticate')).toMatch(/^Basic realm="Restricted"/)
   })
 
-  it('the login route sets a cookie that then opens the gate', async () => {
-    const { POST } = await import('../app/api/auth/login/route')
-    const bad = await POST(new NextRequest('https://awesome-ux.ch/api/auth/login', { method: 'POST', body: JSON.stringify({ name: 'ralph', password: 'wrong-one' }) }))
-    expect(bad.status).toBe(401)
-    const ok = await POST(new NextRequest('https://awesome-ux.ch/api/auth/login', { method: 'POST', body: JSON.stringify({ name: 'ralph', password: PW }) }))
-    expect(ok.status).toBe(200)
-    const set = ok.headers.get('set-cookie') ?? ''
-    expect(set).toMatch(/oskar_session=[^;]+; .*HttpOnly/i)
-    expect(set).toMatch(/Secure/i)
-    const value = /oskar_session=([^;]+)/.exec(set)![1]
-    const res = proxy(new NextRequest('https://awesome-ux.ch/api/admin/settings/keys', { headers: { cookie: `oskar_session=${value}` } }))
-    expect(res.status).toBe(200)
+  it('lets the popup login through, and everything open stays open', () => {
+    expect(proxy(new NextRequest('https://awesome-ux.ch/api/admin/crm/prospects', { headers: basic('ralph', RALPH_PW) })).status).toBe(200)
+    expect(proxy(new NextRequest('https://awesome-ux.ch/')).status).toBe(200)
   })
 })
 
-describe('scripts/auth-user.mjs', () => {
-  it('sets a password (asked twice), switches the gate on, and the server reads it without a restart', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'auth-script-'))
+describe('scripts/sync-token.mjs', () => {
+  it('creates the token once, keeps the rest of .env.local, prints the line for the spoke', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sync-token-'))
     writeFileSync(join(dir, '.env.local'), 'OSKAR_NODE_ID=hub\n')
-    const out = execFileSync(process.execPath, [join(__dirname, '..', 'scripts', 'auth-user.mjs'), 'fil'], { cwd: dir, input: `${PW}\n${PW}\n` }).toString()
-    expect(out).toMatch(/gate is ON/)
+    const run = () => execFileSync(process.execPath, [join(__dirname, '..', 'scripts', 'sync-token.mjs')], { cwd: dir }).toString()
+    const first = run(), second = run()
+    const line = /^OSKAR_SYNC_TOKEN=.{40,}$/m.exec(first)![0]
+    expect(second).toContain(line)
     const written = readFileSync(join(dir, '.env.local'), 'utf8')
     expect(written).toMatch(/^OSKAR_NODE_ID=hub$/m)
-    expect(written).toMatch(/^OSKAR_AUTH_SECRET=.{60,}$/m)
-    writeEnv(written.trim().split('\n'))
-    expect(auth.checkLogin('fil', PW)).toBe('fil')
+    expect(written.match(/^OSKAR_SYNC_TOKEN=/gm)).toHaveLength(1)
     rmSync(dir, { recursive: true, force: true })
   })
 })

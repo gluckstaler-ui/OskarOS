@@ -1,41 +1,37 @@
 // ============================================================================
-// lib/auth.ts — the two-account login (refactor Step 2.4, 2026-11-23)
+// lib/auth.ts — one login for the static files and for Node (refactor Step 2.4,
+// Ralph 2026-11-23: "the same user and login for both … we don't do two databases")
 //
-// Who: Ralph and Fil, nobody else (WP-39 multi-client access is Part 3).
-// Where: on any machine whose .env.local holds OSKAR_AUTH_SECRET. Without it
-// the gate is off (the MacBook binds 127.0.0.1 and needs none).
+// The users are the password file LiteSpeed already uses for admin.html,
+// crm.html and the session state files (.htaccess AuthUserFile): on the hub
+// ~/.htpasswds/webbuilder/public/passwd, Ralph and Fil, Apache's $apr1$ format.
+// Node reads the same file and the same browser popup (HTTP Basic, realm
+// "Restricted") signs you in to both. Users are added or changed in that file
+// (cPanel → Directory Privacy, or `htpasswd -m`), nowhere else.
 //
-// Everything lives in that machine's .env.local, read fresh when it changes:
-// switching the gate on, adding Fil or changing a password takes effect on the
-// next request — no restart (`node scripts/auth-user.mjs <name>` writes it).
-//
-//   OSKAR_AUTH_SECRET   signs the login cookie; also derives the internal
-//                       token the server's own callers send (agents' MCP
-//                       calls, screenshots, its own API fetches)
-//   OSKAR_AUTH_USERS    name:hash,name:hash — hash = argon2id via Node's
-//                       built-in crypto.argon2 (no native addon; el8-safe)
-//   OSKAR_AUTH_HTPASSWD path of an Apache password file (name:$apr1$…), e.g.
-//                       the hub's ~/.htpasswds/webbuilder/public/passwd behind
-//                       the admin.html popup: Ralph and Fil sign in with the
-//                       password they already have, nobody makes a new one.
-//                       A name in OSKAR_AUTH_USERS wins over the file.
-//   OSKAR_SYNC_TOKEN    the spoke's key for /api/admin/sync/{state,apply}
+// This machine's .env.local, read fresh when it changes (no restart):
+//   OSKAR_AUTH_HTPASSWD  path of that password file
+//   OSKAR_AUTH_SECRET    switches the gate on; also derives the internal token
+//                        the server's own callers send (agents' MCP calls,
+//                        screenshots, its own API fetches)
+//   OSKAR_SYNC_TOKEN     the spoke's key for /api/admin/sync/*
+// The gate is on only when the secret is set AND the file has at least one
+// user — a missing file never locks anyone out.
 //
 // Back in, always without a password: delete the OSKAR_AUTH_SECRET line and the
-// gate is off on the next request (also from cPanel's File Manager).
+// gate is off on the next request (ssh, or cPanel's File Manager).
 //
 // Node runtime only (proxy.ts runs on Node in Next 16).
 // ============================================================================
 
-import { createHash, createHmac, randomBytes, timingSafeEqual, argon2Sync } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 
-export const SESSION_COOKIE = 'oskar_session'
 export const INTERNAL_HEADER = 'x-oskar-internal'
 export const SYNC_HEADER = 'x-oskar-sync-token'
-const SESSION_DAYS = 30
+export const REALM = 'Restricted'   // the same AuthName as the .htaccess blocks → the browser reuses one login
 
 // ─── .env.local, re-read when it changes ────────────────────────────────────
 let cached: { mtimeMs: number; env: Record<string, string> } | null = null
@@ -61,19 +57,34 @@ export function authSecret(): string {
 }
 
 export function authEnabled(): boolean {
-  return authSecret().length >= 32
+  return authSecret().length >= 32 && users().size > 0
 }
 
-// ─── passwords: argon2id ────────────────────────────────────────────────────
-const ARGON = { memory: 19456, passes: 2, parallelism: 1, tagLength: 32 } // OWASP minimum for argon2id
-
-export function hashPassword(password: string): string {
-  const nonce = randomBytes(16)
-  const tag = argon2Sync('argon2id', { message: password, nonce, ...ARGON })
-  return ['argon2id', ARGON.memory, ARGON.passes, ARGON.parallelism, nonce.toString('base64url'), tag.toString('base64url')].join('.')
+// ─── the users: the htpasswd file, re-read when it changes ──────────────────
+let htCache: { path: string; mtimeMs: number; text: string } | null = null
+function htpasswdText(): string {
+  const path = setting('OSKAR_AUTH_HTPASSWD')
+  if (!path) return ''
+  let mtimeMs = -1
+  try { mtimeMs = statSync(path).mtimeMs } catch { /* no file */ }
+  if (htCache && htCache.path === path && htCache.mtimeMs === mtimeMs) return htCache.text
+  let text = ''
+  try { text = readFileSync(path, 'utf8') } catch { /* no file */ }
+  htCache = { path, mtimeMs, text }
+  return text
 }
 
-// ─── Apache's $apr1$ (MD5-crypt), the format of the admin.html password file ─
+/** name (lower case) → stored hash, from the password file. */
+export function users(): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const line of htpasswdText().split('\n')) {
+    const i = line.indexOf(':')
+    if (i > 0) out.set(line.slice(0, i).trim().toLowerCase(), line.slice(i + 1).trim())
+  }
+  return out
+}
+
+// ─── Apache's $apr1$ (MD5-crypt), the file's format ─────────────────────────
 const ITOA64 = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 const md5 = (...parts: Buffer[]) => createHash('md5').update(Buffer.concat(parts)).digest()
 
@@ -98,80 +109,32 @@ export function apr1(password: string, salt: string): string {
   return `$apr1$${s.toString()}$${out}`
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
-  if (stored.startsWith('$apr1$')) return same(apr1(password, stored.split('$')[2] ?? ''), stored)
-  const [alg, m, t, p, salt, hash] = stored.split('.')
-  if (alg !== 'argon2id' || !salt || !hash) return false
-  const want = Buffer.from(hash, 'base64url')
-  const got = argon2Sync('argon2id', {
-    message: password, nonce: Buffer.from(salt, 'base64url'),
-    memory: Number(m), passes: Number(t), parallelism: Number(p), tagLength: want.length,
-  })
-  return got.length === want.length && timingSafeEqual(got, want)
-}
-
-/** The Apache password file named by OSKAR_AUTH_HTPASSWD, re-read when it changes. */
-let htCache: { path: string; mtimeMs: number; text: string } | null = null
-function htpasswdText(): string {
-  const path = setting('OSKAR_AUTH_HTPASSWD')
-  if (!path) return ''
-  let mtimeMs = -1
-  try { mtimeMs = statSync(path).mtimeMs } catch { /* no file */ }
-  if (htCache && htCache.path === path && htCache.mtimeMs === mtimeMs) return htCache.text
-  let text = ''
-  try { text = readFileSync(path, 'utf8') } catch { /* no file */ }
-  htCache = { path, mtimeMs, text }
-  return text
-}
-
-/** name → stored hash, from the password file and OSKAR_AUTH_USERS (which wins). */
-export function users(): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const line of htpasswdText().split('\n')) {
-    const i = line.indexOf(':')
-    if (i > 0) out.set(line.slice(0, i).trim().toLowerCase(), line.slice(i + 1).trim())
-  }
-  for (const entry of setting('OSKAR_AUTH_USERS').split(',')) {
-    const i = entry.indexOf(':')
-    if (i > 0) out.set(entry.slice(0, i).trim().toLowerCase(), entry.slice(i + 1).trim())
-  }
-  return out
-}
-
-/** The user's name when name + password are right, else null. */
-export function checkLogin(name: string, password: string): string | null {
-  const key = name.trim().toLowerCase()
-  const stored = users().get(key)
-  if (!stored || !password) return null
-  return verifyPassword(password, stored) ? key : null
-}
-
-// ─── the login cookie: <payload>.<HMAC>, both base64url ─────────────────────
-const sign = (data: string) => createHmac('sha256', authSecret()).update(data).digest('base64url')
-
 function same(a: string, b: string): boolean {
   const x = Buffer.from(a), y = Buffer.from(b)
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-export function makeSessionCookie(user: string, now = Date.now()): { value: string; maxAge: number } {
-  const maxAge = SESSION_DAYS * 86400
-  const payload = Buffer.from(JSON.stringify({ u: user, exp: now + maxAge * 1000 })).toString('base64url')
-  return { value: `${payload}.${sign(payload)}`, maxAge }
+/** The user's name when name + password match the file, else null.
+ *  Only $apr1$ entries are read — the format the file has (2026-11-23). */
+export function checkLogin(name: string, password: string): string | null {
+  const key = name.trim().toLowerCase()
+  const stored = users().get(key)
+  if (!stored || !password || !stored.startsWith('$apr1$')) return null
+  return same(apr1(password, stored.split('$')[2] ?? ''), stored) ? key : null
 }
 
-/** The logged-in user, or null (missing, forged, expired, or user removed). */
-export function readSessionCookie(value: string | undefined, now = Date.now()): string | null {
-  if (!value || !authEnabled()) return null
-  const [payload, mac] = value.split('.')
-  if (!payload || !mac || !same(mac, sign(payload))) return null
-  try {
-    const { u, exp } = JSON.parse(Buffer.from(payload, 'base64url').toString()) as { u: string; exp: number }
-    return exp > now && users().has(u) ? u : null
-  } catch { return null }
+/** The user behind an `Authorization: Basic …` header (the browser popup), else null. */
+export function checkBasic(header: string | null): string | null {
+  const m = /^Basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(header ?? '')
+  if (!m) return null
+  const pair = Buffer.from(m[1], 'base64').toString('utf8')
+  const i = pair.indexOf(':')
+  return i > 0 ? checkLogin(pair.slice(0, i), pair.slice(i + 1)) : null
 }
 
 // ─── the server's own callers ───────────────────────────────────────────────
+const sign = (data: string) => createHmac('sha256', authSecret()).update(data).digest('base64url')
+
 /** What the server's own callers send in X-Oskar-Internal. '' when the gate is off. */
 export function internalToken(): string {
   return authEnabled() ? sign('oskar-internal-v1') : ''

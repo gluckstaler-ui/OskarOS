@@ -133,9 +133,9 @@ fi
 # ship the plain-Node CRM + ops tools the hub runs outside Next (refactor
 # Part 2, 2026-11-23): its cron (ops/nightly-audit.sh → crm-backup.mjs), the
 # merge go-live (crm-snapshot / crm-fingerprint / crm-apply-merge) and the
-# login setup (auth-user.mjs). The hub has no tsx; these need only node.
+# sync key (sync-token.mjs). The hub has no tsx; these need only node.
 "${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts $REMOTE_ROOT/ops" 2>/dev/null || true
-for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/auth-user.mjs ops/nightly-audit.sh; do
+for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/sync-token.mjs ops/nightly-audit.sh; do
   [ -f "$WT/$f" ] || continue
   < "$WT/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/$f"
   echo "shipped $f"
