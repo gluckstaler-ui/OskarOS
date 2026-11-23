@@ -361,7 +361,7 @@ Depth matches the verdict you're forming. A SKIP-with-date doesn't need every la
 What you look at is your call; these are the facts that matter:
 - the database: `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, scheduled sends stuck in `sending` or `failed`, and row counts against your last line — a count that fell without a deletion you know of is the first thing to explain;
 - tonight's backup: it exists and its row counts match the live database;
-- the server's errors since your last audit: `logs/stderr.log`, read from the byte offset your last line recorded (the log has no timestamps; the offset is the bookmark);
+- the server's errors since your last audit: `stderr.log` in the app folder, read from the byte offset your last line recorded (the log has no timestamps; the offset is the bookmark);
 - the login gate: from outside, `/api/admin/crm/prospects` answers 401 and `/api/dream` 200;
 - the sync: lines in the other machine's log under `db/events/` that this database has not applied yet;
 - WhatsApp messages parked in `public/_whatsapp/unmatched.jsonl` with `parked_for` — they mean crm.db refused a write.
