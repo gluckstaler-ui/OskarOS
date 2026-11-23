@@ -1,0 +1,22 @@
+# ============================================================================
+# ops/hub-crontab.txt — refactor Step 2.5, the hub's two nightly jobs.
+# NOT installed. Decision 03 in the refactor plan is Ralph's: install with
+# `crontab -e` on the hub, beside the two lines already there (acme.sh,
+# ops/oskar-check.sh), after the deploy that brings these files.
+#
+# The hub's clock is US Eastern; Zurich is 6 hours ahead of it all year except
+# the few weeks when the two switch daylight saving on different dates.
+# CRON_TZ (cronie, el8) pins the times to Zurich; if `crontab -l` shows the
+# jobs at the wrong hour, drop CRON_TZ and use 19:00 / 20:30 host time instead.
+# cron has no node/npx on PATH: full paths only.
+#
+# Needs in ~/webbuilder/.env.local:
+#   OSKAR_ALERT_EMAIL=<who gets the audit's alerts>
+#   CRON_SECRET=<long random>   (the Sage route's bearer; read at boot → set it before the deploy's restart)
+# ============================================================================
+
+CRON_TZ=Europe/Zurich
+# 01:00 — backup (14 kept) + the Consular's nightly audit; mail only when someone must act
+0 1 * * * OSKAR_NODE_BIN=/opt/alt/alt-nodejs24/root/usr/bin/node /bin/bash $HOME/webbuilder/ops/nightly-audit.sh
+# 02:30 — Padawan Sage: SESSION.md compacted, user.md fresh (the running server does the sweep)
+30 2 * * * /bin/bash -c 'cd $HOME/webbuilder && curl -s -o logs/sage-cron.json -w "\%{http_code}\n" --max-time 1700 -X POST -H "Authorization: Bearer $(sed -n "s/^CRON_SECRET=//p" .env.local)" https://awesome-ux.ch/api/cron/sage-all >> logs/sage-cron.log 2>&1'

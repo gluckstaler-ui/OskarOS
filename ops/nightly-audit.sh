@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# ============================================================================
+# ops/nightly-audit.sh — 01:00 Zurich on the hub (refactor Step 2.5).
+#
+#  1. tonight's crm.db copy, the last 14 kept      (scripts/crm-backup.mjs)
+#  2. wakes the Consular for its nightly audit      (POST /api/admin/crm/consular/chat)
+#     — what it checks, fixes and records is its duty in
+#     agents/CONSULAR-agent.md § THE NIGHTLY AUDIT; it writes one line to
+#     db/nightly-audit.jsonl, with "alert" set when a person must act.
+#  3. mails OSKAR_ALERT_EMAIL when that line carries an alert, or when the
+#     backup or the wake-up failed (then the Consular could not report it).
+#     Through the CRM's own mail account (OSKAR_MAIL_* in .env.local), by curl.
+#
+# cron's environment has no node/npx on PATH: the full binary path is used.
+# The crontab line is in ops/hub-crontab.txt.   --dry: print the mail, send nothing.
+# ============================================================================
+set -uo pipefail
+
+APP="${OSKAR_APP_DIR:-$HOME/webbuilder}"
+NODE="${OSKAR_NODE_BIN:-/opt/alt/alt-nodejs24/root/usr/bin/node}"
+[ -x "$NODE" ] || NODE="$(command -v node)"
+DRY=0; [ "${1:-}" = "--dry" ] && DRY=1
+cd "$APP" || exit 1
+LOG="logs/nightly-audit.log"
+mkdir -p logs
+envval() { sed -n "s/^$1=//p" .env.local 2>/dev/null | tail -n 1 | tr -d '"'"'"; }
+BASE="$(envval NEXT_PUBLIC_BASE_URL)"; BASE="${BASE:-http://127.0.0.1:${PORT:-3000}}"
+ALERT_TO="$(envval OSKAR_ALERT_EMAIL)"
+stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+problems=()
+
+# 1. backup
+backup="$("$NODE" scripts/crm-backup.mjs 2>/dev/null)" || problems+=("Backup failed: ${backup:-no output}")
+echo "$(stamp) backup $backup" >> "$LOG"
+
+# 2. the Consular's audit — the internal token lets it past the login gate
+token="$("$NODE" -e '
+  const { createHmac } = require("node:crypto"); const { parseEnv } = require("node:util")
+  const s = parseEnv(require("node:fs").readFileSync(".env.local", "utf8")).OSKAR_AUTH_SECRET || ""
+  process.stdout.write(s.length >= 32 ? createHmac("sha256", s).update("oskar-internal-v1").digest("base64url") : "")' 2>/dev/null)"
+lines() { [ -f db/nightly-audit.jsonl ] && wc -l < db/nightly-audit.jsonl || echo 0; }
+before="$(lines)"
+last="$(tail -n 1 db/nightly-audit.jsonl 2>/dev/null)"
+msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Tonight's backup: ${backup:-none}. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT) and write its line to db/nightly-audit.jsonl."
+body="$("$NODE" -e 'process.stdout.write(JSON.stringify({ message: process.argv[1] }))' "$msg")"
+code="$(curl -s -o logs/nightly-audit-reply.json -w '%{http_code}' --max-time 1500 -X POST \
+  -H 'Content-Type: application/json' ${token:+-H "X-Oskar-Internal: $token"} \
+  -d "$body" "$BASE/api/admin/crm/consular/chat")"
+echo "$(stamp) consular http $code" >> "$LOG"
+[ "$code" = "200" ] || problems+=("The Consular could not be woken (HTTP $code). Reply: $(head -c 400 logs/nightly-audit-reply.json 2>/dev/null)")
+after="$(lines)"
+if [ "$code" = "200" ] && [ "$after" -le "$before" ]; then
+  problems+=("The Consular answered but wrote no audit line. Its reply: $(head -c 400 logs/nightly-audit-reply.json)")
+fi
+alert="$( [ "$after" -gt "$before" ] && tail -n 1 db/nightly-audit.jsonl | "$NODE" -e '
+  let s = ""; process.stdin.on("data", d => s += d).on("end", () => { try { process.stdout.write(String(JSON.parse(s).alert || "")) } catch {} })' 2>/dev/null)"
+[ -n "$alert" ] && problems+=("$alert")
+
+# 3. mail, only when someone must act
+[ ${#problems[@]} -eq 0 ] && { echo "$(stamp) ok" >> "$LOG"; exit 0; }
+subject="Oskar nightly audit $(TZ=Europe/Zurich date +%Y-%m-%d): action needed"
+text="$(printf '%s\n\n' "${problems[@]}")"
+from="$(envval OSKAR_MAIL_USER)"
+mail="From: Oskar <$from>
+To: $ALERT_TO
+Subject: $subject
+Content-Type: text/plain; charset=utf-8
+
+$text
+— ops/nightly-audit.sh on $(hostname), $(stamp). Log: $APP/$LOG"
+if [ "$DRY" = 1 ] || [ -z "$ALERT_TO" ]; then
+  why="dry run"; [ -z "$ALERT_TO" ] && why="OSKAR_ALERT_EMAIL unset"
+  echo "$(stamp) alert (not mailed: $why): $text" >> "$LOG"
+  [ "$DRY" = 1 ] && printf '%s\n' "$mail"
+  exit 1
+fi
+port="$(envval OSKAR_MAIL_SMTP_PORT)"; scheme=smtp; [ "$port" = "465" ] && scheme=smtps   # 465 = TLS from the start, 587 = STARTTLS
+printf '%s\n' "$mail" | curl -s --ssl-reqd --max-time 60 \
+  --url "$scheme://$(envval OSKAR_MAIL_SMTP_HOST):$port" \
+  --user "$from:$(envval OSKAR_MAIL_PASS)" --mail-from "$from" --mail-rcpt "$ALERT_TO" -T - \
+  && echo "$(stamp) alert mailed to $ALERT_TO" >> "$LOG" \
+  || echo "$(stamp) alert mail FAILED: $text" >> "$LOG"
+exit 1
