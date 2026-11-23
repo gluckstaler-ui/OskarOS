@@ -22,6 +22,7 @@ import { existsSync } from 'fs'
 import path from 'path'
 import { publish } from '@/lib/event-bus'
 import { findBinary } from '@/lib/cli-paths'
+import { internalHeaders } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -174,7 +175,8 @@ export async function POST(req: NextRequest) {
   }
   try {
     log('newContext')
-    const ctx = await browser.newContext({ viewport: dims })
+    // Own pages (e.g. /crm) sit behind the login gate (Step 2.4) when it is on.
+    const ctx = await browser.newContext({ viewport: dims, extraHTTPHeaders: internalHeaders() })
     log('newPage')
     const page = await ctx.newPage()
     log(`goto:${targetUrl}`)

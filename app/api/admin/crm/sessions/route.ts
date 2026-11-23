@@ -27,6 +27,7 @@ import {
   type Activity,
 } from '@/lib/crm-store'
 import { writeSessionConfig } from '@/lib/session-config'
+import { internalHeaders } from '@/lib/auth'
 
 // ─── F1 · Discovery Bridge ──────────────────────────────────────────────
 // Format the CRM-side context as a single message and inject it into CD's
@@ -92,7 +93,7 @@ async function injectCrmSeedToCD(args: {
   try {
     const res = await fetch(`${baseUrl}/api/mcp/notify-agent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...internalHeaders() },
       body: JSON.stringify({
         sessionId: args.sessionId,
         from: 'user',

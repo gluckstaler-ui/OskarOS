@@ -21,6 +21,7 @@ import { existsSync } from 'fs'
 import path from 'path'
 import { createHash } from 'crypto'
 import { enqueueBuild } from '@/lib/build-escrow'
+import { internalHeaders } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -107,7 +108,7 @@ export async function POST(req: NextRequest) {
       try {
         upstream = await fetch(`${baseUrl}/api/generate-image`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...internalHeaders() },
           body: JSON.stringify({
             sessionId: body.sessionId,
             vibe: 'cd-direct',

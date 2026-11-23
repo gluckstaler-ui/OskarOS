@@ -1,0 +1,31 @@
+# ============================================================================
+# ops/hub-htaccess-state-files.txt — refactor Step 2.4, for awesome-ux.ch.
+#
+# LiteSpeed serves ~/webbuilder/public/ itself, before Node, so the app's
+# login gate (proxy.ts) never sees these files. Today they answer anyone:
+# public/<session>/SESSION.md, public/<session>/logs/_session-config.json (with
+# a site password field), public/_whatsapp/unmatched.jsonl.
+#
+# Append the block below to ~/webbuilder/public/.htaccess (beside the existing
+# ADMIN-AUTH-BLOCK / CRM-AUTH-BLOCK). It reuses their password file, so you and
+# Fil open these with the admin.html password; nobody else gets them. No app
+# code fetches them over HTTP (checked 2026-11-23: the app reads them from disk).
+# No restart: LiteSpeed reads .htaccess per request.
+#
+# Write it server-side (cat >> …), never rsync into public/ — the docroot eats
+# uploads (memory oskar-server-deploy, TRAP 1).
+#
+# Check after (expect 401, then 200 with the admin password; previews stay 200):
+#   curl -s -o /dev/null -w '%{http_code}\n' https://awesome-ux.ch/_whatsapp/unmatched.jsonl
+#   curl -s -o /dev/null -w '%{http_code}\n' https://awesome-ux.ch/2026-05-31-weingut-barbazza/SESSION.md
+#   curl -s -o /dev/null -w '%{http_code}\n' https://awesome-ux.ch/2026-05-31-weingut-barbazza/logs/_session-config.json
+#   curl -s -o /dev/null -w '%{http_code}\n' https://awesome-ux.ch/2026-05-31-weingut-barbazza/index.html
+# ============================================================================
+
+# STATE-FILES-AUTH-BLOCK (refactor step 2.4)
+<FilesMatch "(\.jsonl|^SESSION\.md|\.bak|^_session-config\.json|^BRIDGE\.json|^USAGE\.json|\.log|log\.md)$">
+  AuthType Basic
+  AuthName "Restricted"
+  AuthUserFile "/home/aweseybn/.htpasswds/webbuilder/public/passwd"
+  Require valid-user
+</FilesMatch>

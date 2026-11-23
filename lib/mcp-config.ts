@@ -22,6 +22,7 @@
 import { randomUUID } from 'crypto'
 import { writeFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
+import { internalHeaders } from './auth'
 
 export const MCP_SERVER_NAME = 'orch' as const
 
@@ -90,6 +91,9 @@ export function ensureMcpConfig({ sessionId, cwd, agentRole = 'cd' }: McpConfigO
           'X-Oskar-Session': sessionId,
           'X-Oskar-Agent': agentRole,
           'X-Oskar-Instance': instanceId,
+          // The login gate (Step 2.4) lets the agents' tool calls through on
+          // this token; empty while the gate is off on this machine.
+          ...internalHeaders(),
         },
       },
     },
