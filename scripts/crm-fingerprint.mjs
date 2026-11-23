@@ -18,8 +18,12 @@ import { createHash } from 'node:crypto'
  *  instead, so it is not part of the fingerprint. */
 export const FINGERPRINT_TABLES = ['prospects', 'activities', 'contacts', 'raw_prospects', 'suggestions']
 
-/** @param {import('node:sqlite').DatabaseSync} db */
+/**
+ * @param {{ prepare(sql: string): { all(): any[]; iterate(): Iterable<any> } }} db  node:sqlite or lib/sqlite.ts
+ * @returns {Record<string, string>}
+ */
 export function fingerprint(db) {
+  /** @type {Record<string, string>} */
   const out = {}
   for (const t of FINGERPRINT_TABLES) {
     const info = db.prepare(`PRAGMA table_info(${t})`).all()

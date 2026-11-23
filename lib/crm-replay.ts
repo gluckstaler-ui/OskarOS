@@ -118,7 +118,7 @@ export function incrementalReplay(db: Database): ReplayResult {
       remember(latest, e)
     }
     writeLineCursors(db, files)
-  })()
+  }).immediate()   // runs beside live writes now (the sync applies while the server runs): take the write lock first
 
   setLamportFromReplay(maxLamport)
   if (older || refused) console.log(`[crm-replay] skipped ${older} older change(s), ${refused} refused line(s)`)

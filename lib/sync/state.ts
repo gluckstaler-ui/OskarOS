@@ -14,6 +14,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { getEventsDir, getNodeId } from '../event-log'
+import { getDb } from '../crm-boot'
+import { fingerprint } from '../../scripts/crm-fingerprint.mjs'
 
 const PROJECT_ROOT = process.cwd()
 const PUBLIC_DIR = join(PROJECT_ROOT, 'public')
@@ -25,32 +27,43 @@ const ARCHIVE_RE = /(\.(zip|tar|tgz|7z|rar)|\.tar\.(gz|bz2|xz))$/i
 
 export type SyncTarget = 'crm' | 'session' | 'codebase'
 
-// ─── A) CRM: event-log summary (per-node high-water lamport + entity counts) ──
+// ─── A) CRM: what each database holds + how far each log has come ───────────
+// Step 2.3 (2026-11-23): compared by the DATABASES (row count + a hash of every
+// row per table, scripts/crm-fingerprint.mjs), not by the log — the log said
+// "in sync" while the two CRMs held different leads. logLines says how many
+// lines of each machine's events-<node>.jsonl this machine has: the other
+// side's file growing is what the next sync brings over.
 export interface CrmState {
   kind: 'crm'
-  perNode: Record<string, number> // nodeId → max lamport seen for that node
-  total: number                   // total events
-  screenshots: number             // Scout capture count (synced WITH crm; never WhatsApp/email)
+  node: string
+  schemaVersion: number
+  tables: Record<string, string>   // table → "rows:hash"
+  logLines: Record<string, number> // node → complete lines of events-<node>.jsonl here
+  screenshots: number              // Scout capture count (synced WITH crm; never WhatsApp/email)
 }
 
 export function crmState(): CrmState {
+  const db = getDb()
   const dir = getEventsDir()
-  const perNode: Record<string, number> = {}
-  let total = 0
+  const logLines: Record<string, number> = {}
   if (existsSync(dir)) {
     for (const f of readdirSync(dir)) {
-      if (!f.startsWith('events-') || !f.endsWith('.jsonl')) continue
-      for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
-        if (!line.trim()) continue
-        let e: { node?: string; lamport?: number }
-        try { e = JSON.parse(line) } catch { continue } // torn-tail tolerance
-        total++
-        const n = e.node ?? 'unknown'
-        if (typeof e.lamport === 'number' && e.lamport > (perNode[n] ?? -1)) perNode[n] = e.lamport
-      }
+      const m = /^events-(.+)\.jsonl$/.exec(f)
+      if (!m) continue
+      const buf = readFileSync(join(dir, f))
+      let n = 0
+      for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, i + 1)) n++
+      logLines[m[1]] = n
     }
   }
-  return { kind: 'crm', perNode, total, screenshots: countScoutScreenshots() }
+  return {
+    kind: 'crm',
+    node: getNodeId(),
+    schemaVersion: Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version),
+    tables: fingerprint(db),
+    logLines,
+    screenshots: countScoutScreenshots(),
+  }
 }
 
 function countScoutScreenshots(): number {
@@ -176,20 +189,33 @@ function pickDir(wantUp: boolean, wantDown: boolean): SyncDirection {
 }
 
 export function diffCrm(local: CrmState, remote: CrmState): SyncDiff {
-  const nodes = new Set([...Object.keys(local.perNode), ...Object.keys(remote.perNode)])
-  let aheadHub = 0, aheadLocal = 0
-  for (const n of nodes) {
-    const l = local.perNode[n] ?? -1, r = remote.perNode[n] ?? -1
-    if (r > l) aheadHub += r - l
-    if (l > r) aheadLocal += l - r
+  if (!remote.tables) {
+    return { inSync: false, sentence: 'The hub runs code from before the CRM merge — deploy main to it first', direction: 'none' }
   }
-  const shots = remote.screenshots - local.screenshots
-  if (!aheadHub && !aheadLocal && shots === 0) return { inSync: true, sentence: 'In sync', direction: 'none' }
+  const rows = (v?: string) => Number(String(v ?? '0').split(':')[0])
   const parts: string[] = []
-  if (aheadHub) parts.push(`server has ~${aheadHub} newer event(s)`)
-  if (aheadLocal) parts.push(`you have ~${aheadLocal} the server lacks`)
-  if (shots) parts.push(`${Math.abs(shots)} screenshot(s) ${shots > 0 ? 'on server' : 'local-only'}`)
-  return { inSync: false, sentence: parts.join('; '), direction: pickDir(aheadLocal > 0, aheadHub > 0 || shots > 0) }
+  for (const t of Object.keys({ ...local.tables, ...remote.tables })) {
+    const l = local.tables[t], r = remote.tables[t]
+    if (l === r) continue
+    const label = TABLE_LABEL[t] ?? t
+    parts.push(rows(l) === rows(r)
+      ? `${label}: ${rows(l).toLocaleString('en')} on both, not the same`
+      : `${label}: ${rows(l).toLocaleString('en')} here, ${rows(r).toLocaleString('en')} on the hub`)
+  }
+  // Lines the other side wrote that have not come over yet.
+  const fromHub = (remote.logLines[remote.node] ?? 0) - (local.logLines[remote.node] ?? 0)
+  const toHub = (local.logLines[local.node] ?? 0) - (remote.logLines[local.node] ?? 0)
+  if (fromHub > 0) parts.push(`${fromHub} change(s) on the hub to bring here`)
+  if (toHub > 0) parts.push(`${toHub} change(s) here to bring to the hub`)
+  const shots = remote.screenshots - local.screenshots
+  if (shots) parts.push(`${Math.abs(shots)} screenshot(s) ${shots > 0 ? 'on the hub' : 'only here'}`)
+  if (local.schemaVersion !== remote.schemaVersion) parts.push(`schema v${local.schemaVersion} here, v${remote.schemaVersion} on the hub`)
+  if (!parts.length) return { inSync: true, sentence: 'In sync — same leads, activities and contacts on both', direction: 'none' }
+  return { inSync: false, sentence: parts.join('; '), direction: pickDir(toHub > 0 || shots < 0, fromHub > 0 || shots > 0) }
+}
+
+const TABLE_LABEL: Record<string, string> = {
+  prospects: 'Leads', activities: 'Activities', contacts: 'Contacts', raw_prospects: 'Scout pool', suggestions: 'Drafts',
 }
 
 export function diffSession(local: SessionState, remote: SessionState): SyncDiff {
