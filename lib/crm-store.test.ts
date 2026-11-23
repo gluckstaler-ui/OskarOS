@@ -273,6 +273,23 @@ describe('Step 1.6 — inbound WhatsApp that crm.db refuses is parked, not lost'
     expect(store.readActivities('P001').map(x => x.notes)).toEqual(['Termin?'])
     expect(readFileSync(buf, 'utf8')).not.toContain('WIN-1')
   })
+
+  it('Step 2.5 — the next WhatsApp In that lands files the parked ones (no timer)', async () => {
+    const db = boot.getDb()
+    db.prepare(`INSERT INTO prospects (id, company, phone, created_at) VALUES ('P001', 'Praxis', '0791234567', '2026')`).run()
+    const wa = await import('./wa-inbound-dispatch')
+    db.exec(`CREATE TRIGGER refuse_wa BEFORE INSERT ON activities BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    await wa.dispatchInboundToCrm({ phone: '41791234567', body: 'first', wa_message_id: 'WIN-A', timestamp: '2026-11-22T10:00:00Z' })
+    await wa.dispatchInboundToCrm({ phone: '41791234567', body: 'second', wa_message_id: 'WIN-B', timestamp: '2026-11-22T10:01:00Z' })
+    db.exec('DROP TRIGGER refuse_wa')
+    expect(store.readActivities('P001')).toHaveLength(0)
+    await wa.dispatchInboundToCrm({ phone: '41791234567', body: 'third', wa_message_id: 'WIN-C', timestamp: '2026-11-22T10:02:00Z' })
+    expect(store.readActivities('P001').map(x => x.notes).sort()).toEqual(['first', 'second', 'third'])
+    const { readFileSync } = await import('fs')
+    expect(readFileSync(join(ROOT, 'public', '_whatsapp', 'unmatched.jsonl'), 'utf8')).not.toContain('parked_for')
+    await wa.dispatchInboundToCrm({ phone: '41791234567', body: 'third', wa_message_id: 'WIN-C', timestamp: '2026-11-22T10:02:00Z' })
+    expect(store.readActivities('P001')).toHaveLength(3)                     // a replayed message stays one
+  })
 })
 
 describe('Step 1.7 — the store under real SQLite conditions', () => {

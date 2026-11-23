@@ -193,7 +193,38 @@ export async function dispatchInboundToCrm(payload: InboundPayload): Promise<Inb
     console.warn('[wa-inbound-dispatch] auto-respond hook failed (non-fatal):', err)
   }
 
+  // crm.db took this message, so it takes writes again: file the messages it
+  // refused earlier (parked_for) onto their leads now.
+  await retryParked()
+
   return { matched: true, prospect_id: matched.id, activity_id: activity.id }
+}
+
+/**
+ * Messages parked because crm.db refused their row (`parked_for` = the lead
+ * they belong to) go onto that lead the next time a WhatsApp In lands (Step
+ * 2.5, 2026-11-23). No timer: the next inbound message is the retry, and the
+ * dedup on wa_message_id makes a second try safe. A lead deleted since keeps
+ * its messages in the buffer (the unmatched banner shows them).
+ */
+async function retryParked(): Promise<void> {
+  if (!existsSync(UNMATCHED_PATH)) return
+  const parked = new Map<string, string>()          // lead → phone
+  for (const line of readFileSync(UNMATCHED_PATH, 'utf8').split('\n')) {
+    if (!line.includes('"parked_for"')) continue
+    try {
+      const e = JSON.parse(line) as { parked_for?: string; phone?: string }
+      if (e.parked_for && e.phone) parked.set(e.parked_for, e.phone)
+    } catch { /* unparseable lines stay as they are */ }
+  }
+  for (const [prospectId, phone] of parked) {
+    try {
+      const r = await promoteUnmatchedForPhone(phone, prospectId)
+      if (r.promoted) console.log(`[wa-inbound-dispatch] ${r.promoted} parked WhatsApp message(s) filed onto ${prospectId}`)
+    } catch (err) {
+      console.warn(`[wa-inbound-dispatch] parked messages for ${prospectId} still refused (they stay parked):`, err)
+    }
+  }
 }
 
 // ============================================================================
