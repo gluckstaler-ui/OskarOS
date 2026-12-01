@@ -50,7 +50,8 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+    // the public address first: behind LiteSpeed the request names itself https://0.0.0.0:3000
+    const origin = process.env.NEXT_PUBLIC_BASE_URL || req.nextUrl.origin || 'http://localhost:3000'
     const res = await generateDesignSystem({
       sessionId,
       sessionDir: dir,

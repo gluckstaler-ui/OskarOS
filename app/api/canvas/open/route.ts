@@ -18,7 +18,8 @@ export async function POST(req: NextRequest) {
   try {
     const { sessionId, page, jobId } = await req.json()
     const dir = resolveSessionDir(sessionId)
-    const via = { initiator: 'click' as const, jobId: typeof jobId === 'string' ? jobId : undefined, base: req.nextUrl.origin }
+    // the public address first: behind LiteSpeed the request names itself https://0.0.0.0:3000
+    const via = { initiator: 'click' as const, jobId: typeof jobId === 'string' ? jobId : undefined, base: process.env.NEXT_PUBLIC_BASE_URL || req.nextUrl.origin }
     const answer = (r: object) => NextResponse.json(r, { status: 'measure' in r ? 202 : 200 })
     if (dir && page === 'site') {
       if (!productionOf(dir)) return NextResponse.json({ error: 'This session is not in production — open a page instead' }, { status: 400 })
