@@ -1,0 +1,10 @@
+[package]
+name = "spike-fig-core"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+figcraft-color = { path = "../../.upstream/figcraft/crates/color" }
+figcraft-geom = { path = "../../.upstream/figcraft/crates/geom" }
+figcraft-doc = { path = "../../.upstream/figcraft/crates/doc" }
+figcraft-layout = { path = "../../.upstream/figcraft/crates/layout" }
+figcraft-pathops = { path = "../../.upstream/figcraft/crates/pathops" }

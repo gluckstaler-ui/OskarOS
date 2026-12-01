@@ -150,3 +150,31 @@ The design system (see template above) becomes the shared visual language for th
 - Cross-page links use relative paths: `href="projekt-sursee.html"` not absolute URLs.
 - Shared components (header, footer) must be IDENTICAL across all pages. Tell WebDev explicitly: "Copy header from {hub-filename}.html."
 - If a sub-page needs unique layout (e.g., a project gallery with lightbox), describe it in `## WebDev Build Instructions`.
+
+---
+
+## The Design System File (figma add-on)
+
+Three forms, three homes, one truth:
+- **Text truth:** the vibe's own `## Design System` block (above). `design_system_file(vibeSlug)` builds from it; every publish writes changed values back into it the same turn. No separate JSON, no second ledger.
+- **Editable twin:** `figma/design-system[-vibe-N].figcraft` — the FigCraft library. One per vibe while comparing, one per project in production. The `figma/` folder is never synced, deployed, scanned or tagged; cleanup keeps or archives it whole.
+- **Binding:** the one canonical system stylesheet + `tokens.css` at session root, linked by every page; token names = the page's existing custom properties, verbatim.
+
+**Generation = five passes against the RENDERED pages at 1440/768/390** (worked example: Respawn Point v1 in `2026-01-27-debug` — hand-curated; regenerate and diff against its `## Design System File` block to grade the generator):
+P0 inventory (computed styles, token use-counts, @font-face → resolved FILE never family, clamp/calc resolved per width) · P1 primitives with provenance — used once = furniture · **P2 semantics, YOURS: roles, aliases, scopes, and the mode call — grounds are not themes** (Barbazza's cream/indigo-dark, Respawn's ARCADE/GOLDEN-HOUR = a Ground collection with per-ground twins; a crawler promoted to curator produces a design system that lies) · P3 translations (clamp → number per mode with text kept; fonts by file; derived values → number + formula; repeating classes → components, flagged "measured frame" until block flow passes a resize test) · P4 specimen + first binding — you SIGN the Cover before v1; **the binding rewrite is WebDev's, behind the gate: computed styles identical on every page, three widths, before and after.**
+
+**After every publish:** capture affected pages before/after, three widths, both in the browser; flag diffs outside the change's reach; run `design_audit` (contrast is a brand gate — your signature); report clean-or-what's-off; rollback = one republish. Structure isn't a token — a component's layers changing is page work, decided with the user.
+
+**A design system has a design (grammar from Material, sovereignty stays with the brand — no generated tonal ladders):**
+1. Roles in pairs — no colour without its `on-` partner; contrast decided at the pair.
+2. Type is a role grid — display · headline · title · body · label, each × per-width sizes.
+3. One shape ladder — every radius a named step (one rung is a valid ladder).
+4. States once — hover/press/focus/disabled at system level; components inherit.
+5. Components as anatomy — parts named, states shown, one do + one don't.
+6. The system is browsable — the specimen is a designed page (Foundations / Components / per-ground), because a system nobody can read is a system nobody uses.
+
+**Tokens, M3's three tiers (Ralph 2026-12-01):** `ref` = the brand's DEFINED colors only — the `:root` colors the pages actually use (`--md-ref-palette-cream`), named as the brand names them; nothing generated, no tonal ramps, no invented secondary/tertiary. The generator may ADD only white/black (as an on-colour when nothing defined reaches 4.5:1) and an error red when the brand has none — each marked `added`. `sys` roles are aliases onto ref, never a hex; a role with no legible defined colour collapses onto the role above it. `comp` tokens point at sys, CSS without a tier prefix (`--md-filled-button-container-color`).
+
+**Icons:** page 05 is the icon library — icons the production pages draw (in a link/button/nav/header/footer, or labelled), then the functional base set — each a component of editable vectors bound to `icon/color`, sized by `icon/size` (20 · 24 · 40 · 48).
+
+**Production sessions** (session config `production: { name, pages }` — barbazza.wine, silke-lengler.ch, paradiso.dev, Oskar `/crm`): ONE figma file, `figma/site.figcraft` (every production page a canvas page; frames marked `oskar.page`, exit stays per page), and ONE design system measured from those pages only. Other `.figcraft` files move to `figma/archive/`. `figma/` and `DESIGN-SYSTEM.md` are never uploaded by the site sync.

@@ -130,6 +130,38 @@ if [ -f "$WT/scripts/capture-worker.cjs" ]; then
   echo "shipped scripts/capture-worker.cjs"
 fi
 
+# the canvas worker (F2: esbuild bundle from prebuild in $WT) and the design module it loads
+# (scripts/craft/, built on the MacBook by `craft/build.sh design` — the hub has no Rust). The
+# 28 MB module goes only when its checksum differs.
+if [ -f "$WT/scripts/canvas-worker.cjs" ]; then
+  < "$WT/scripts/canvas-worker.cjs" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/scripts/canvas-worker.cjs"
+  echo "shipped scripts/canvas-worker.cjs"
+fi
+if [ -f "$MAIN/scripts/craft/craft_design_bg.wasm" ]; then
+  "${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts/craft" </dev/null
+  for f in craft_design.js craft_design_bg.wasm; do
+    want="$(shasum -a 256 < "$MAIN/scripts/craft/$f" | cut -c1-64)"
+    have="$("${SSH[@]}" "$HOST" "sha256sum ~/$REMOTE_ROOT/scripts/craft/$f 2>/dev/null | cut -c1-64" </dev/null || true)"
+    if [ "$want" != "$have" ]; then
+      < "$MAIN/scripts/craft/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/scripts/craft/$f"
+      echo "shipped scripts/craft/$f"
+    fi
+  done
+fi
+# Camera Raw for Node (work package CR): scripts/craft-image/, built by `craft/build.sh image`. The hub
+# saves with it (one thread, photos up to 12 MP; the MacBook saves natively). Only files that differ go.
+if [ -f "$MAIN/scripts/craft-image/craft_image_bg.wasm" ]; then
+  "${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts/craft-image" </dev/null
+  for f in craft_image.js craft_image_bg.wasm develop.cjs; do
+    want="$(shasum -a 256 < "$MAIN/scripts/craft-image/$f" | cut -c1-64)"
+    have="$("${SSH[@]}" "$HOST" "sha256sum ~/$REMOTE_ROOT/scripts/craft-image/$f 2>/dev/null | cut -c1-64" </dev/null || true)"
+    if [ "$want" != "$have" ]; then
+      < "$MAIN/scripts/craft-image/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/scripts/craft-image/$f"
+      echo "shipped scripts/craft-image/$f"
+    fi
+  done
+fi
+
 # ship the plain-Node CRM + ops tools the hub runs outside Next (refactor
 # Part 2, 2026-11-23): its cron (ops/nightly-audit.sh → crm-backup.mjs), the
 # merge go-live (crm-snapshot / crm-fingerprint / crm-apply-merge) and the
@@ -160,6 +192,46 @@ rsync -ltz --checksum --no-perms --omit-dir-times --partial \
 if [ -f "$MAIN/public/__crm__/flight-deck.jsx" ]; then
   "${SSH[@]}" "$HOST" "mkdir -p ~/$REMOTE_ROOT/public/__crm__" 2>/dev/null || true
   < "$MAIN/public/__crm__/flight-deck.jsx" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/public/__crm__/flight-deck.jsx"
+fi
+
+# FigCraft's editor for the canvas page (F1.8): public/__figcraft__/, built on the MacBook by
+# `craft/build.sh editor`. Landed by server-side writes (the scanner eats rsync into the docroot),
+# only when the hub's VERSION differs; VERSION goes last, so an interrupted deploy ships it again.
+if [ -f "$MAIN/public/__figcraft__/VERSION" ]; then
+  FC="$MAIN/public/__figcraft__"; FC_REMOTE="$REMOTE_ROOT/public/__figcraft__"
+  fc_want="$(cat "$FC/VERSION")"
+  fc_have="$("${SSH[@]}" "$HOST" "cat ~/$FC_REMOTE/VERSION 2>/dev/null" </dev/null || true)"
+  if [ "$fc_want" != "$fc_have" ]; then
+    say "ship public/__figcraft__/ ($fc_want)"
+    fc_dirs="$(cd "$FC" && find . -type d | sed "s|^\.|$FC_REMOTE|" | tr '\n' ' ')"
+    "${SSH[@]}" "$HOST" "cd ~ && mkdir -p $fc_dirs" </dev/null
+    for f in $(cd "$FC" && find . -type f ! -name VERSION ! -name '.DS_Store' | sed 's|^\./||'); do
+      < "$FC/$f" "${SSH[@]}" "$HOST" "cat > ~/$FC_REMOTE/$f"
+      echo "  $f"
+    done
+    < "$FC/VERSION" "${SSH[@]}" "$HOST" "cat > ~/$FC_REMOTE/VERSION && chmod -R a+rX ~/$FC_REMOTE"
+  else
+    echo "  __figcraft__ $fc_want is already on the hub"
+  fi
+fi
+
+# Camera Raw's preview module and worker (work package CR): public/__craft_image__/, built by
+# `craft/build.sh image`; landed like __figcraft__ (server-side writes, VERSION last).
+if [ -f "$MAIN/public/__craft_image__/VERSION" ]; then
+  CI="$MAIN/public/__craft_image__"; CI_REMOTE="$REMOTE_ROOT/public/__craft_image__"
+  ci_want="$(cat "$CI/VERSION")"
+  ci_have="$("${SSH[@]}" "$HOST" "cat ~/$CI_REMOTE/VERSION 2>/dev/null" </dev/null || true)"
+  if [ "$ci_want" != "$ci_have" ]; then
+    say "ship public/__craft_image__/ ($ci_want)"
+    "${SSH[@]}" "$HOST" "mkdir -p ~/$CI_REMOTE" </dev/null
+    for f in $(cd "$CI" && find . -type f ! -name VERSION ! -name '.DS_Store' | sed 's|^\./||'); do
+      < "$CI/$f" "${SSH[@]}" "$HOST" "cat > ~/$CI_REMOTE/$f"
+      echo "  $f"
+    done
+    < "$CI/VERSION" "${SSH[@]}" "$HOST" "cat > ~/$CI_REMOTE/VERSION && chmod -R a+rX ~/$CI_REMOTE"
+  else
+    echo "  __craft_image__ $ci_want is already on the hub"
+  fi
 fi
 
 # --- 4. ATOMIC swap, THEN restart (never edit the live .next in place) -------

@@ -50,15 +50,17 @@ export function StudioLogo({ sessionName, onSessionRename }: Props) {
   }
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
-      <Logo suffix="FIRN" />
+    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flexShrink: 1 }}>
+      <div style={{ flexShrink: 0 }}>
+        <Logo suffix="FIRN" />
+      </div>
 
       {/* Divider */}
-      <div style={{ height: '24px', width: '1px', backgroundColor: 'var(--border-card)' }} />
+      <div style={{ height: '24px', width: '1px', backgroundColor: 'var(--border-card)', flexShrink: 0 }} />
 
       {/* Session Info — Two lines. PROJECT label static; value is click-to-edit. */}
       {sessionName && (
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <span
             style={{
               fontSize: '9px',
@@ -114,16 +116,22 @@ export function StudioLogo({ sessionName, onSessionRename }: Props) {
                   setIsEditingName(true)
                 }
               }}
-              title="Click to rename project"
+              title={`${sessionName} — click to rename project`}
               style={{
-                fontSize: '16px',
+                fontSize: '14px',
                 color: 'var(--text-main)',
                 fontWeight: 700,
                 letterSpacing: '-0.01em',
-                lineHeight: 1,
+                lineHeight: 1.15,
                 cursor: 'text',
                 borderBottom: '1px dashed transparent',
                 transition: 'border-color 0.15s',
+                minWidth: '88px',
+                maxWidth: '170px',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block',
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.borderBottomColor = 'var(--border-card)'

@@ -118,6 +118,16 @@ export interface SessionConfig {
   // file — this is the one canonical store.
   // ────────────────────────────────────────────────────────────────────
   site?: SiteConfig
+
+  // ────────────────────────────────────────────────────────────────────
+  // Production (Ralph 2026-12-01). Present = this session is LIVE. `pages`
+  // are the shipped pages, index first: session-relative `.html` files, or
+  // an app route starting with `/` (Oskar's production surface is `/crm`).
+  // A production session has exactly ONE figma file (`figma/site.figcraft`,
+  // every page as its own canvas page) and ONE design system, measured from
+  // these pages only.
+  // ────────────────────────────────────────────────────────────────────
+  production?: { name: string; pages: string[] }
 }
 
 export const DEFAULT_SESSION_CONFIG: SessionConfig = {

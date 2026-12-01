@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, memo, useEffect, useRef } from 'react'
+import type { CanvasDocEntry, CanvasSessionStatus } from '@/lib/canvas/m3-types'
 
 // ============================================================================
 // RESPONSIVE FONT SIZES - Based on container width breakpoints
@@ -61,6 +62,8 @@ export interface VibeCardData {
     body: string              // e.g., "Inter"
   }
   filename?: string           // HTML filename for deletion (e.g., "vibe-1-grandmas-cliff.html")
+  /** Session-relative path (`vibe-2-majlis-landing.html`, `Old_Vibes/vibe-1.html`) for Studio Canvas. */
+  page?: string
 }
 
 // ============================================================================
@@ -115,9 +118,25 @@ interface VibeCardProps {
   onSelect: (id: string) => void
   onDelete?: (filename: string) => void
   containerWidth: number  // For responsive sizing
+  canvasEntry?: CanvasDocEntry | null
+  hasDesignSystem?: boolean
+  onEditOnCanvas?: (page: string) => void
+  onGenerateDesignSystem?: (page: string) => void
+  onOpenDesignSystem?: () => void
 }
 
-const VibeCard = memo(function VibeCard({ vibe, isSelected, onSelect, onDelete, containerWidth }: VibeCardProps) {
+const VibeCard = memo(function VibeCard({
+  vibe,
+  isSelected,
+  onSelect,
+  onDelete,
+  containerWidth,
+  canvasEntry,
+  hasDesignSystem,
+  onEditOnCanvas,
+  onGenerateDesignSystem,
+  onOpenDesignSystem,
+}: VibeCardProps) {
   // Load fonts when card mounts
   useEffect(() => {
     if (vibe.fonts.heading) loadGoogleFont(vibe.fonts.heading)
@@ -270,6 +289,65 @@ const VibeCard = memo(function VibeCard({ vibe, isSelected, onSelect, onDelete, 
             </>
           )}
         </div>
+
+        {/* Canvas & Design System status pills - top RIGHT (left of hover delete) */}
+        {(canvasEntry?.isDesignSystemSource || (canvasEntry && canvasEntry.status !== 'not-walked')) && (
+          <div style={{
+            position: 'absolute',
+            top: '12px',
+            right: '42px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '5px',
+            zIndex: 5,
+          }}>
+            {canvasEntry?.isDesignSystemSource && (
+              <span style={{
+                fontSize: '9px',
+                fontWeight: 700,
+                letterSpacing: '0.07em',
+                textTransform: 'uppercase',
+                padding: '3px 7px',
+                borderRadius: '999px',
+                backgroundColor: 'rgba(16, 185, 129, 0.92)',
+                color: '#04130d',
+                boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
+              }}>
+                ✦ DS Source
+              </span>
+            )}
+            {canvasEntry && canvasEntry.status === 'canvas-edited' && (
+              <span style={{
+                fontSize: '9px',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                padding: '3px 7px',
+                borderRadius: '999px',
+                backgroundColor: 'rgba(245, 158, 11, 0.92)',
+                color: '#1c1000',
+                boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
+              }}>
+                ● Canvas Edited
+              </span>
+            )}
+            {canvasEntry && canvasEntry.status === 'synced' && (
+              <span style={{
+                fontSize: '9px',
+                fontWeight: 600,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                padding: '3px 7px',
+                borderRadius: '999px',
+                backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                color: 'rgba(255,255,255,0.9)',
+                border: '1px solid rgba(255,255,255,0.2)',
+              }}>
+                Canvas Ready
+              </span>
+            )}
+          </div>
+        )}
 
         {/* ALL TEXT LEFT-ALIGNED - Vibe Name (heading font) + Who It's For (body font) */}
         <div style={{
@@ -500,6 +578,89 @@ const VibeCard = memo(function VibeCard({ vibe, isSelected, onSelect, onDelete, 
         )
       })()}
 
+      {/* Studio Canvas & Material 3 Design System Actions */}
+      {(onEditOnCanvas || onGenerateDesignSystem) && (vibe.page || vibe.filename) && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '8px 10px',
+            backgroundColor: 'var(--bg-app)',
+          }}
+        >
+          {onEditOnCanvas && (
+            <button
+              type="button"
+              onClick={() => onEditOnCanvas(vibe.page || vibe.filename!)}
+              style={{
+                flex: 1,
+                padding: '6px 10px',
+                borderRadius: '6px',
+                border: '1px solid var(--border-card)',
+                background: 'var(--bg-card)',
+                color: 'var(--text-main)',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                whiteSpace: 'nowrap',
+              }}
+              title="Open this vibe on the Figma canvas in Studio"
+            >
+              Edit on Canvas
+            </button>
+          )}
+          {canvasEntry?.isDesignSystemSource && hasDesignSystem && onOpenDesignSystem ? (
+            <button
+              type="button"
+              onClick={() => onOpenDesignSystem()}
+              style={{
+                flex: 1,
+                padding: '6px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: 'var(--brand-green-bright, #15B981)',
+                color: 'var(--text-on-brand, #04130d)',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                whiteSpace: 'nowrap',
+              }}
+              title="Open the Material 3 Design System generated from this vibe"
+            >
+              ✦ Open Design System
+            </button>
+          ) : onGenerateDesignSystem ? (
+            <button
+              type="button"
+              onClick={() => onGenerateDesignSystem(vibe.page || vibe.filename!)}
+              style={{
+                flex: 1,
+                padding: '6px 10px',
+                borderRadius: '6px',
+                border: '1px solid color-mix(in srgb, var(--brand-green-bright, #15B981) 50%, var(--border-card))',
+                background: 'color-mix(in srgb, var(--brand-green-bright, #15B981) 12%, transparent)',
+                color: 'var(--brand-green-bright, #15B981)',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                whiteSpace: 'nowrap',
+              }}
+              title="Generate a 7-page Material 3 Design System library + tokens.css from this vibe"
+            >
+              ✦ Create Design System
+            </button>
+          ) : null}
+        </div>
+      )}
+
     </div>
   )
 })
@@ -513,6 +674,10 @@ interface VibesGalleryProps {
   onVibeSelect: (id: string) => void
   onVibeDelete?: (filename: string) => void
   title?: string
+  canvasStatus?: CanvasSessionStatus | null
+  onEditOnCanvas?: (page: string) => void
+  onGenerateDesignSystem?: (page: string) => void
+  onOpenDesignSystem?: () => void
 }
 
 export function VibesGallery({
@@ -520,7 +685,11 @@ export function VibesGallery({
   selectedVibeId,
   onVibeSelect,
   onVibeDelete,
-  title = 'Vibes'
+  title = 'Vibes',
+  canvasStatus = null,
+  onEditOnCanvas,
+  onGenerateDesignSystem,
+  onOpenDesignSystem,
 }: VibesGalleryProps) {
   // Inject hover CSS for delete buttons
   useEffect(() => {
@@ -576,9 +745,13 @@ export function VibesGallery({
           UPPERCASE 700, 0.16em tracking, Feather icon prefix. */}
       {title && (
         <div style={{
-          padding: '16px',
+          padding: '14px 16px',
           borderBottom: '1px solid var(--border-subtle)',
           flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
         }}>
           <h2 style={{
             fontFamily: 'var(--font-mono, "JetBrains Mono", monospace)',
@@ -602,6 +775,28 @@ export function VibesGallery({
             </svg>
             {title}
           </h2>
+          {canvasStatus?.designSystem.exists && onOpenDesignSystem && (
+            <button
+              type="button"
+              onClick={onOpenDesignSystem}
+              title={`Open Material 3 Design System v${canvasStatus.designSystem.meta?.version || 1} in Studio`}
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                letterSpacing: '0.05em',
+                padding: '5px 9px',
+                borderRadius: '6px',
+                border: 'none',
+                background: 'var(--brand-green-bright, #15B981)',
+                color: 'var(--text-on-brand, #04130d)',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              ✦ Design System v{canvasStatus.designSystem.meta?.version || 1}
+            </button>
+          )}
         </div>
       )}
 
@@ -616,16 +811,27 @@ export function VibesGallery({
           flexDirection: 'column',
           gap: '12px',
         }}>
-          {vibes.map((vibe) => (
-            <VibeCard
-              key={vibe.id}
-              vibe={vibe}
-              isSelected={selectedVibeId === vibe.id}
-              onSelect={onVibeSelect}
-              onDelete={onVibeDelete}
-              containerWidth={containerWidth}
-            />
-          ))}
+          {vibes.map((vibe) => {
+            const pageKey = vibe.page || vibe.filename || ''
+            const canvasEntry = canvasStatus?.vibes.find(
+              (c) => c.page === pageKey || c.filename === vibe.filename,
+            ) || null
+            return (
+              <VibeCard
+                key={vibe.id}
+                vibe={vibe}
+                isSelected={selectedVibeId === vibe.id}
+                onSelect={onVibeSelect}
+                onDelete={onVibeDelete}
+                containerWidth={containerWidth}
+                canvasEntry={canvasEntry}
+                hasDesignSystem={!!canvasStatus?.designSystem.exists}
+                onEditOnCanvas={onEditOnCanvas}
+                onGenerateDesignSystem={onGenerateDesignSystem}
+                onOpenDesignSystem={onOpenDesignSystem}
+              />
+            )
+          })}
         </div>
 
         {vibes.length === 0 && (

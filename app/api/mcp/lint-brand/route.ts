@@ -7,7 +7,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { join } from 'path'
+import { resolveSessionFile } from '@/lib/session-paths'
 import { existsSync } from 'fs'
 import { lintHtmlFile } from '@/lib/brand-lint-rules'
 
@@ -22,8 +22,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'file must be .html' }, { status: 400 })
   }
 
-  const sessionDir = join(process.cwd(), 'public', sessionId)
-  const abs = join(sessionDir, file)
+  const abs = resolveSessionFile(sessionId, file)
+  if (!abs) {
+    return NextResponse.json({ error: 'file must be inside the session folder' }, { status: 400 })
+  }
   if (!existsSync(abs)) {
     return NextResponse.json({ error: `file not found: ${file}` }, { status: 404 })
   }

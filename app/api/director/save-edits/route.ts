@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readFile, writeFile } from 'fs/promises'
-import path from 'path'
+import { resolveSessionFile } from '@/lib/session-paths'
 import { applyDirectorEdits, type DirectorEdit } from '@/lib/director-surgery'
 import { publish } from '@/lib/event-bus'
 
@@ -70,7 +70,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, applied: 0, results: [] })
     }
 
-    const htmlPath = path.join(process.cwd(), 'public', body.sessionId, body.pageFilename)
+    const htmlPath = resolveSessionFile(body.sessionId, body.pageFilename)
+    if (!htmlPath) {
+      return NextResponse.json(
+        { error: 'pageFilename must be a file inside the session folder' },
+        { status: 400 }
+      )
+    }
     let html: string
     try {
       html = await readFile(htmlPath, 'utf-8')

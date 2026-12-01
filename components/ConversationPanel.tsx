@@ -90,6 +90,8 @@ interface ConversationPanelProps {
    * Ralph 2026-05-04 / collapsed shape 2026-05-18.
    */
   onTriggerBuildAll?: () => void
+  /** Fires when user locks a vibe in DesignSystemCard so the app can also generate the Material 3 Design System library. */
+  onDesignSystemSelected?: (vibeSlug: string) => void
   /**
    * The actual CD model on the wire (raw identifier — claude-opus-4-7,
    * claude-sonnet-4-6, glm-4.6, etc.). Displayed read-only in the input
@@ -104,6 +106,18 @@ interface ConversationPanelProps {
   /** The active session id — used for staging pasted text into the
    *  session's uploads. Optional (null pre-session). */
   sessionId?: string | null
+  /** Optional custom left header content (e.g. Chat / Preview switcher in Image mode). */
+  headerLeft?: React.ReactNode
+  /** Optional custom right header controls (e.g. Narrow / Wide toggle in Image & Studio). */
+  headerRight?: React.ReactNode
+  /** Optional live context pill rendered right above the composer (e.g. Figma selection / page). */
+  contextBadge?: string | null
+  /** Optional custom placeholder for the composer textarea. */
+  placeholder?: string
+  /** Optional empty-state hint when mounted in Image or Studio surfaces. */
+  emptyHint?: string
+  /** Slightly tighter horizontal padding when mounted in a narrow 2-col sidebar (Image / Studio). */
+  compact?: boolean
 }
 
 export function ConversationPanel({
@@ -116,9 +130,17 @@ export function ConversationPanel({
   queuedMessages = [],
   onCancelQueued,
   onTriggerBuildAll,
+  onDesignSystemSelected,
   currentModel,
   sessionId = null,
+  headerLeft,
+  headerRight,
+  contextBadge = null,
+  placeholder,
+  emptyHint,
+  compact = false,
 }: ConversationPanelProps) {
+  const chatLogRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const snackbar = useSnackbar()
@@ -189,10 +211,12 @@ export function ConversationPanel({
     }
   }, [sessionId, snackbar])
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll the chat feed container itself (NOT scrollIntoView, which can
+  // shift the outer viewport / TopBar / WebGL canvas when mounted in Image or Studio).
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, streamingText, streamingProgress])
+    const el = chatLogRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages, streamingText, streamingProgress, isLoading])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -222,7 +246,11 @@ export function ConversationPanel({
   // ============================================================================
   return (
     <div style={{
+      flex: 1,
+      width: '100%',
       height: '100%',
+      minWidth: 0,
+      minHeight: 0,
       display: 'flex',
       flexDirection: 'column',
       backgroundColor: 'var(--bg-card)',
@@ -241,53 +269,81 @@ export function ConversationPanel({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '0 20px',
-        flexShrink: 0
+        gap: compact ? '4px' : '8px',
+        padding: compact ? '0 8px' : '0 20px',
+        flexShrink: 0,
+        minWidth: 0,
       }}>
-        <span style={{
-          // Bento header doctrine 2026-05-06 — 12px JetBrains Mono UPPERCASE.
-          fontFamily: 'var(--font-mono, "JetBrains Mono", monospace)',
-          fontSize: '12px',
-          fontWeight: 700,
-          textTransform: 'uppercase',
-          letterSpacing: '0.16em',
-          color: 'var(--text-main)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px'
-        }}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent, #3B82F6)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-          </svg>
-          Briefing
-        </span>
-        <div style={{
-          width: '8px',
-          height: '8px',
-          borderRadius: '50%',
-          backgroundColor: '#22C55E',
-          boxShadow: '0 0 8px rgba(34, 197, 94, 0.5)'
-        }} />
+        {headerLeft ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            {headerLeft}
+          </div>
+        ) : (
+          <span style={{
+            // Bento header doctrine 2026-05-06 — 12px JetBrains Mono UPPERCASE.
+            fontFamily: 'var(--font-mono, "JetBrains Mono", monospace)',
+            fontSize: '12px',
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: '0.16em',
+            color: 'var(--text-main)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            minWidth: 0,
+            whiteSpace: 'nowrap',
+          }}>
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent, #3B82F6)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+            Briefing
+          </span>
+        )}
+        {headerRight ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            {headerRight}
+          </div>
+        ) : (
+          <div style={{
+            width: '8px',
+            height: '8px',
+            borderRadius: '50%',
+            backgroundColor: '#22C55E',
+            boxShadow: '0 0 8px rgba(34, 197, 94, 0.5)',
+            flexShrink: 0,
+          }} />
+        )}
       </div>
 
       {/* ================================================================== */}
       {/* CHAT LOG - flex: 1, overflow-y: auto                             */}
       {/* ================================================================== */}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        padding: '20px',
-        minHeight: 0
-      }}>
+      <div
+        ref={chatLogRef}
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          padding: compact ? '14px' : '20px',
+          minHeight: 0,
+          minWidth: 0,
+        }}
+      >
         {/* Welcome Message */}
         {messages.length === 0 && (
           <ChatBubble role="assistant">
-            <p style={{ margin: '0 0 12px 0' }}>
-              Hey! I'm the Creative Director for OskarOS. I help businesses create booking pages that don't look like booking pages.
-            </p>
-            <p style={{ margin: 0, fontWeight: 600 }}>
-              Let's start with the basics: What's your business?
-            </p>
+            {emptyHint ? (
+              <p style={{ margin: 0 }}>{emptyHint}</p>
+            ) : (
+              <>
+                <p style={{ margin: '0 0 12px 0' }}>
+                  Hey! I'm the Creative Director for OskarOS. I help businesses create booking pages that don't look like booking pages.
+                </p>
+                <p style={{ margin: 0, fontWeight: 600 }}>
+                  Let's start with the basics: What's your business?
+                </p>
+              </>
+            )}
           </ChatBubble>
         )}
 
@@ -447,6 +503,9 @@ export function ConversationPanel({
                           response.freeformText ? `\n\n${response.freeformText}` : ''
                         }`
                         onSendMessage(msg_text)
+                        if (response.action === 'select' && response.selectedVibeSlug && onDesignSystemSelected) {
+                          onDesignSystemSelected(response.selectedVibeSlug)
+                        }
                       }}
                     />
                   </FormBubble>,
@@ -701,12 +760,38 @@ export function ConversationPanel({
       <form
         onSubmit={handleSubmit}
         style={{
-          padding: '16px',
+          padding: compact ? '12px' : '16px',
           borderTop: '1px solid var(--border-card)',
           backgroundColor: 'var(--bg-app)',
-          flexShrink: 0
+          flexShrink: 0,
+          minWidth: 0,
         }}
       >
+        {/* Live canvas / surface context pill (Studio canvas page & selection) */}
+        {contextBadge && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '5px 9px',
+              marginBottom: 8,
+              borderRadius: 6,
+              background: 'color-mix(in srgb, var(--brand-green-bright, #15B981) 10%, var(--bg-card))',
+              border: '1px solid color-mix(in srgb, var(--brand-green-bright, #15B981) 32%, var(--border-card))',
+              fontSize: 10.5,
+              fontFamily: 'var(--font-mono, monospace)',
+              color: 'var(--text-main)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            title={`Live context sent to CD: ${contextBadge}`}
+          >
+            <span style={{ color: 'var(--brand-green-bright, #15B981)', flexShrink: 0 }}>●</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{contextBadge}</span>
+          </div>
+        )}
         {/* Queued messages — shown above the input when the user has
             sent messages while CD is mid-stream. FIFO order. Each row
             has an X to cancel before it dispatches. */}
@@ -846,21 +931,22 @@ export function ConversationPanel({
             ref={inputRef}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            placeholder="Type a command or instruction…  (paste an image or PDF to attach it)"
-            rows={6}
+            placeholder={placeholder || 'Type a command or instruction…  (paste an image or PDF to attach it)'}
+            rows={compact ? 4 : 6}
             style={{
               width: '100%',
-              minHeight: '144px',
-              height: '144px',
+              minHeight: compact ? '96px' : '144px',
+              height: compact ? '96px' : '144px',
               backgroundColor: 'transparent',
               border: 'none',
-              padding: '12px 16px',
+              padding: compact ? '10px 12px' : '12px 16px',
               fontSize: '14px',
               color: 'var(--text-main)',
               fontFamily: 'inherit',
               outline: 'none',
               resize: 'none',
-              lineHeight: '1.6'
+              lineHeight: '1.6',
+              boxSizing: 'border-box',
             }}
           />
 
@@ -869,11 +955,13 @@ export function ConversationPanel({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: '8px',
             padding: '8px 12px',
-            borderTop: '1px solid var(--border-card)'
+            borderTop: '1px solid var(--border-card)',
+            minWidth: 0,
           }}>
             {/* Left: paste-text */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
               {/* Paste-as-file button (was a dead mic placeholder; repurposed
                   2026-05-29 per Ralph — opens PasteTextDialog).
                   Note: pasting an IMAGE needs no button — just ⌘V into the
@@ -915,14 +1003,18 @@ export function ConversationPanel({
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--text-muted)',
                 textTransform: 'uppercase',
-                letterSpacing: '0.1em',
-              }}>
-                Active Model: {currentModel}
+                letterSpacing: '0.08em',
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }} title={`Active Model: ${currentModel}`}>
+                {compact ? currentModel : `Active Model: ${currentModel}`}
               </span>
             ) : null}
 
             {/* Right: submit button */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexShrink: 0 }}>
               <button
                 type="submit"
                 /* Always enabled. When isLoading is true the parent's
@@ -982,7 +1074,11 @@ function ChatBubble({
         // Fill to the chat-log's 20px padding (Ralph 2026-06-09): bubbles stop
         // 20px before the panel border instead of wasting ~100px (was 85%).
         maxWidth: '100%',
-        padding: '16px',
+        minWidth: 0,
+        boxSizing: 'border-box',
+        overflowWrap: 'anywhere',
+        wordBreak: 'break-word',
+        padding: '14px 16px',
         borderRadius: '16px',
         borderTopRightRadius: isUser ? '4px' : '16px',
         borderTopLeftRadius: isUser ? '16px' : '4px',

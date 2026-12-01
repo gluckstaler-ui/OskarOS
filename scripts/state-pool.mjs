@@ -1,0 +1,12 @@
+import Database from 'better-sqlite3'
+const db = new Database('db/crm.db', { readonly: true })
+const live    = db.prepare(`SELECT COUNT(*) AS n FROM raw_prospects WHERE promoted_at IS NULL AND rejected_at IS NULL`).get()
+const raw     = db.prepare(`SELECT COUNT(*) AS n FROM raw_prospects WHERE promoted_at IS NULL AND rejected_at IS NULL AND (scout_json='' OR scout_json='{}' OR scout_json IS NULL)`).get()
+const tasted  = db.prepare(`SELECT COUNT(*) AS n FROM raw_prospects WHERE promoted_at IS NULL AND rejected_at IS NULL AND scout_json LIKE '%"scanned_at"%'`).get()
+const failed  = db.prepare(`SELECT COUNT(*) AS n FROM raw_prospects WHERE promoted_at IS NULL AND rejected_at IS NULL AND scout_json LIKE '%"failed":true%'`).get()
+const greenfield = db.prepare(`SELECT COUNT(*) AS n FROM raw_prospects WHERE promoted_at IS NULL AND rejected_at IS NULL AND (website IS NULL OR website='')`).get()
+console.log(`Live pool ............ ${live.n}`)
+console.log(`  raw (no scout_json). ${raw.n}`)
+console.log(`  tasted (any scan) .. ${tasted.n}`)
+console.log(`    of which failed .. ${failed.n}`)
+console.log(`  greenfield (no web). ${greenfield.n}`)

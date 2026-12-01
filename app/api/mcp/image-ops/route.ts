@@ -6,11 +6,14 @@
  */
 
 import { NextResponse } from 'next/server'
+import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { stat } from 'fs/promises'
 import sharp from 'sharp'
 import { runImageOp, type ImageOp } from '@/lib/image-ops'
+import { inspectImage } from '@/lib/craft/camera-raw-render'
+import { readLineage } from '@/lib/lineage-store'
 
 interface OutputInfo {
   filename: string
@@ -46,9 +49,26 @@ export async function POST(request: Request) {
     )
   }
 
-  const sessionDir = join(process.cwd(), 'public', sessionId)
+  const sessionDir = resolveSessionDir(sessionId)
+  if (!sessionDir || !resolveSessionFile(sessionId, filename)) {
+    return NextResponse.json({ error: 'filename must be a file inside the session folder' }, { status: 400 })
+  }
   if (!existsSync(sessionDir)) {
     return NextResponse.json({ error: `session not found: ${sessionId}` }, { status: 404 })
+  }
+
+  // `inspect` (work package CR, CD's image_inspect): reads the photo, writes nothing. Folded into this
+  // route rather than a new one (new routes have been dropped by the hub's deploys before).
+  if (operation === 'inspect') {
+    const path = resolveSessionFile(sessionId, filename)!
+    if (!existsSync(path)) return NextResponse.json({ error: `not found: ${filename}` }, { status: 404 })
+    try {
+      const inspect = await inspectImage(path)
+      const made = (await readLineage(sessionId)).filter((r) => r.mode === 'camera-raw' && r.resultImage === filename).pop()
+      return NextResponse.json({ ok: true, inspect, cameraRaw: made ? { parentImage: made.parentImage, ...made.cameraRaw } : null })
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 400 })
+    }
   }
 
   // WP-IMG-7 (2026-05-06): tag-chip threading. Workshop sends `tag` at the

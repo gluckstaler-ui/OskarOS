@@ -102,6 +102,9 @@ async function walkDir(root: string, sub: string = ''): Promise<string[]> {
     // Skip dot-dirs (.git, .DS_Store-ish) — session folders don't use them.
     const name = String(e.name)
     if (name.startsWith('.')) continue
+    // figma/ holds the canvas's working copies and design-system documents, not pages: no cards
+    // (figma/README.md rule 2, 2026-11-29)
+    if (!sub && name === 'figma' && e.isDirectory()) continue
     const rel = sub ? `${sub}/${name}` : name
     if (e.isDirectory()) {
       const nested = await walkDir(root, rel)

@@ -1,5 +1,6 @@
 'use client'
 
+import { FigmaFilesSection } from '@/components/assets/FigmaFilesSection'
 import { useState, useRef, useEffect, memo } from 'react'
 import { SourceImage, ImageAsset, ImageManifest, ImageQueueItem, LayoutMode } from '@/lib/types'
 import { resolvePrompt } from '@/lib/image-prompt-resolver'
@@ -1616,6 +1617,9 @@ export function AssetsPanel({
         onDrop={handleDrop}
         onDragOver={e => e.preventDefault()}
       >
+        {/* FIGMA — one tile per .figcraft + the Design System (production: site file + system) */}
+        <FigmaFilesSection sessionId={sessionId} />
+
         {/* ============================================================== */}
         {/* UPLOADS - Raw images before submission                         */}
         {/* ============================================================== */}

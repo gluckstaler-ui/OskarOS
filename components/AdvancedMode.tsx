@@ -40,6 +40,7 @@ import { VideoWorkshop, defaultVideoSettings, VIDEO_TAB_COLOR, type VideoSetting
 import { emptySlots, toggleSlot, slotBadges, type VideoSlots, type VideoTab } from './video-mode/video-slots'
 import type { VideoPreset } from '@/lib/video-presets'
 import { ImageChatPanel, type ImageChatContent } from './advanced/ImageChatPanel'
+import { uploadChatImages } from '@/lib/chat-image-upload'
 import { useAutoFill } from './image-mode/use-auto-fill'
 // WP-IMG-1..6 (2026-05-06)
 import { ImageOpsWorkshop } from './image-mode/ImageOpsWorkshop'
@@ -143,9 +144,13 @@ export interface AdvancedModeProps {
   /** The same `messages` array Studio Briefing reads. One CD, one log. */
   chatMessages?: ConversationMessage[]
   /** Append a user turn to the shared log (called by ImageChatPanel on Send). */
-  onAppendUserMessage?: (content: string) => void
+  onAppendUserMessage?: (content: string, images?: string[]) => void
   /** Append a CD assistant turn to the shared log (called after /api/ask-cd returns). */
   onAppendAssistantMessage?: (content: string) => void
+  /** Active CD model shown in the shared ConversationPanel composer toolbar. */
+  currentModel?: string | null
+  /** Optional handler when user selects a vibe in DesignSystemCard. */
+  onDesignSystemSelected?: (vibeSlug: string) => void
   /** List of vibe HTML files for the Vibe Preview mode inside the chat column. */
   vibeOptions?: { label: string; htmlPath: string }[]
 }
@@ -376,6 +381,8 @@ export function AdvancedMode({
   chatMessages = [],
   onAppendUserMessage,
   onAppendAssistantMessage,
+  currentModel = null,
+  onDesignSystemSelected,
   vibeOptions = [],
 }: AdvancedModeProps) {
   // --- Tab state machine ------------------------------------------------------
@@ -2106,14 +2113,20 @@ export function AdvancedMode({
           sessionId={sessionId}
           messages={chatMessages}
           isLoading={isCDLoading}
-          onAskCD={async (userMessage) => {
-            // Pass the message DIRECTLY to handleAskCD via the override
-            // argument — setCDMessage + read-from-state-in-same-tick would
-            // read the old closure value. Override bypasses React's
-            // batched-update tick. Append the user turn to the shared log
-            // first so Briefing sees it land before CD's reply does.
-            onAppendUserMessage?.(userMessage)
-            await handleAskCD(userMessage)
+          currentModel={currentModel}
+          onDesignSystemSelected={onDesignSystemSelected}
+          onAskCD={async (userMessage, images) => {
+            let imageUrls: string[] = []
+            let agentRef = ''
+            if (images && images.length > 0) {
+              const up = await uploadChatImages(images, sessionId)
+              imageUrls = up.urls
+              agentRef = up.agentRef
+            }
+            const visible = userMessage || (imageUrls.length ? '(attached image)' : '')
+            if (!visible && !agentRef) return
+            onAppendUserMessage?.(visible, imageUrls.length ? imageUrls : undefined)
+            await handleAskCD(`${userMessage}${agentRef}`.trim())
           }}
           expanded={effectiveExpanded}
           onToggleExpand={() => setChatExpanded((v) => !v)}

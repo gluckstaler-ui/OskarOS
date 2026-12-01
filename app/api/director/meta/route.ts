@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readFile, writeFile, readdir } from 'fs/promises'
-import { join, normalize } from 'path'
+import { join } from 'path'
 import { JSDOM } from 'jsdom'
+import { resolveSessionDir, resolveSessionUrlFile } from '@/lib/session-paths'
 
 /*
  * GET  /api/director/meta?path=/<session>/index.html
@@ -31,13 +32,6 @@ function flavorLangsOf(i18n: Record<string, unknown>): string[] {
   return Object.keys(i18n).filter((k) => i18n[k] !== null && typeof i18n[k] === 'object')
 }
 
-function resolve(path: string): string | null {
-  // Confine to public/ — reject traversal.
-  const publicDir = join(process.cwd(), 'public')
-  const abs = normalize(join(publicDir, path))
-  if (!abs.startsWith(publicDir)) return null
-  return abs
-}
 
 /** List a session's editable .html pages (top-level + one level deep, skipping asset dirs). */
 async function listHtmlPages(sessionDir: string): Promise<string[]> {
@@ -229,13 +223,15 @@ export async function GET(req: NextRequest) {
   // List mode: ?session=<id> returns the session's editable .html pages.
   const session = req.nextUrl.searchParams.get('session')
   if (session) {
-    const dir = resolve('/' + session)
+    const dir = resolveSessionDir(session)
     if (!dir) return NextResponse.json({ error: 'Bad session' }, { status: 400 })
     return NextResponse.json({ files: await listHtmlPages(dir) })
   }
   const path = req.nextUrl.searchParams.get('path')
   if (!path) return NextResponse.json({ error: 'Missing path' }, { status: 400 })
-  const abs = resolve(path)
+  // `/<session>/<file>` — confined to that session folder (the old check
+  // compared against public/ without a separator, so /public-x/ slipped by).
+  const abs = resolveSessionUrlFile(path)
   if (!abs) return NextResponse.json({ error: 'Bad path' }, { status: 400 })
 
   let html: string
@@ -294,7 +290,7 @@ export async function PATCH(req: NextRequest) {
   try { body = await req.json() } catch { return NextResponse.json({ error: 'Bad JSON' }, { status: 400 }) }
   const { path, op, value } = body
   if (!path) return NextResponse.json({ error: 'Missing path' }, { status: 400 })
-  const abs = resolve(path)
+  const abs = resolveSessionUrlFile(path)
   if (!abs) return NextResponse.json({ error: 'Bad path' }, { status: 400 })
 
   let html: string

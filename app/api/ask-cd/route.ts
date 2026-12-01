@@ -22,6 +22,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { callCDBridge } from '@/lib/cd-bridge-call'
 import { buildCDContext } from '@/lib/cd-context'
 import { logToChat } from '@/lib/chat-logger'
+import type { CanvasLiveContext } from '@/lib/canvas/m3-types'
 
 // Phase 2 (2026-04-30): replaced lib/cd-response-parser.ts (deleted) with
 // a direct read from the bridge's tool_use capture. CD calls
@@ -53,6 +54,10 @@ export interface AskCDRequestBody {
   currentPrompt?: string
   stagedImages?: { scene?: string; subjects?: string[]; slots?: string[] }
   userMessage: string
+  /** The canvas page: the vibe page open on the canvas (path inside the session). */
+  page?: string
+  /** Live canvas state captured from FigCraft (selection, active page, comments, DS state). */
+  canvasContext?: CanvasLiveContext
   /** Required for the bridge call. Older callers may not pass this — we
    *  return an error in that case rather than spawning anonymously. */
   sessionId?: string
@@ -170,6 +175,8 @@ async function buildAskCDMessage(body: AskCDRequestBody): Promise<string> {
     '',
     `Source: ${body.source}`,
     body.mode ? `Mode: ${body.mode}` : '',
+    body.page ? `Page open on the canvas: ${body.page} (working copy figma/${body.page.replace(/^.*\//, '').replace(/\.html?$/i, '')}.figcraft)` : '',
+    body.canvasContext ? buildCanvasContextText(body.canvasContext) : '',
     body.image
       ? `Selected image: ${body.image.filename}` +
         (body.image.description ? `\n  Description: ${body.image.description}` : '')
@@ -189,6 +196,14 @@ async function buildAskCDMessage(body: AskCDRequestBody): Promise<string> {
       'call the `submit_image_prompt(prompt, feedback?)` MCP tool. The ' +
       'tool call routes the prompt to Zone 4. Do NOT write `## IMAGE PROMPT` ' +
       'headers — that parser was retired 2026-04-30 (Phase 2 MCP migration).',
+    body.source === 'studio'
+      ? '  • You are live in Figma Studio! You have direct canvas read/write MCP tools: ' +
+        '`canvas_inspect_assets(page)` to read layers/components/styles/variables/anchors, ' +
+        '`canvas_edit(page, commands, publish?)` to mutate layers, text, fills, styles, variables, or components and live-reload the canvas, ' +
+        '`canvas_place_image(page, imageFile, target?, selector?)` to place or swap session images directly onto canvas layers, and ' +
+        '`canvas_library_sync(action, page?)` to publish/link/update the Design System library. ' +
+        'When the user asks you to change an asset, image, text, color, token, style, or component on the canvas, execute the change directly with those tools rather than only giving instructions!'
+      : '',
     '  • If the user just wants to chat (asking a question, exploring ' +
       'options, sounding out an idea), reply conversationally without ' +
       'calling any tool. Keep it under ~200 words.',
@@ -203,4 +218,41 @@ function buildStagedImagesText(staged: { scene?: string; subjects?: string[]; sl
   if (staged.subjects?.length) parts.push(`Subjects: ${staged.subjects.join(', ')}`)
   if (staged.slots?.length) parts.push(`Layout slots: ${staged.slots.join(', ')}`)
   return parts.length ? parts.join('\n') : ''
+}
+
+function buildCanvasContextText(cc: CanvasLiveContext): string {
+  const lines: string[] = [
+    `Live Canvas State:`,
+    `  Document: ${cc.activeDoc === 'design-system' ? 'Material 3 Design System (figma/design-system.figcraft)' : `Vibe page (${cc.file})`}`,
+    cc.activeCanvasPage ? `  Canvas page: ${cc.activeCanvasPage}` : '',
+    `  Unsaved canvas edits: ${cc.dirty ? 'yes' : 'no'}`,
+    cc.designSystem?.exists
+      ? `  Session Design System: v${cc.designSystem.version || 1} (from ${cc.designSystem.sourcePage || 'vibe'}; tokens.css + DESIGN-SYSTEM.md active)`
+      : `  Session Design System: not yet generated`,
+  ]
+  if (cc.selectedNodes?.length) {
+    lines.push(`  Currently selected in Figma (${cc.selectedNodes.length}):`)
+    for (const n of cc.selectedNodes.slice(0, 8)) {
+      const dims = n.width && n.height ? ` (${Math.round(n.width)}×${Math.round(n.height)})` : ''
+      const sel = n.selector ? ` [DOM: ${n.selector}]` : ''
+      const txt = n.text ? ` "${n.text.slice(0, 60)}"` : ''
+      const fill = n.fillHex ? ` fill=${n.fillHex}` : ''
+      lines.push(`    • #${n.id} ${n.type} "${n.name}"${dims}${sel}${fill}${txt}`)
+    }
+  } else {
+    lines.push(`  Currently selected in Figma: (none)`)
+  }
+  if (cc.openComments?.length) {
+    lines.push(`  Open canvas comments (${cc.openComments.length}):`)
+    for (const c of cc.openComments.slice(0, 8)) {
+      lines.push(`    • ${c.layerName ? `[${c.layerName}] ` : ''}${c.message.slice(0, 140)}`)
+    }
+  }
+  if (cc.dirtyDiffSummary?.length) {
+    lines.push(`  Live unsaved canvas changes (${cc.dirtyDiffSummary.length}):`)
+    for (const d of cc.dirtyDiffSummary.slice(0, 10)) {
+      lines.push(`    • ${d.slice(0, 180)}`)
+    }
+  }
+  return lines.filter(Boolean).join('\n')
 }

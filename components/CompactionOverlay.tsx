@@ -41,7 +41,9 @@ export function primeOrder66Audio(): void {
 
 interface Props {
   sessionId: string
-  endpoint?: 'order65' | 'order66'  // which API route to hit
+  // which API route to hit; 'restart' («Restart Server») plays the Order 66 cinematic with no route behind it —
+  // the overlay HTML sends the order itself (public/compaction-overlay.html, RESTART)
+  endpoint?: 'order65' | 'order66' | 'restart'
   onContinue: () => void
   onComplete?: () => void  // fires when bridge-ready — TopBar button goes green
 }
@@ -188,6 +190,7 @@ export function CompactionOverlay({ sessionId, endpoint = 'order66', onContinue,
         // Inject body content — wrapped with scoping class
         const bodyDiv = document.createElement('div')
         bodyDiv.className = 'compaction-root'
+        bodyDiv.dataset.order = endpoint
         bodyDiv.style.cssText = 'width:100%;height:100%;overflow:hidden;'
         bodyDiv.innerHTML = doc.body.innerHTML
         container.appendChild(bodyDiv)
@@ -203,6 +206,9 @@ export function CompactionOverlay({ sessionId, endpoint = 'order66', onContinue,
         // Auto-click start gate (user gesture already happened on Order 66 button)
         const gate = container.querySelector('#startGate') as HTMLElement
         if (gate) gate.click()
+
+        // «Restart Server»: nothing to stream — the server is going down
+        if (endpoint === 'restart') return
 
         // Open SSE — forward events to overlay HTML + update React state
         const es = new EventSource(`/api/${endpoint}?session=${encodeURIComponent(sessionId)}`)
@@ -312,11 +318,11 @@ export function CompactionOverlay({ sessionId, endpoint = 'order66', onContinue,
         }}
       />
 
-      {/* Compaction Live Feed — LEFT side, no panel chrome.
+      {/* Compaction Live Feed — LEFT side, no panel chrome (not for «Restart Server»: no agents run).
           Just text floating on the dark cinematic backdrop. Each line is a
           parsed claude --print stream-json event from callAnthropic,
           forwarded via dreamer.ts → /api/order66 SSE. */}
-      <div style={{
+      {endpoint !== 'restart' && <div style={{
         position: 'fixed',
         top: '4vh',
         left: '2vw',
@@ -401,7 +407,7 @@ export function CompactionOverlay({ sessionId, endpoint = 'order66', onContinue,
             ))
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Layer 3: HUD foreground — ALWAYS visible from frame zero */}
       <div style={{
@@ -410,8 +416,8 @@ export function CompactionOverlay({ sessionId, endpoint = 'order66', onContinue,
         zIndex: 2002,
         pointerEvents: 'none',
       }}>
-        {/* Bar panel — centered at 58% from top, matching original layout */}
-        <div style={{
+        {/* Bar panel — centered at 58% from top, matching original layout (not for «Restart Server») */}
+        {endpoint !== 'restart' && <div style={{
           position: 'absolute',
           left: '50%',
           top: '72%',
@@ -442,7 +448,7 @@ export function CompactionOverlay({ sessionId, endpoint = 'order66', onContinue,
             pct={sagePct}
             color={sageStatus === 'failed' ? '#ff4444' : '#4fc3f7'}
           />
-        </div>
+        </div>}
 
         {/* Continue button — always visible, always clickable, fixed at bottom */}
         <button

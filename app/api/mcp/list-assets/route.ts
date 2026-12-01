@@ -35,6 +35,7 @@
  */
 
 import { NextResponse } from 'next/server'
+import { resolveSessionDir } from '@/lib/session-paths'
 import { join } from 'path'
 import { readdir, readFile, stat } from 'fs/promises'
 import { existsSync } from 'fs'
@@ -146,7 +147,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'sessionId required' }, { status: 400 })
   }
 
-  const sessionDir = join(process.cwd(), 'public', sessionId)
+  const sessionDir = resolveSessionDir(sessionId)
+  if (!sessionDir) {
+    return NextResponse.json({ error: 'sessionId must be a session folder name' }, { status: 400 })
+  }
   if (!existsSync(sessionDir)) {
     return NextResponse.json({ assets: [], total: 0, truncated: false })
   }

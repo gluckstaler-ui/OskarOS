@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readFile, writeFile, mkdir, readdir, unlink } from 'fs/promises'
 import path from 'path'
+import { resolveSessionFile } from '@/lib/session-paths'
 
 /**
  * Director-Mode page backup.
@@ -35,7 +36,12 @@ export async function POST(req: NextRequest) {
     if (!sessionId || !pageFilename) {
       return NextResponse.json({ error: 'sessionId and pageFilename are required' }, { status: 400 })
     }
-    const livePath = path.join(process.cwd(), 'public', sessionId, pageFilename)
+    // sessionId also names the backup folder under db/director-backups/, so a
+    // traversing id would write snapshots anywhere — sessionFile refuses both.
+    const livePath = resolveSessionFile(sessionId, pageFilename)
+    if (!livePath) {
+      return NextResponse.json({ error: 'pageFilename must be a file inside the session folder' }, { status: 400 })
+    }
     const dir = backupDir(sessionId)
     const base = safeBase(pageFilename)
 

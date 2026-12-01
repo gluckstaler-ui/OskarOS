@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readFile, writeFile } from 'fs/promises'
-import { join } from 'path'
+import { resolveSessionUrlFile } from '@/lib/session-paths'
 
 /**
  * POST /api/director/edit
@@ -14,9 +14,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    // Get absolute path - htmlPath is like /2026-01-27-33/vibe-1.html
-    const publicDir = join(process.cwd(), 'public')
-    const filePath = join(publicDir, htmlPath)
+    // htmlPath is like /2026-01-27-33/vibe-1.html — confined to that session folder.
+    const filePath = resolveSessionUrlFile(htmlPath)
+    if (!filePath) {
+      return NextResponse.json({ error: 'htmlPath must be a file inside a session folder' }, { status: 400 })
+    }
 
     // Read current HTML
     let html = await readFile(filePath, 'utf-8')

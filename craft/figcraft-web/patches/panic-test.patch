@@ -1,0 +1,16 @@
+diff --git a/apps/figcraft-web/src/api.rs b/apps/figcraft-web/src/api.rs
+index cb82820..faeb97b 100644
+--- a/apps/figcraft-web/src/api.rs
++++ b/apps/figcraft-web/src/api.rs
+@@ -178,6 +178,11 @@ pub fn install() -> Result<(), JsValue> {
+         .into_js_value(),
+     )?;
+     set_fn(&obj, "captureDownloads", Closure::<dyn Fn(bool)>::new(|on: bool| CAPTURE.with(|c| c.set(on))).into_js_value())?;
++    // Oskar's patch (F1.6): `panicForTest()` stops the page the way an internal error does, so the
++    // canvas page's recovery can be tested. Only when the page's URL also carries `panic-test`.
++    if web_sys::window().and_then(|w| w.location().search().ok()).is_some_and(|q| q.contains("panic-test")) {
++        set_fn(&obj, "panicForTest", Closure::<dyn Fn()>::new(|| panic!("panicForTest: Oskar's recovery test (F1.6)")).into_js_value())?;
++    }
+     set_fn(
+         &obj,
+         "files",

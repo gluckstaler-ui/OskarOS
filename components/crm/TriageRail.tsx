@@ -10,7 +10,7 @@
 // onFilterChange and highlights the bento matching the active `filter`.
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Inbox, AlertCircle, Calendar, CalendarDays, Mail, MessageCircle, Paperclip, Download, MessageSquare, Monitor, CheckCircle, type LucideIcon } from 'lucide-react'
+import { Inbox, AlertCircle, Calendar, CalendarDays, Mail, MessageCircle, Paperclip, Download, MessageSquare, Monitor, CheckCircle, Receipt, RotateCcw, type LucideIcon } from 'lucide-react'
 import type { Prospect } from '@/lib/crm-store' // type-only — erased at compile
 import type { CrmActivity } from '@/app/crm/crm-data' // type-only — erased at compile
 
@@ -20,6 +20,7 @@ interface TriageRailProps {
   filter: string
   onFilterChange: (f: string) => void
   loading: boolean
+  onRestartServer: () => void
 }
 
 type Tone = 'all' | 'overdue' | 'today' | 'upcoming' | 'email' | 'wa' | 'attachment' | 'stage'
@@ -95,7 +96,7 @@ const RAIL_ICONS: Record<string, LucideIcon> = {
   'stage:Closing': CheckCircle,
 }
 
-export function TriageRail({ prospects, activities, filter, onFilterChange, loading }: TriageRailProps) {
+export function TriageRail({ prospects, activities, filter, onFilterChange, loading, onRestartServer }: TriageRailProps) {
   // Live ticking clock — vanilla refreshes .fp-greet-clock every second.
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -253,6 +254,34 @@ export function TriageRail({ prospects, activities, filter, onFilterChange, load
           {g.map(renderBento)}
         </Fragment>
       ))}
+
+      {/* Ralph 2026-11-15 (the practice fork): «Restart Server» — no dialog: the click starts the Order 66 cinematic
+          (app/crm/page.tsx), and the moment its headline «EXECUTE OSKAR SERVER RESTART» is on screen the server gets
+          SIGTERM; ops/oskar.sh starts it again. */}
+      <div className="fp-rail-sep" />
+      {/* Ralph 2026-12-01 (from the practice fork): «Vertex Billing» — Google Cloud's cost report by SKU for Ralph's
+          billing account and Oskar's Vertex project (oskar-vertex), not the practice's. */}
+      <a className="fp-triage" data-tone="link" title="Vertex Billing" target="_blank" rel="noopener noreferrer"
+        href="https://console.cloud.google.com/billing/010C62-BE19FE-22B4F9/reports;grouping=GROUP_BY_SKU?project=oskar-vertex">
+        <span className="ico" aria-hidden="true"><Receipt width={16} height={16} /></span>
+        <span className="num">GC</span>
+        <div className="body">
+          <span className="lbl">Vertex Billing</span>
+          <span className="sub">Google Cloud · costs by SKU</span>
+        </div>
+        <span className="arr" aria-hidden="true">↗</span>
+      </a>
+      <button type="button" id="fp-restart-server" className="fp-triage" data-tone="link" title="Restart Server"
+        style={{ width: 'calc(100% + 36px)', font: 'inherit', color: 'inherit' }}
+        onClick={onRestartServer}>
+        <span className="ico" aria-hidden="true"><RotateCcw width={16} height={16} /></span>
+        <span className="num">RS</span>
+        <div className="body">
+          <span className="lbl">Restart Server</span>
+          <span className="sub">Oskar · back in 1–3 min</span>
+        </div>
+        <span className="arr" aria-hidden="true">↻</span>
+      </button>
 
       <div className="fp-pipeline">
         <span className="line">

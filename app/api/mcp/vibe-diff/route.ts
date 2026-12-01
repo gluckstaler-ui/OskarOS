@@ -13,6 +13,7 @@
  */
 
 import { NextResponse } from 'next/server'
+import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { readFile } from 'fs/promises'
@@ -36,7 +37,10 @@ export async function POST(request: Request) {
     )
   }
 
-  const sessionDir = join(process.cwd(), 'public', sessionId)
+  const sessionDir = resolveSessionDir(sessionId)
+  if (!sessionDir) {
+    return NextResponse.json({ error: 'sessionId must be a session folder name' }, { status: 400 })
+  }
   // Resolve target to filename (mirror apply-patch).
   let filename = target
   if (!filename.endsWith('.html')) {
@@ -54,8 +58,11 @@ export async function POST(request: Request) {
     filename = match
   }
 
-  const currentPath = join(sessionDir, filename)
-  const snapshotPath = join(sessionDir, '.cache', 'last-build', filename)
+  const currentPath = resolveSessionFile(sessionId, filename)
+  const snapshotPath = resolveSessionFile(sessionId, join('.cache', 'last-build', filename))
+  if (!currentPath || !snapshotPath) {
+    return NextResponse.json({ error: 'target must be a file inside the session folder' }, { status: 400 })
+  }
 
   if (!existsSync(currentPath)) {
     return NextResponse.json({ error: `file not found: ${filename}` }, { status: 404 })

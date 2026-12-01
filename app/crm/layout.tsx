@@ -16,7 +16,15 @@
 
 import './crm.css'
 import './scout.css'
+import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
+
+export const metadata: Metadata = {
+  title: 'Oskar.Lotse | CRM',
+  icons: {
+    icon: [{ url: '/favicons/oskar-lotse.svg', type: 'image/svg+xml' }],
+  },
+}
 
 export default function CrmLayout({ children }: { children: ReactNode }) {
   return (

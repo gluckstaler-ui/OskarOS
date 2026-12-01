@@ -43,7 +43,9 @@ export interface CompareRow {
 // The three paths that are ALWAYS excluded — picker, diff, and sync, both
 // directions — regardless of `site.ignore` (spec §10.11). A leading-segment
 // match: `logs`, `logs/x`, `screenshots/...`, and the bare config file.
-const HARD_EXCLUDES = ['logs', 'screenshots', '_session-config.json']
+// `figma/` (canvas binaries, fonts — never deployed) and `DESIGN-SYSTEM.md` (the agents' design-system
+// contract) joined 2026-12-01; `tokens.css` is NOT excluded — production pages bind to it.
+const HARD_EXCLUDES = ['logs', 'screenshots', 'figma', '_session-config.json', 'DESIGN-SYSTEM.md']
 
 /**
  * Build the IgnoreFn the walkers consult. Folds the hard-excludes in FIRST
@@ -56,7 +58,7 @@ const HARD_EXCLUDES = ['logs', 'screenshots', '_session-config.json']
  *   - otherwise     → exact segment match anywhere in the path, OR a path-prefix match
  */
 export function makeIgnore(userIgnore: string[] = []): (relPath: string) => boolean {
-  const patterns = [...HARD_EXCLUDES.map((p) => (p.endsWith('.json') ? p : p + '/')), ...userIgnore]
+  const patterns = [...HARD_EXCLUDES.map((p) => (/\.\w+$/.test(p) ? p : p + '/')), ...userIgnore]
 
   return (relPathRaw: string): boolean => {
     const relPath = relPathRaw.replace(/\/+$/, '') // normalize trailing slash off

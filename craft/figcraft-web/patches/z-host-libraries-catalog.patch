@@ -1,0 +1,1222 @@
+diff --git a/apps/figcraft-web/src/host_catalog.rs b/apps/figcraft-web/src/host_catalog.rs
+new file mode 100644
+index 0000000..1c502f3
+--- /dev/null
++++ b/apps/figcraft-web/src/host_catalog.rs
+@@ -0,0 +1,50 @@
++//! Host-provided session catalog & action events (`window.figcraft.setHostCatalog`,
++//! `figcraft:hostAction` CustomEvent on `<canvas id="figcraft_canvas">`).
++
++use std::cell::RefCell;
++
++use figcraft_ui_egui::HostCatalog;
++use serde_json::{Value, json};
++use wasm_bindgen::prelude::*;
++
++const CANVAS_ID: &str = "figcraft_canvas";
++
++thread_local! {
++    static PENDING_CATALOG: RefCell<Option<HostCatalog>> = const { RefCell::new(None) };
++}
++
++/// Install `window.figcraft.setHostCatalog(catalog)` so the host page can populate FigCraft's
++/// Assets and Libraries panels with session pages and Design Systems.
++pub fn expose(ctx: egui::Context) -> Result<(), JsValue> {
++    let window = web_sys::window().ok_or("no window")?;
++    let obj = js_sys::Reflect::get(&window, &"figcraft".into())?;
++    let setter = wasm_bindgen::closure::Closure::<dyn Fn(JsValue) -> Result<(), JsValue>>::new(move |val: JsValue| {
++        let s: String = js_sys::JSON::stringify(&val)?
++            .as_string()
++            .ok_or_else(|| JsValue::from_str("catalog must be JSON-serialisable"))?;
++        let cat: HostCatalog = serde_json::from_str(&s).map_err(|e| JsValue::from_str(&format!("invalid HostCatalog: {e}")))?;
++        PENDING_CATALOG.with(|p| *p.borrow_mut() = Some(cat));
++        ctx.request_repaint();
++        Ok(())
++    });
++    js_sys::Reflect::set(&obj, &"setHostCatalog".into(), &setter.into_js_value())?;
++    Ok(())
++}
++
++/// Take the latest catalog pushed by the host, if any.
++pub fn take() -> Option<HostCatalog> {
++    PENDING_CATALOG.with(|p| p.borrow_mut().take())
++}
++
++/// Dispatch a `figcraft:hostAction` CustomEvent on `<canvas id="figcraft_canvas">` to the host.
++pub fn dispatch_action(action: &str, payload: Value) {
++    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
++    let Some(canvas) = doc.get_element_by_id(CANVAS_ID) else { return };
++    let detail_json = json!({ "action": action, "payload": payload }).to_string();
++    let Ok(detail) = js_sys::JSON::parse(&detail_json) else { return };
++    let init = web_sys::CustomEventInit::new();
++    init.set_detail(&detail);
++    if let Ok(ev) = web_sys::CustomEvent::new_with_event_init_dict("figcraft:hostAction", &init) {
++        let _ = canvas.dispatch_event(&ev);
++    }
++}
+diff --git a/apps/figcraft-web/src/main.rs b/apps/figcraft-web/src/main.rs
+index 59d2e00..97b3dfa 100644
+--- a/apps/figcraft-web/src/main.rs
++++ b/apps/figcraft-web/src/main.rs
+@@ -39,6 +39,8 @@
+ mod api;
+ #[cfg(target_arch = "wasm32")]
+ mod host;
++#[cfg(target_arch = "wasm32")]
++mod host_catalog;
+ #[cfg(any(target_arch = "wasm32", test))]
+ mod host_saves;
+ #[cfg(any(target_arch = "wasm32", test))]
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index 9be814d..388bec4 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -109,6 +109,11 @@ pub fn start() {
+                     if let Some(bridge) = &app_bridge {
+                         bridge.listen(cc.egui_ctx.clone());
+                     }
++                    if crate::query::control(&query())
++                        && let Err(e) = crate::host_catalog::expose(cc.egui_ctx.clone())
++                    {
++                        log::error!("couldn't install setHostCatalog: {e:?}");
++                    }
+                     Ok(Box::new(WebShell { fig, host: app_bridge }))
+                 }),
+             )
+@@ -230,6 +235,14 @@ impl eframe::App for WebShell {
+     }
+ 
+     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
++        if let Some(cat) = crate::host_catalog::take() {
++            let has_items = !cat.pages.is_empty() || !cat.libraries.is_empty();
++            self.fig.ui.host_catalog = cat;
++            if has_items && !self.fig.ui.home_view.host_defaulted {
++                self.fig.ui.home_view.section = figcraft_ui_egui::home::Section::Project;
++                self.fig.ui.home_view.host_defaulted = true;
++            }
++        }
+         self.fig.control_queue.extend(crate::api::take_requests());
+         self.fig.ui(ui);
+         // The fonts on this computer that text asked for this frame are read; once one is in,
+@@ -300,6 +313,16 @@ impl Services for WebServices {
+     fn host_file(&self) -> Option<String> {
+         self.host.as_ref()?.host_file()
+     }
++    fn host_action(&mut self, action: &str, payload: serde_json::Value) {
++        crate::host_catalog::dispatch_action(action, payload);
++    }
++    fn host_save_as(&mut self, suggested: &str) -> bool {
++        if self.host.is_none() {
++            return false;
++        }
++        crate::host_catalog::dispatch_action("file.saveAs", serde_json::json!({ "suggestedName": suggested }));
++        true
++    }
+     fn clipboard_set_text(&mut self, s: &str) {
+         figcraft_ui_egui::egui_copy_text(&self.ctx, s);
+     }
+diff --git a/crates/engine/src/assets/library.rs b/crates/engine/src/assets/library.rs
+index e58b1e9..a1abe41 100644
+--- a/crates/engine/src/assets/library.rs
++++ b/crates/engine/src/assets/library.rs
+@@ -560,9 +560,29 @@ struct Entry {
+     /// When the file was read: a stamp only proves the file unchanged once its modification time
+     /// is safely older than that, since file systems keep the time in coarse ticks.
+     read_at: Option<std::time::SystemTime>,
++    /// Host- or picker-supplied library bytes kept in memory (web host / wasm32).
++    in_memory: bool,
+     result: std::result::Result<Arc<PublishedLibrary>, String>,
+ }
+ 
++/// Whether `path` names a host-managed virtual library (e.g. `session://design-system.figcraft`).
++pub fn is_virtual_path(path: &str) -> bool {
++    let p = path.trim_start();
++    p.starts_with("session://") || p.starts_with("memory://")
++}
++
++/// Read a published library directly from `.figcraft` bytes (used by browser file pickers and hosts).
++pub fn read_bytes(name: &str, bytes: &[u8]) -> std::result::Result<PublishedLibrary, String> {
++    if bytes.len() as u64 > MAX_LIBRARY_FILE {
++        return Err(format!("{name} is too large to use as a library (the limit is {} MB)", MAX_LIBRARY_FILE / 1024 / 1024));
++    }
++    match figcraft_format::read_library(std::io::Cursor::new(bytes)) {
++        Ok(Some(lib)) => Ok(settled(lib)),
++        Ok(None) => Err(format!("{name} has no published library: open it and publish it first (Libraries ▸ Publish library…)")),
++        Err(e) => Err(format!("{name}: {e}")),
++    }
++}
++
+ /// How far a file's modification time must lie before its read for the stamp to be trusted.
+ const RACY_STAMP: std::time::Duration = std::time::Duration::from_secs(2);
+ 
+@@ -593,6 +613,14 @@ impl Cache {
+     /// [`load`](Self::load), refusing files larger than `max_bytes`. A server library link gives
+     /// what was last fetched ([`Session::load_library`](crate::Session::load_library) fetches).
+     pub fn load_limited(&mut self, path: &str, max_bytes: u64) -> Result<Arc<PublishedLibrary>> {
++        if let Some(e) = self.entries.get(path)
++            && e.in_memory
++        {
++            return e.result.clone().map_err(EngineError::Other);
++        }
++        if is_virtual_path(path) {
++            return Err(EngineError::Other("Waiting for session library…".into()));
++        }
+         if crate::library_server::is_server_link(path) {
+             return match self.cached(path) {
+                 Some(r) => r.cloned().map_err(|e| EngineError::Other(e.to_string())),
+@@ -624,7 +652,7 @@ impl Cache {
+         if self.entries.len() >= MAX_CACHED && !self.entries.contains_key(path) {
+             self.entries.clear();
+         }
+-        self.entries.insert(path.to_string(), Entry { stamp: stamp.ok(), read_at, result: result.clone() });
++        self.entries.insert(path.to_string(), Entry { stamp: stamp.ok(), read_at, in_memory: false, result: result.clone() });
+         result.map_err(EngineError::Other)
+     }
+ 
+@@ -633,12 +661,27 @@ impl Cache {
+         self.entries.get(path).map(|e| e.result.as_ref().map_err(String::as_str))
+     }
+ 
++    /// Whether `path` was supplied in memory (never re-read from disk).
++    pub fn is_in_memory(&self, path: &str) -> bool {
++        self.entries.get(path).is_some_and(|e| e.in_memory)
++    }
++
++    /// Parse `.figcraft` bytes and cache the published library in memory under `path`.
++    pub fn insert_memory(&mut self, path: &str, bytes: &[u8]) -> Result<Arc<PublishedLibrary>> {
++        let lib = Arc::new(read_bytes(path, bytes).map_err(EngineError::Other)?);
++        if self.entries.len() >= MAX_CACHED && !self.entries.contains_key(path) {
++            self.entries.clear();
++        }
++        self.entries.insert(path.to_string(), Entry { stamp: None, read_at: None, in_memory: true, result: Ok(lib.clone()) });
++        Ok(lib)
++    }
++
+     /// Remember `result` for `path` (a library fetched from a server).
+     pub fn insert(&mut self, path: &str, result: std::result::Result<Arc<PublishedLibrary>, String>) {
+         if self.entries.len() >= MAX_CACHED && !self.entries.contains_key(path) {
+             self.entries.clear();
+         }
+-        self.entries.insert(path.to_string(), Entry { stamp: None, read_at: None, result });
++        self.entries.insert(path.to_string(), Entry { stamp: None, read_at: None, in_memory: false, result });
+     }
+ }
+ 
+@@ -746,7 +789,12 @@ pub fn relate_links(doc: &mut Document, doc_path: &str) {
+         return;
+     }
+     for l in &mut doc.libraries_mut().enabled {
+-        l.relative = if crate::library_server::is_server_link(&l.path) { None } else { relative_to(doc_path, &l.path) }.unwrap_or_default();
++        l.relative = if crate::library_server::is_server_link(&l.path) || is_virtual_path(&l.path) {
++            None
++        } else {
++            relative_to(doc_path, &l.path)
++        }
++        .unwrap_or_default();
+     }
+ }
+ 
+@@ -755,12 +803,12 @@ pub fn relate_links(doc: &mut Document, doc_path: &str) {
+ /// cloned), and a relative `path` is taken from the document's folder, not the working directory.
+ /// The open document keeps only the absolute `path`.
+ pub fn resolve_links(doc: &mut Document, doc_path: &str) {
+-    if doc.libraries.enabled.iter().all(|l| crate::library_server::is_server_link(&l.path) && l.relative.is_empty()) {
++    if doc.libraries.enabled.iter().all(|l| (crate::library_server::is_server_link(&l.path) || is_virtual_path(&l.path)) && l.relative.is_empty()) {
+         return;
+     }
+     let Some(folder) = doc_folder(doc_path) else { return };
+     for l in &mut doc.libraries_mut().enabled {
+-        if crate::library_server::is_server_link(&l.path) {
++        if crate::library_server::is_server_link(&l.path) || is_virtual_path(&l.path) {
+             l.relative.clear();
+             continue;
+         }
+diff --git a/crates/engine/src/assets/library_server.rs b/crates/engine/src/assets/library_server.rs
+index f8ddf0e..e590eab 100644
+--- a/crates/engine/src/assets/library_server.rs
++++ b/crates/engine/src/assets/library_server.rs
+@@ -43,8 +43,14 @@ pub fn is_server_link(path: &str) -> bool {
+     ["figcraft://", "ws://", "wss://"].iter().any(|s| p.starts_with(s))
+ }
+ 
+-/// A library path to show: a server link without its token.
++/// A library path to show: a server link without its token, or a readable session library name.
+ pub fn shown_path(path: &str) -> String {
++    if let Some(rest) = path.strip_prefix("session://") {
++        return format!("Session · {rest}");
++    }
++    if let Some(rest) = path.strip_prefix("memory://") {
++        return rest.to_string();
++    }
+     if !is_server_link(path) {
+         return path.to_string();
+     }
+@@ -233,6 +239,12 @@ impl Session {
+     /// newer version first (`library.updates`, `library.list`). Fetches report how the active
+     /// document uses the library.
+     pub fn fetch_library(&mut self, path: &str, fresh: bool) -> Result<Arc<PublishedLibrary>> {
++        if self.libraries.is_in_memory(path) {
++            return self.libraries.load(path);
++        }
++        if crate::library::is_virtual_path(path) {
++            return self.libraries.load(path);
++        }
+         if !is_server_link(path) {
+             // A library link is stored in the document, so opening someone else's file would
+             // otherwise reach whatever path it names. Only a path on this computer is followed: a
+diff --git a/crates/engine/src/cmd/library.rs b/crates/engine/src/cmd/library.rs
+index 818191b..89ff76e 100644
+--- a/crates/engine/src/cmd/library.rs
++++ b/crates/engine/src/cmd/library.rs
+@@ -53,10 +53,17 @@ pub fn specs() -> Vec<CommandSpec> {
+         spec!(
+             "library.add",
+             "Add library",
+-            "{path (.figcraft file published as a library, or a share link of a file on a server: a view link is enough)}",
++            "{path? (.figcraft file published as a library, or a share link of a file on a server), name? (filename when passing `data`), data? (base64 .figcraft bytes for browser/host libraries)}",
+             true,
+             add
+         ),
++        spec!(
++            "library.register",
++            "Register in-memory library",
++            "{path? (library key, e.g. session://design-system.figcraft), name?, data (base64 .figcraft bytes)}  caches a published library in memory without mutating the open document",
++            false,
++            register
++        ),
+         spec!(
+             "library.usage",
+             "Library usage",
+@@ -659,11 +666,50 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
+     Ok(res)
+ }
+ 
++fn decode_library_data(cmd: &str, p: &Value) -> Result<Option<Vec<u8>>> {
++    use base64::Engine as _;
++    let Some(raw) = string(p, "data") else { return Ok(None) };
++    let bytes = base64::engine::general_purpose::STANDARD
++        .decode(raw.trim())
++        .map_err(|e| bad(cmd, format!("`data` is not valid base64: {e}")))?;
++    Ok(Some(bytes))
++}
++
++fn register(s: &mut Session, p: &Value) -> Result<Value> {
++    let cmd = "library.register";
++    let raw = string(p, "path")
++        .or_else(|| string(p, "name"))
++        .map(|v| v.trim().to_string())
++        .filter(|v| !v.is_empty())
++        .ok_or_else(|| bad(cmd, "`path` or `name` required"))?;
++    let bytes = decode_library_data(cmd, p)?.ok_or_else(|| bad(cmd, "`data` (base64 .figcraft bytes) required"))?;
++    let lib = s.libraries.insert_memory(&raw, &bytes)?;
++    let m = &lib.manifest;
++    let mut out = assets_json(&lib);
++    out["id"] = json!(m.id);
++    out["name"] = json!(m.name);
++    out["version"] = json!(m.version);
++    out["path"] = json!(raw);
++    Ok(out)
++}
++
+ fn add(s: &mut Session, p: &Value) -> Result<Value> {
+     let cmd = "library.add";
+-    let raw = req_string(cmd, p, "path")?;
+-    let path = if is_server_link(&raw) { raw.trim().to_string() } else { absolute_path(raw.trim()) };
+-    let lib = s.load_library(&path)?;
++    let bytes = decode_library_data(cmd, p)?;
++    let raw = string(p, "path")
++        .or_else(|| string(p, "name"))
++        .map(|v| v.trim().to_string())
++        .filter(|v| !v.is_empty())
++        .ok_or_else(|| bad(cmd, "`path` required"))?;
++    let path = if is_server_link(&raw) || crate::library::is_virtual_path(&raw) || bytes.is_some() {
++        raw
++    } else {
++        absolute_path(&raw)
++    };
++    let lib = match bytes {
++        Some(b) => s.libraries.insert_memory(&path, &b)?,
++        None => s.load_library(&path)?,
++    };
+     if is_server_link(&path) {
+         // Added by you: its server may be checked for updates from now on (#1097).
+         s.allow_library(&path);
+diff --git a/crates/ui-egui/src/app/files.rs b/crates/ui-egui/src/app/files.rs
+index ef62a94..b2a6a55 100644
+--- a/crates/ui-egui/src/app/files.rs
++++ b/crates/ui-egui/src/app/files.rs
+@@ -8,6 +8,10 @@ use figcraft_engine::cmd::file::FileSnapshot;
+ impl FigApp {
+     pub fn save_as_dialog(&mut self) {
+         if self.services.downloads() {
++            let suggested = self.session.doc().map(|d| d.name.clone()).unwrap_or_else(|_| "Untitled".into());
++            if self.services.host_save_as(&suggested) {
++                return;
++            }
+             self.save_download(None);
+             return;
+         }
+diff --git a/crates/ui-egui/src/home.rs b/crates/ui-egui/src/home.rs
+index 200afe5..9f9c132 100644
+--- a/crates/ui-egui/src/home.rs
++++ b/crates/ui-egui/src/home.rs
+@@ -25,6 +25,8 @@ pub enum Section {
+     Recents,
+     Online,
+     Templates,
++    /// Host-provided session project (pages & Design System libraries).
++    Project,
+ }
+ 
+ impl Section {
+@@ -41,14 +43,28 @@ impl Section {
+             Section::Recents => "recents",
+             Section::Online => "online",
+             Section::Templates => "templates",
++            Section::Project => "project",
+         }
+     }
+ 
+     pub fn parse(id: &str) -> Option<Section> {
++        if id == "project" {
++            return Some(Section::Project);
++        }
+         Section::ALL.into_iter().map(|(section, ..)| section).find(|section| section.id() == id)
+     }
+ }
+ 
++/// Filter for the host session project grid.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum ProjectFilter {
++    #[default]
++    All,
++    Converted,
++    NotConverted,
++    Libraries,
++}
++
+ /// The home screen's own state.
+ #[derive(Default)]
+ pub struct Home {
+@@ -60,6 +76,11 @@ pub struct Home {
+     pub kind: Option<Kind>,
+     /// The recent files: what is known about each, and the selection.
+     pub recents: crate::home_recents::Recents,
++    /// Host session project filter & grid/list toggle.
++    pub project_filter: ProjectFilter,
++    pub project_view: crate::home_recents::View,
++    /// Whether the default section was already switched to `Section::Project` once a host catalog arrived.
++    pub host_defaulted: bool,
+ }
+ 
+ const SIDEBAR: f32 = 240.0;
+@@ -179,6 +200,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+                         if app.ui.home_view.file_query.trim().is_empty() {
+                             match app.ui.home_view.section {
+                                 Section::Templates => templates(app, ui, &t),
++                                Section::Project => project_section(app, ui, &t),
+                                 _ => recents(app, ui, &t),
+                             }
+                         } else {
+@@ -252,6 +274,48 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
+         }
+         y += 34.0;
+     }
++    // Host-provided session project (Figma-style root-level project in the left rail)
++    let has_project = !app.ui.host_catalog.pages.is_empty() || !app.ui.host_catalog.libraries.is_empty();
++    if has_project {
++        y += 8.0;
++        ui.painter().line_segment([pos2(left.min.x + 12.0, y), pos2(left.max.x - 12.0, y)], Stroke::new(1.0, t.border));
++        y += 12.0;
++        let label_pos = if crate::i18n::right_to_left() { pos2(left.max.x - 18.0, y + 6.0) } else { pos2(left.min.x + 18.0, y + 6.0) };
++        let align = if crate::i18n::right_to_left() { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
++        ui.painter().text(label_pos, align, tr("Project"), semibold(10.0), t.text_tertiary);
++        y += 18.0;
++        let r = Rect::from_min_size(pos2(left.min.x + 8.0, y), vec2(SIDEBAR - 16.0, 32.0));
++        let resp = ui.interact(r, ui.scope_id().with("home_section_project"), Sense::click());
++        let current = app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Project;
++        let proj_name = if app.ui.host_catalog.session_name.trim().is_empty() {
++            tr("Session project").to_string()
++        } else {
++            app.ui.host_catalog.session_name.clone()
++        };
++        let total = app.ui.host_catalog.pages.len() + app.ui.host_catalog.libraries.len();
++        a11y::tab(&resp, &proj_name, current);
++        if current || resp.hovered() {
++            ui.painter().rect_filled(r, CornerRadius::same(5), if current { t.selected_row } else { t.hover });
++        }
++        focus_ring(ui, t, r, &resp, 5);
++        let count_s = total.to_string();
++        if crate::i18n::right_to_left() {
++            icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 8.0), vec2(16.0, 16.0)), Icon::Section, t.accent_text);
++            let shown = widgets::elide_font(ui, &proj_name, r.width() - 68.0, semibold(12.0));
++            ui.painter().text(pos2(r.max.x - 36.0, r.center().y), Align2::RIGHT_CENTER, shown, semibold(12.0), t.text);
++            ui.painter().text(pos2(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, count_s, regular(10.5), t.text_secondary);
++        } else {
++            icons::paint(ui.painter(), Rect::from_min_size(pos2(r.min.x + 10.0, r.center().y - 8.0), vec2(16.0, 16.0)), Icon::Section, t.accent_text);
++            let shown = widgets::elide_font(ui, &proj_name, r.width() - 68.0, semibold(12.0));
++            ui.painter().text(pos2(r.min.x + 36.0, r.center().y), Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
++            ui.painter().text(pos2(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, count_s, regular(10.5), t.text_secondary);
++        }
++        if resp.clicked() {
++            app.ui.home_view.section = Section::Project;
++            app.ui.home_view.file_query.clear();
++        }
++        y += 34.0;
++    }
+     let pref_y = (left.max.y - 44.0).max(y + 12.0);
+     if pref_y > y + 12.0 {
+         ui.painter().line_segment([pos2(left.min.x + 12.0, pref_y - 6.0), pos2(left.max.x - 12.0, pref_y - 6.0)], Stroke::new(1.0, t.border));
+@@ -289,7 +353,8 @@ fn file_matches(name: &str, location: &str, query: &str) -> bool {
+ fn search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
+     heading(ui, t, tr("Search results"));
+     let query = app.ui.home_view.file_query.trim().to_lowercase();
+-    let mut count = open_files(app, ui, t, &query);
++    let mut count = project_search_results(app, ui, t, &query);
++    count += open_files(app, ui, t, &query);
+     count += crate::home_recents::section(app, ui, t, &query);
+ 
+     let online: Vec<_> = app.session.prefs.online_files.iter().filter(|f| file_matches(&f.name, &f.server, &query)).cloned().collect();
+@@ -659,3 +724,455 @@ pub(crate) fn cached_thumbnails(ctx: &egui::Context, dark: bool) -> Vec<&'static
+     let thumbs: Thumbs = ctx.data(|d| d.get_temp(Id::unique("template_thumbs"))).unwrap_or_default();
+     thumbs.0.iter().filter(|((_, d), thumb)| *d == dark && thumb.is_some()).map(|((id, _), _)| *id).collect()
+ }
++
++/// Decoded thumbnail textures for host-provided project cards, cached by `(id, hash(thumb_b64))`.
++#[derive(Clone, Default)]
++struct HostThumbs(BTreeMap<String, (u64, Option<egui::TextureHandle>)>);
++
++fn thumb_hash(b64: &str) -> u64 {
++    use std::hash::{Hash, Hasher};
++    let mut h = std::collections::hash_map::DefaultHasher::new();
++    b64.len().hash(&mut h);
++    b64.as_bytes().get(..96).hash(&mut h);
++    b64.as_bytes().get(b64.len().saturating_sub(96)..).hash(&mut h);
++    h.finish()
++}
++
++fn decode_host_thumb(ctx: &egui::Context, id: &str, b64: &str) -> Option<egui::TextureHandle> {
++    use base64::Engine as _;
++    if b64.is_empty() {
++        return None;
++    }
++    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
++    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
++    let size = [img.width() as usize, img.height() as usize];
++    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
++    Some(ctx.load_texture(format!("host-thumb-{id}"), color, egui::TextureOptions::LINEAR))
++}
++
++#[derive(Clone)]
++struct ProjectItem {
++    id: String,
++    name: String,
++    folder: String,
++    subtitle: String,
++    thumb_b64: String,
++    active: bool,
++    kind: ProjectItemKind,
++    /// For libraries: virtual path (`session://design-system.figcraft`).
++    lib_path: String,
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum ProjectItemKind {
++    Converted,
++    NotConverted,
++    Library,
++}
++
++fn collect_project_items(catalog: &crate::HostCatalog, now: u64) -> Vec<ProjectItem> {
++    let mut items = Vec::new();
++    // 1. Converted pages & saved .figcraft files first, then libraries, then unconverted HTML pages
++    // (or keep natural catalog order: pages followed by libraries — let's put converted pages + libraries + unconverted pages cleanly).
++    for p in &catalog.pages {
++        let not_converted = p.kind != "figcraft" && p.status == "not-walked";
++        let mut parts: Vec<String> = Vec::new();
++        if !p.folder.is_empty() {
++            parts.push(p.folder.clone());
++        }
++        if not_converted {
++            parts.push(tr("Not converted · HTML").to_string());
++        } else {
++            let status_txt = match p.status.as_str() {
++                "canvas-edited" => tr("Canvas edited"),
++                "html-updated" => tr("HTML updated"),
++                "synced" => tr("Synced"),
++                "figcraft" => tr("Saved file"),
++                _ => tr("Converted"),
++            };
++            parts.push(status_txt.to_string());
++            if p.updated_at > 0 {
++                parts.push(crate::home_recents::edited(now, p.updated_at));
++            }
++        }
++        items.push(ProjectItem {
++            id: p.id.clone(),
++            name: p.name.clone(),
++            folder: p.folder.clone(),
++            subtitle: parts.join(" · "),
++            thumb_b64: p.thumb_b64.clone(),
++            active: p.active,
++            kind: if not_converted { ProjectItemKind::NotConverted } else { ProjectItemKind::Converted },
++            lib_path: String::new(),
++        });
++    }
++    for l in &catalog.libraries {
++        let mut sub = l.subtitle.clone();
++        if l.updated_at > 0 {
++            let when = crate::home_recents::edited(now, l.updated_at);
++            sub = if sub.is_empty() { when } else { format!("{sub} · {when}") };
++        }
++        items.push(ProjectItem {
++            id: l.id.clone(),
++            name: l.name.clone(),
++            folder: String::new(),
++            subtitle: sub,
++            thumb_b64: l.thumb_b64.clone(),
++            active: l.active,
++            kind: ProjectItemKind::Library,
++            lib_path: l.path.clone(),
++        });
++    }
++    // Sort: Converted & Libraries first (active/recent), unconverted HTML pages clearly grouped right after
++    items.sort_by_key(|it| match it.kind {
++        ProjectItemKind::Converted => 0u8,
++        ProjectItemKind::Library => 1u8,
++        ProjectItemKind::NotConverted => 2u8,
++    });
++    items
++}
++
++fn project_search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize {
++    let now = figcraft_engine::cmd::comment::now_secs();
++    let items: Vec<ProjectItem> = collect_project_items(&app.ui.host_catalog, now)
++        .into_iter()
++        .filter(|it| file_matches(&it.name, &it.id, query) || file_matches(&it.folder, &it.subtitle, query))
++        .collect();
++    if items.is_empty() {
++        return 0;
++    }
++    let proj_name = if app.ui.host_catalog.session_name.trim().is_empty() {
++        tr("Session project").to_string()
++    } else {
++        app.ui.host_catalog.session_name.clone()
++    };
++    subheading(ui, t, &proj_name);
++    let chosen = project_grid(ui, t, &items);
++    dispatch_project_open(app, chosen);
++    items.len()
++}
++
++fn dispatch_project_open(app: &mut FigApp, chosen: Option<ProjectItem>) {
++    let Some(item) = chosen else { return };
++    app.ui.home = false;
++    match item.kind {
++        ProjectItemKind::Library => {
++            app.services.host_action("library.open", json!({ "id": item.id, "path": item.lib_path }));
++        }
++        ProjectItemKind::Converted | ProjectItemKind::NotConverted => {
++            app.services.host_action("page.open", json!({ "id": item.id }));
++        }
++    }
++}
++
++/// Root-level Figma-style project view showing all session pages (with a distinct warm color for
++/// HTML pages not yet converted to FigCraft) and Design System libraries.
++fn project_section(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
++    let now = figcraft_engine::cmd::comment::now_secs();
++    let all = collect_project_items(&app.ui.host_catalog, now);
++    let proj_name = if app.ui.host_catalog.session_name.trim().is_empty() {
++        tr("Session project").to_string()
++    } else {
++        app.ui.host_catalog.session_name.clone()
++    };
++    let converted_n = all.iter().filter(|i| i.kind == ProjectItemKind::Converted).count();
++    let unconverted_n = all.iter().filter(|i| i.kind == ProjectItemKind::NotConverted).count();
++    let libs_n = all.iter().filter(|i| i.kind == ProjectItemKind::Library).count();
++
++    // Header row: Folder icon + Project Name + filter pills + Grid/List toggle
++    let width = ui.available_width();
++    let (hrow, _) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
++    icons::paint(ui.painter(), Rect::from_min_size(pos2(hrow.min.x, hrow.center().y - 10.0), vec2(20.0, 20.0)), Icon::Section, t.accent_text);
++    let title_end = ui.painter().text(pos2(hrow.min.x + 28.0, hrow.center().y), Align2::LEFT_CENTER, &proj_name, semibold(18.0), t.text).max.x;
++    let summary = format!("{} converted · {} HTML only · {} {}", converted_n, unconverted_n, libs_n, if libs_n == 1 { "library" } else { "libraries" });
++    if width - (title_end - hrow.min.x) > 360.0 {
++        ui.painter().text(pos2(title_end + 14.0, hrow.center().y + 1.0), Align2::LEFT_CENTER, summary, regular(11.5), t.text_secondary);
++    }
++
++    // View toggle (Grid / List) at far right
++    let view = app.ui.home_view.project_view;
++    let toggle_rect = Rect::from_min_size(pos2(hrow.max.x - 56.0, hrow.center().y - widgets::FIELD_H / 2.0), vec2(56.0, widgets::FIELD_H));
++    ui.scope_builder(egui::UiBuilder::new().max_rect(toggle_rect), |ui| {
++        let active = Some(if view == crate::home_recents::View::Grid { 0 } else { 1 });
++        match widgets::segmented(ui, &[(Icon::ViewGrid, tr("Show as grid")), (Icon::ViewList, tr("Show as list"))], active, 28.0) {
++            Some(0) => app.ui.home_view.project_view = crate::home_recents::View::Grid,
++            Some(1) => app.ui.home_view.project_view = crate::home_recents::View::List,
++            _ => {}
++        }
++    });
++
++    ui.add_space(14.0);
++    // Filter tabs row
++    let filters = [
++        (ProjectFilter::All, format!("All ({})", all.len())),
++        (ProjectFilter::Converted, format!("Converted ({})", converted_n)),
++        (ProjectFilter::NotConverted, format!("Not converted ({})", unconverted_n)),
++        (ProjectFilter::Libraries, format!("Libraries ({})", libs_n)),
++    ];
++    let filter_labels: Vec<&str> = filters.iter().map(|(_, s)| s.as_str()).collect();
++    let cur_idx = filters.iter().position(|(f, _)| *f == app.ui.home_view.project_filter).unwrap_or(0);
++    ui.scope(|ui| {
++        ui.set_max_width(440.0_f32.min(ui.available_width()));
++        if let Some(i) = widgets::segmented_text(ui, &filter_labels, cur_idx)
++            && let Some((f, _)) = filters.get(i)
++        {
++            app.ui.home_view.project_filter = *f;
++        }
++    });
++
++    ui.add_space(20.0);
++    let shown: Vec<ProjectItem> = all
++        .into_iter()
++        .filter(|it| match app.ui.home_view.project_filter {
++            ProjectFilter::All => true,
++            ProjectFilter::Converted => it.kind == ProjectItemKind::Converted,
++            ProjectFilter::NotConverted => it.kind == ProjectItemKind::NotConverted,
++            ProjectFilter::Libraries => it.kind == ProjectItemKind::Library,
++        })
++        .collect();
++
++    if shown.is_empty() {
++        ui.label(egui::RichText::new(tr("No pages in this filter")).font(semibold(13.0)).color(t.text));
++        ui.add_space(6.0);
++        widgets::label(ui, tr("Switch to All to see every page and library in this session."), t.text_secondary);
++        return;
++    }
++
++    let chosen = match app.ui.home_view.project_view {
++        crate::home_recents::View::Grid => project_grid(ui, t, &shown),
++        crate::home_recents::View::List => project_list(ui, t, &shown),
++    };
++    dispatch_project_open(app, chosen);
++}
++
++fn project_grid(ui: &mut Ui, t: &Tokens, items: &[ProjectItem]) -> Option<ProjectItem> {
++    let (columns, card_w) = crate::home_recents::grid_columns(ui.available_width());
++    let (picture_h, card_h) = crate::home_recents::card_heights(card_w);
++    let gap = 24.0;
++    let thumbs_id = Id::unique("home_host_thumbs");
++    let mut thumbs: HostThumbs = ui.data(|d| d.get_temp(thumbs_id)).unwrap_or_default();
++    let mut chosen = None;
++    let mut decoded_this_frame = 0usize;
++
++    for row in items.chunks(columns) {
++        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), card_h), Sense::hover());
++        for (i, item) in row.iter().enumerate() {
++            let rect = Rect::from_min_size(pos2(r.min.x + i as f32 * (card_w + gap), r.min.y), vec2(card_w, card_h));
++            let resp = ui.interact(rect, Id::unique(("home_project_card", &item.id)), Sense::click());
++            a11y::named_button(&resp, &format!("{}, {}", item.name, item.subtitle));
++            let hover_tip = match item.kind {
++                ProjectItemKind::NotConverted => format!("{}\nHTML page (not converted yet) — click to convert & open on the canvas", item.id),
++                ProjectItemKind::Library => format!("{}\nPublished Design System Library — click to open for editing", item.id),
++                ProjectItemKind::Converted => format!("{}\nClick to open on the canvas", item.id),
++            };
++            let resp = resp.on_hover_text(hover_tip);
++            if resp.clicked() || (resp.has_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter))) {
++                chosen = Some(item.clone());
++            }
++            if !ui.is_rect_visible(rect) {
++                continue;
++            }
++            // Lazily decode base64 thumbnail (up to 2 per frame so scrolling stays buttery smooth)
++            let tex = if !item.thumb_b64.is_empty() {
++                let h = thumb_hash(&item.thumb_b64);
++                match thumbs.0.get(&item.id) {
++                    Some((old_h, cached)) if *old_h == h => cached.clone(),
++                    _ if decoded_this_frame < 2 => {
++                        decoded_this_frame += 1;
++                        let t_opt = decode_host_thumb(ui.ctx(), &item.id, &item.thumb_b64);
++                        thumbs.0.insert(item.id.clone(), (h, t_opt.clone()));
++                        t_opt
++                    }
++                    _ => {
++                        ui.ctx().request_repaint();
++                        None
++                    }
++                }
++            } else {
++                None
++            };
++            paint_project_card(ui, t, rect, picture_h, &resp, item, tex.as_ref());
++        }
++        ui.add_space(gap);
++    }
++    ui.data_mut(|d| d.insert_temp(thumbs_id, thumbs));
++    chosen
++}
++
++fn paint_project_card(
++    ui: &Ui,
++    t: &Tokens,
++    rect: Rect,
++    picture_h: f32,
++    resp: &Response,
++    item: &ProjectItem,
++    tex: Option<&egui::TextureHandle>,
++) {
++    let p = ui.painter();
++    let unconverted = item.kind == ProjectItemKind::NotConverted;
++    let is_lib = item.kind == ProjectItemKind::Library;
++
++    // Distinct warm amber palette for unconverted HTML pages vs clean panel for converted Figma files
++    let (card_bg, preview_bg, border_col, sub_col) = if unconverted {
++        if t.dark {
++            (
++                if resp.hovered() { Color32::from_rgb(0x3A, 0x2D, 0x1C) } else { Color32::from_rgb(0x2D, 0x24, 0x17) },
++                Color32::from_rgb(0x23, 0x1B, 0x11),
++                if resp.hovered() { Color32::from_rgb(0xE5, 0x9E, 0x24) } else { Color32::from_rgb(0x9A, 0x67, 0x1E) },
++                Color32::from_rgb(0xF6, 0xC1, 0x60),
++            )
++        } else {
++            (
++                if resp.hovered() { Color32::from_rgb(0xFD, 0xEB, 0xC6) } else { Color32::from_rgb(0xFE, 0xF5, 0xE2) },
++                Color32::from_rgb(0xFA, 0xE7, 0xBF),
++                if resp.hovered() { Color32::from_rgb(0xC2, 0x82, 0x18) } else { Color32::from_rgb(0xE0, 0xA8, 0x45) },
++                Color32::from_rgb(0x8C, 0x4F, 0x0A),
++            )
++        }
++    } else {
++        (
++            if resp.hovered() { t.hover } else { t.panel },
++            t.canvas,
++            if item.active {
++                if is_lib { crate::theme::COMPONENT } else { ACCENT }
++            } else if resp.hovered() {
++                t.border_strong
++            } else {
++                t.border
++            },
++            t.text_secondary,
++        )
++    };
++
++    p.rect_filled(rect, CornerRadius::same(8), card_bg);
++    let area = Rect::from_min_size(rect.min, vec2(rect.width(), picture_h)).shrink(1.0);
++    let top = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
++    p.rect_filled(area, top, preview_bg);
++
++    if let Some(texture) = tex {
++        let size = texture.size_vec2();
++        let inner = area.shrink(6.0);
++        let fit = (inner.width() / size.x.max(1.0)).min(inner.height() / size.y.max(1.0));
++        let img_rect = Rect::from_center_size(inner.center(), size * fit);
++        let tint = if unconverted { Color32::from_rgba_unmultiplied(255, 245, 224, 215) } else { Color32::WHITE };
++        p.image(texture.id(), img_rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
++    } else {
++        let (glyph, col) = match item.kind {
++            ProjectItemKind::NotConverted => (Icon::Code, Color32::from_rgb(0xD9, 0x77, 0x06)),
++            ProjectItemKind::Library => (Icon::Library, crate::theme::COMPONENT),
++            ProjectItemKind::Converted => (Icon::Page, t.icon_secondary),
++        };
++        icons::paint(p, Rect::from_center_size(area.center(), vec2(28.0, 28.0)), glyph, col);
++    }
++
++    // Top-right status pill on preview area
++    let pill_spec: Option<(&str, Color32, Color32)> = if unconverted {
++        Some((tr("HTML · Not converted"), Color32::from_rgb(0xD9, 0x77, 0x06), Color32::WHITE))
++    } else if is_lib {
++        Some((tr("Library"), crate::theme::COMPONENT, Color32::WHITE))
++    } else if item.active {
++        Some((tr("Open"), ACCENT, Color32::WHITE))
++    } else {
++        None
++    };
++    if let Some((lbl, bg, fg)) = pill_spec {
++        let g = p.layout_no_wrap(lbl.to_string(), semibold(9.5), fg);
++        let pw = g.size().x + 14.0;
++        let pr = Rect::from_min_size(pos2(area.max.x - pw - 8.0, area.min.y + 8.0), vec2(pw, 20.0));
++        p.rect_filled(pr, CornerRadius::same(10), bg);
++        p.galley(pos2(pr.min.x + 7.0, pr.center().y - g.size().y / 2.0), g, fg);
++    }
++
++    p.line_segment([pos2(rect.min.x, area.max.y + 0.5), pos2(rect.max.x, area.max.y + 0.5)], Stroke::new(1.0, border_col));
++
++    // Footer: file-type square badge + title + subtitle
++    let footer_h = rect.max.y - (area.max.y + 1.0);
++    let y = area.max.y + 1.0 + footer_h / 2.0;
++    let badge = Rect::from_center_size(pos2(rect.min.x + 24.0, y), vec2(18.0, 18.0));
++    match item.kind {
++        ProjectItemKind::NotConverted => {
++            p.rect_filled(badge, CornerRadius::same(4), Color32::from_rgb(0xD9, 0x77, 0x06));
++            icons::paint(p, badge.shrink(3.0), Icon::Code, Color32::WHITE);
++        }
++        ProjectItemKind::Library => {
++            p.rect_filled(badge, CornerRadius::same(4), crate::theme::COMPONENT);
++            icons::paint(p, badge.shrink(3.0), Icon::Library, Color32::WHITE);
++        }
++        ProjectItemKind::Converted => {
++            p.rect_filled(badge, CornerRadius::same(4), t.accent);
++            icons::paint(p, badge.shrink(3.0), Icon::PenNib, t.accent_on);
++        }
++    }
++    let (x, w) = (rect.min.x + 44.0, rect.width() - 56.0);
++    let name = widgets::elide_font(ui, &item.name, w, semibold(12.5));
++    p.text(pos2(x, y - 8.5), Align2::LEFT_CENTER, name, semibold(12.5), t.text);
++    let detail = widgets::elide_font(ui, &item.subtitle, w, regular(11.0));
++    p.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, detail, regular(11.0), sub_col);
++
++    let stroke_w = if item.active { 2.0 } else { 1.0 };
++    p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(stroke_w, border_col), StrokeKind::Inside);
++    focus_ring(ui, t, rect, resp, 8);
++}
++
++fn project_list(ui: &mut Ui, t: &Tokens, items: &[ProjectItem]) -> Option<ProjectItem> {
++    let mut chosen = None;
++    let width = ui.available_width();
++    for item in items {
++        let unconverted = item.kind == ProjectItemKind::NotConverted;
++        let is_lib = item.kind == ProjectItemKind::Library;
++        let (r, resp) = ui.allocate_exact_size(vec2(width, 46.0), Sense::click());
++        let bg = if unconverted {
++            if t.dark {
++                if resp.hovered() { Color32::from_rgb(0x3A, 0x2D, 0x1C) } else { Color32::from_rgb(0x2D, 0x24, 0x17) }
++            } else if resp.hovered() {
++                Color32::from_rgb(0xFD, 0xEB, 0xC6)
++            } else {
++                Color32::from_rgb(0xFE, 0xF5, 0xE2)
++            }
++        } else if item.active {
++            t.selected_row
++        } else if resp.hovered() {
++            t.hover
++        } else {
++            Color32::TRANSPARENT
++        };
++        if bg != Color32::TRANSPARENT {
++            ui.painter().rect_filled(r.shrink2(vec2(0.0, 2.0)), CornerRadius::same(6), bg);
++        }
++        if unconverted {
++            let bcol = if t.dark { Color32::from_rgb(0x9A, 0x67, 0x1E) } else { Color32::from_rgb(0xE0, 0xA8, 0x45) };
++            ui.painter().rect_stroke(r.shrink2(vec2(0.0, 2.0)), CornerRadius::same(6), Stroke::new(1.0, bcol), StrokeKind::Inside);
++        }
++        let badge = Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), vec2(18.0, 18.0));
++        match item.kind {
++            ProjectItemKind::NotConverted => {
++                ui.painter().rect_filled(badge, CornerRadius::same(4), Color32::from_rgb(0xD9, 0x77, 0x06));
++                icons::paint(ui.painter(), badge.shrink(3.0), Icon::Code, Color32::WHITE);
++            }
++            ProjectItemKind::Library => {
++                ui.painter().rect_filled(badge, CornerRadius::same(4), crate::theme::COMPONENT);
++                icons::paint(ui.painter(), badge.shrink(3.0), Icon::Library, Color32::WHITE);
++            }
++            ProjectItemKind::Converted => {
++                ui.painter().rect_filled(badge, CornerRadius::same(4), t.accent);
++                icons::paint(ui.painter(), badge.shrink(3.0), Icon::PenNib, t.accent_on);
++            }
++        }
++        let name_w = (width * 0.45).max(120.0);
++        let name = widgets::elide_font(ui, &item.name, name_w, semibold(12.0));
++        ui.painter().text(pos2(r.min.x + 40.0, r.center().y), Align2::LEFT_CENTER, name, semibold(12.0), t.text);
++        let sub_col = if unconverted {
++            if t.dark { Color32::from_rgb(0xF6, 0xC1, 0x60) } else { Color32::from_rgb(0x8C, 0x4F, 0x0A) }
++        } else if is_lib {
++            crate::theme::COMPONENT
++        } else {
++            t.text_secondary
++        };
++        let sub = widgets::elide_font(ui, &item.subtitle, (width - name_w - 60.0).max(80.0), regular(11.0));
++        ui.painter().text(pos2(r.max.x - 14.0, r.center().y), Align2::RIGHT_CENTER, sub, regular(11.0), sub_col);
++        if resp.clicked() {
++            chosen = Some(item.clone());
++        }
++    }
++    chosen
++}
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index b25cc1e..7bbcc37 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -426,8 +426,8 @@ pub(crate) use clock::repaint_in;
+ pub use clock::{AUTO_SAVE_SECS, AUTOSAVE_SECS, FrameClock, ToastClock};
+ pub(crate) use open::{drop_overlay, dropped_bytes, is_document, opens};
+ pub use services::{
+-    ContentsFuture, Delivery, DialogFuture, MAX_CLIPBOARD_PNG_BYTES, NoServices, ReadFuture, Services, browser_can_read, browser_stopped,
+-    egui_copy_png, egui_copy_text, save_forgotten_on_open, save_unconfirmed, unreadable,
++    ContentsFuture, Delivery, DialogFuture, HostCatalog, HostLibraryEntry, HostPageEntry, MAX_CLIPBOARD_PNG_BYTES, NoServices, ReadFuture,
++    Services, browser_can_read, browser_stopped, egui_copy_png, egui_copy_text, save_forgotten_on_open, save_unconfirmed, unreadable,
+ };
+ use services::{DialogDone, PickFuture, Picked, RepaintWaker};
+ pub use state::{
+@@ -693,6 +693,8 @@ pub struct UiState {
+     /// Save was answered: the files save next frame, once a panel field the click took the
+     /// keyboard from has committed what was typed (as [`UiState::after_field`]).
+     pub save_on_close: bool,
++    /// Host-provided session pages and Design System libraries (empty outside a host page).
++    pub host_catalog: HostCatalog,
+ }
+ 
+ impl Default for UiState {
+@@ -819,6 +821,7 @@ impl Default for UiState {
+             close_tab: None,
+             close_after_save_as: None,
+             save_on_close: false,
++            host_catalog: HostCatalog::default(),
+         }
+     }
+ }
+diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
+index a5f3773..3da7c6f 100644
+--- a/crates/ui-egui/src/panels/assets_panel.rs
++++ b/crates/ui-egui/src/panels/assets_panel.rs
+@@ -625,45 +625,61 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+     let collapsed_id = Id::unique("asset_collapsed_libraries");
+     let collapsed: HashSet<String> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
+     let mut act = None;
++    let libs_first = listing.local.is_empty() && listing.local_styles.is_empty() && !listing.libraries.is_empty();
+     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+-        title(ui, w, tr("Local components"));
+-        if listing.local.is_empty() {
+-            if q.is_empty() {
+-                let keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("component.create").unwrap_or(""));
+-                hint(ui, &trf("No components yet. Select layers and press {keys}.", &[("keys", &keys)]));
+-            } else {
+-                hint(ui, tr("No matching components"));
++        let draw_libraries = |ui: &mut Ui, wanted: &mut Vec<(Source, NodeId)>, act: &mut Option<Act>| {
++            for (idx, sec) in listing.libraries.iter().enumerate() {
++                if idx > 0 || !libs_first {
++                    crate::widgets::separator(ui);
++                    ui.add_space(4.0);
++                }
++                let open = !q.is_empty() || !collapsed.contains(&sec.id);
++                if fold_title(ui, w, &sec.name, open, false) {
++                    *act = Some(Act::Toggle(sec.id.clone()));
++                }
++                if !open {
++                    continue;
++                }
++                if let Some(e) = &sec.error {
++                    hint(ui, &trf("Can't read this library: {e}", &[("e", e)]));
++                    continue;
++                }
++                if sec.doc.is_none() {
++                    hint(ui, tr("Reading the library…"));
++                    continue;
++                }
++                let src = Source::Library(sec.id.clone());
++                folders(ui, w, &src, &sec.tiles, !q.is_empty(), &collapsed, &thumbs, wanted, act);
++                style_rows(ui, w, &src, &sec.styles, act);
+             }
+-        }
+-        folders(ui, w, &Source::Local, &listing.local, !q.is_empty(), &collapsed, &thumbs, &mut wanted, &mut act);
+-        crate::widgets::separator(ui);
+-        ui.add_space(4.0);
+-        title(ui, w, tr("Local styles"));
+-        if listing.local_styles.is_empty() {
+-            hint(ui, if q.is_empty() { tr("No styles yet.") } else { tr("No matching styles") });
+-        }
+-        style_rows(ui, w, &Source::Local, &listing.local_styles, &mut act);
+-        for sec in &listing.libraries {
++        };
++        let draw_local = |ui: &mut Ui, wanted: &mut Vec<(Source, NodeId)>, act: &mut Option<Act>| {
++            title(ui, w, tr("Local components"));
++            if listing.local.is_empty() {
++                if q.is_empty() {
++                    let keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("component.create").unwrap_or(""));
++                    hint(ui, &trf("No components yet. Select layers and press {keys}.", &[("keys", &keys)]));
++                } else {
++                    hint(ui, tr("No matching components"));
++                }
++            }
++            folders(ui, w, &Source::Local, &listing.local, !q.is_empty(), &collapsed, &thumbs, wanted, act);
+             crate::widgets::separator(ui);
+             ui.add_space(4.0);
+-            let open = !q.is_empty() || !collapsed.contains(&sec.id);
+-            if fold_title(ui, w, &sec.name, open, false) {
+-                act = Some(Act::Toggle(sec.id.clone()));
+-            }
+-            if !open {
+-                continue;
+-            }
+-            if let Some(e) = &sec.error {
+-                hint(ui, &trf("Can't read this library: {e}", &[("e", e)]));
+-                continue;
++            title(ui, w, tr("Local styles"));
++            if listing.local_styles.is_empty() {
++                hint(ui, if q.is_empty() { tr("No styles yet.") } else { tr("No matching styles") });
+             }
+-            if sec.doc.is_none() {
+-                hint(ui, tr("Reading the library…"));
+-                continue;
+-            }
+-            let src = Source::Library(sec.id.clone());
+-            folders(ui, w, &src, &sec.tiles, !q.is_empty(), &collapsed, &thumbs, &mut wanted, &mut act);
+-            style_rows(ui, w, &src, &sec.styles, &mut act);
++            style_rows(ui, w, &Source::Local, &listing.local_styles, act);
++        };
++        if libs_first {
++            draw_libraries(ui, &mut wanted, &mut act);
++            crate::widgets::separator(ui);
++            ui.add_space(4.0);
++            draw_local(ui, &mut wanted, &mut act);
++        } else {
++            draw_local(ui, &mut wanted, &mut act);
++            draw_libraries(ui, &mut wanted, &mut act);
+         }
+     });
+     render_thumbs(ui, w, &mut thumbs, &wanted);
+@@ -961,7 +977,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+         form = PublishForm::default();
+         // Other files read the saved file.
+         app.save();
+-        let saved = app.session.ds().is_ok_and(|d| d.path.is_some() && !d.is_dirty());
++        app.services.host_action("library.published", r.clone());
++        let saved = app.session.ds().is_ok_and(|d| d.path.is_some() && !d.is_dirty()) || app.services.host_file().is_some();
+         let v = r["version"].as_u64().unwrap_or(0);
+         app.toast(if saved {
+             trf("Published version {v}", &[("v", &v)])
+@@ -1245,6 +1262,54 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+             }
+         });
+     }
++    let host_libs = app.ui.host_catalog.libraries.clone();
++    let mut host_enable: Option<(String, String)> = None;
++    let mut host_open: Option<(String, String)> = None;
++    if !host_libs.is_empty() {
++        crate::widgets::separator(ui);
++        ui.add_space(4.0);
++        title(ui, w, tr("Available design systems"));
++        for entry in &host_libs {
++            let enabled_id = doc.libraries.enabled.iter().find(|l| l.path == entry.path).map(|l| l.id.clone());
++            let (r, _) = ui.allocate_exact_size(vec2(w, 42.0), Sense::hover());
++            let text_w = (w - PAD - 88.0).max(40.0);
++            crate::bidi::paint_name(ui.painter(), pos2(r.min.x + PAD, r.min.y + 13.0), &entry.name, semibold(11.0), t.text, text_w);
++            let sub = crate::widgets::elide_font(ui, &entry.subtitle, text_w, regular(10.0));
++            ui.painter().text(pos2(r.min.x + PAD, r.min.y + 28.0), Align2::LEFT_CENTER, sub, regular(10.0), t.text_secondary);
++            if !entry.active {
++                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
++                    pos2(r.max.x - 84.0, r.min.y + 8.0),
++                    pos2(r.max.x - 10.0, r.max.y - 6.0),
++                )));
++                let is_on = enabled_id.is_some();
++                if crate::widgets::button(&mut child, if is_on { tr("Remove") } else { tr("Use library") }, !is_on, true).clicked() {
++                    if let Some(lid) = enabled_id {
++                        remove = Some(lid);
++                    } else {
++                        host_enable = Some((entry.id.clone(), entry.path.clone()));
++                    }
++                }
++            } else {
++                let lbl = tr("This file");
++                ui.painter().text(pos2(r.max.x - PAD, r.center().y), Align2::RIGHT_CENTER, lbl, regular(10.0), t.text_secondary);
++            }
++            let click_area = Rect::from_min_size(pos2(r.min.x + PAD, r.min.y), vec2(text_w, r.height()));
++            if ui
++                .interact(click_area, Id::unique(("lib_view_host_open", &entry.id)), Sense::click())
++                .on_hover_text(tr("Click to open library file"))
++                .clicked()
++                && !entry.active
++            {
++                host_open = Some((entry.id.clone(), entry.path.clone()));
++            }
++        }
++    }
++    if let Some((id, path)) = host_enable {
++        app.services.host_action("library.enable", json!({ "id": id, "path": path }));
++    }
++    if let Some((id, path)) = host_open {
++        app.services.host_action("library.open", json!({ "id": id, "path": path }));
++    }
+     ui.add_space(4.0);
+     let mut add = false;
+     ui.horizontal(|ui| {
+@@ -1290,8 +1355,8 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+         });
+     }
+     if add && !crate::menus::dev_mode_refuses(app, ADD) {
+-        app.pick_open(tr("Add library"), &["figcraft"], |app, p| {
+-            if let Some(r) = app.run(ADD, json!({"path": p.to_string_lossy()})) {
++        app.pick_file(tr("Add library"), &["figcraft"], true, |app, file| {
++            if let Some(r) = app.run(ADD, file) {
+                 added(app, &r);
+             }
+         });
+diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
+index ac2885d..8c8daf8 100644
+--- a/crates/ui-egui/src/services.rs
++++ b/crates/ui-egui/src/services.rs
+@@ -3,6 +3,60 @@ use figcraft_engine::cmd::file::FileSnapshot;
+ 
+ pub const MAX_CLIPBOARD_PNG_BYTES: usize = 256 * 1024 * 1024;
+ 
++/// A session page or standalone `.figcraft` document supplied by a host page (e.g. Oskar)
++/// so it can be browsed and opened directly from FigCraft's root Home project view.
++#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct HostPageEntry {
++    pub id: String,
++    pub name: String,
++    #[serde(default)]
++    pub folder: String,
++    #[serde(default)]
++    pub status: String,
++    #[serde(default)]
++    pub kind: String,
++    #[serde(default)]
++    pub active: bool,
++    /// Last modified time as Unix epoch seconds (0 if unknown).
++    #[serde(default)]
++    pub updated_at: u64,
++    /// Optional base64-encoded PNG/JPEG thumbnail preview.
++    #[serde(default)]
++    pub thumb_b64: String,
++}
++
++/// A session Design System or published `.figcraft` library supplied by a host page,
++/// openable from the root Home project view AND mountable from Libraries.
++#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct HostLibraryEntry {
++    pub id: String,
++    pub name: String,
++    pub path: String,
++    #[serde(default)]
++    pub subtitle: String,
++    #[serde(default)]
++    pub active: bool,
++    #[serde(default)]
++    pub published: bool,
++    /// Last modified time as Unix epoch seconds (0 if unknown).
++    #[serde(default)]
++    pub updated_at: u64,
++    /// Optional base64-encoded PNG/JPEG cover thumbnail preview.
++    #[serde(default)]
++    pub thumb_b64: String,
++}
++
++/// Host-provided session catalog shown inside FigCraft's Assets and Libraries panels.
++#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct HostCatalog {
++    #[serde(default)]
++    pub session_name: String,
++    #[serde(default)]
++    pub pages: Vec<HostPageEntry>,
++    #[serde(default)]
++    pub libraries: Vec<HostLibraryEntry>,
++}
++
+ /// Platform services the app crate provides (file dialogs, clipboard, URLs).
+ pub trait Services {
+     fn pick_open(&mut self, _title: &str, _exts: &[&str]) -> DialogFuture {
+@@ -104,6 +158,13 @@ pub trait Services {
+     /// Ask for them (the browser asks the person): they join the font list by name, each read when
+     /// text uses it.
+     fn ask_for_local_fonts(&mut self) {}
++    /// Dispatch a host-defined action (e.g. opening a session page, enabling a session library).
++    fn host_action(&mut self, _action: &str, _payload: Value) {}
++    /// Ask the host page to open a Save As dialog for the current document; returns `true` if
++    /// handled by the host (otherwise falls back to an immediate browser download).
++    fn host_save_as(&mut self, _suggested: &str) -> bool {
++        false
++    }
+ }
+ 
+ /// How handing a document's own file over went ([`Services::deliver_document`]).

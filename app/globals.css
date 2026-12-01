@@ -2253,12 +2253,12 @@ html {
 .os-order-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
+  gap: 5px;
+  padding: 6px 10px;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   border-radius: 8px;
   border: 1px solid transparent;
@@ -2267,6 +2267,30 @@ html {
   transition: var(--transition-theme);
   line-height: 1;
   white-space: nowrap;
+}
+@media (max-width: 1520px) {
+  .os-topbar {
+    padding: 0 10px !important;
+    gap: 8px !important;
+  }
+  .os-topbar-left {
+    gap: 8px !important;
+  }
+  .os-topbar-right {
+    gap: 6px !important;
+  }
+  .os-topbar button {
+    padding: 4px 7px !important;
+    font-size: 9.5px !important;
+  }
+  .os-topbar .os-order-pill {
+    padding: 5px 8px !important;
+  }
+}
+@media (max-width: 1280px) {
+  .os-topbar .tb-theme {
+    display: none !important;
+  }
 }
 .os-order-pill svg { width: 12px; height: 12px; stroke-width: 2.5; flex-shrink: 0; }
 .os-order-pill:disabled { cursor: default; opacity: 0.85; }

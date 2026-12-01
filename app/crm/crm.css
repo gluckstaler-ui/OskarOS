@@ -64,7 +64,7 @@
            POLAR MODE — Light-Paper (territoryxfathom kanban-light)
            Ralph 2026-05-29. The default polar in _shell.css is cool slate
            (#f8fafc / #ffffff / #0f172a) — too clinical for the CRM. The
-           mockup at /2026-01-27-debug/territoryxfathom/screenshots/
+           mockup at /2026-01-27-Oskar/territoryxfathom/screenshots/
            light-overview.png uses a warm paper palette: cream surface, off-
            white cards, dark-warm ink, with the same brand amber/phosphor/
            red semantic accents (retuned to readable contrast on light bg).
@@ -1393,6 +1393,8 @@
         .fp-triage[data-tone="upcoming"] { --fp-tone: #fdba74; }
         .fp-triage[data-tone="stage"]    { --fp-tone: #52525b; }
         .fp-triage[data-tone="channel"]  { --fp-tone: #52525b; }
+        /* «Restart Server» and other console rows (the practice fork, Ralph 2026-11-15) */
+        .fp-triage[data-tone="link"]     { --fp-tone: #52525b; text-decoration: none; color: inherit; }
         /* Ralph 2026-05-26 · channel tones match Flight Plan chips:
            email blue, WhatsApp green. Reuses 'wa' tone already defined above. */
         .fp-triage[data-tone="email"]    { --fp-tone: #f97316; }

@@ -1,0 +1,12 @@
+import puppeteer from 'puppeteer';
+const b=await puppeteer.launch({headless:'new'});
+const p=await b.newPage(); await p.setViewport({width:1280,height:900,deviceScaleFactor:2});
+await p.goto('http://localhost:3000/2026-05-31-weingut-barbazza/LOCOMOTIVExSAGMEISTER/history.html',{waitUntil:'domcontentloaded'});
+await new Promise(r=>setTimeout(r,1200));
+await p.evaluate(()=>document.querySelectorAll('.reveal').forEach(e=>e.classList.add('in')));
+await p.evaluate(()=>document.getElementById('today')?.scrollIntoView({block:'center'}));
+await new Promise(r=>setTimeout(r,500));
+const clip=await p.evaluate(()=>{const r=document.getElementById('today').getBoundingClientRect();return {x:0,y:Math.max(0,r.y),width:1280,height:Math.min(720,r.height)};});
+await p.screenshot({path:'/private/tmp/claude-501/-Users-ralphlengler-OskarOS/6a59620f-6abe-4a92-8c02-5dd16bb749d2/scratchpad/room-today.png', clip});
+console.log('shot saved');
+await b.close();

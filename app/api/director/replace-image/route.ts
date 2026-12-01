@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { readFile, writeFile, readdir, appendFile } from 'fs/promises'
 import path from 'path'
 import { reconcileUsedTags } from '@/lib/session'
+import { resolveSessionDir } from '@/lib/session-paths'
 
 /**
  * WP-11B: Replace all occurrences of one image with another across all vibe HTMLs.
@@ -21,7 +22,11 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const sessionPath = path.join(process.cwd(), 'public', sessionId)
+    // Rewrites every .html in the folder — '..' would rewrite public/ itself.
+    const sessionPath = resolveSessionDir(sessionId)
+    if (!sessionPath) {
+      return NextResponse.json({ error: 'sessionId must be a session folder name' }, { status: 400 })
+    }
     const files = await readdir(sessionPath).catch(() => [] as string[])
     const htmlFiles = files.filter((f) => f.endsWith('.html'))
 

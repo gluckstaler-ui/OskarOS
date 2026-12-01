@@ -37,7 +37,8 @@ cd "$MAIN"
 RFLAGS=(-rltz --no-perms --omit-dir-times --partial
   --exclude='.DS_Store'
   --exclude='*.zip' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tgz'
-  --exclude='*.tar.bz2' --exclude='*.tar.xz' --exclude='*.7z' --exclude='*.rar')
+  --exclude='*.tar.bz2' --exclude='*.tar.xz' --exclude='*.7z' --exclude='*.rar'
+  --exclude='/figma/')  # the canvas folder stays on the machine that made it (figma/README.md rule 1)
 SRC="public/$ID/"
 DST="$HOST:$REMOTE_ROOT/public/$ID/"
 

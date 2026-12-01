@@ -1,0 +1,18 @@
+# The workspace of Oskar's design module (FigCraft). The image module (image/, PhotoCraft's Camera Raw)
+# is its own workspace at PhotoCraft's craft-libs pin; the upstream checkouts in .upstream/ and the test
+# crates in spike/ are their own workspaces too.
+[workspace]
+resolver = "3"
+members = ["design"]
+exclude = [".upstream", "spike", "image"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = false
+
+# From FigCraft's own patch table (its Cargo.toml [patch.crates-io]): without it, craft-pdf, which the
+# engine links unconditionally, stops with eight errors.
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "d00725a7ad5f9aeecf32686d600ea4ba376b83ed" }

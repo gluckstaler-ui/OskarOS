@@ -55,8 +55,10 @@ Hero: <!-- Filename of the lead image, exact case + extension as on disk. Resolv
 
 <!-- Derived from the bet, NOT picked from a menu. Full fill-in template +
      rules (atmosphere as seed, semantic role names per DESIGN.md standard,
-     load-bearing Do's & Don'ts): agents/cd-design-system-and-multipage.md.
-     Fill every field — WebDev guesses at blanks, and guesses look generic. -->
+     load-bearing Do's & Don'ts): skills/references/cd-design-system-and-multipage.md.
+     Fill every field — WebDev guesses at blanks, and guesses look generic.
+     THIS BLOCK IS THE DESIGN SYSTEM FILE'S TEXT TRUTH: design_system_file
+     builds the .figcraft from it, publish writes changes back into it. -->
 - Atmosphere:
 - Palette + semantic roles: <!-- Primary / Surface / Background / Ink / Accent — with WHY each role exists per the bet -->
 - Typography: <!-- token table: size / family / use per token -->

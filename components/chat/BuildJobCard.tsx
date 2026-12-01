@@ -102,6 +102,14 @@ function buildSteps(row: BuildCardRow): { lbl: string; status: 'done' | 'active'
   // Dynamic per-row ladder (Ralph 2026-05-18, Job-Card Ladder Fix).
   // Wireframes (hasCritique: true) get the 5-stage ladder including
   // 'critique' between 'verify' and 'done'. Vibes use the 4-stage ladder.
+  // A canvas BUILD HTML job (twoStep): two milestones only, Working and Done (Ralph, 29 Nov).
+  if (row.twoStep) {
+    const working = row.state !== 'done'
+    return [
+      { lbl: 'working', status: row.state === 'done' ? 'done' : 'active' },
+      { lbl: 'done', status: row.state === 'done' ? 'done' : working && row.state === 'failed' ? 'active' : 'pending' },
+    ]
+  }
   const ladder: BuildRowState[] = row.hasCritique
     ? ['queued', 'html', 'verify', 'critique', 'done']
     : ['queued', 'html', 'verify', 'done']

@@ -142,16 +142,19 @@ export interface GenerationRecord {
   /** What Nano Banana actually received. Equal to userPrompt unless `proofreadResult.severity === 'rewritten'`. */
   actualPromptSent: string
   resultImage: string            // Filename of generated result
-  /** Videos may leave the ratio to the model ('auto'). */
-  aspectRatio: AspectRatio | 'auto'
-  /** Images 1K/2K/4K; videos 360p/720p/1080p/4k. */
-  resolution: ImageSize | '360p' | '720p' | '1080p' | '4k'
+  /** Videos may leave the ratio to the model ('auto'). Absent on camera-raw records (the photo keeps its own). */
+  aspectRatio?: AspectRatio | 'auto'
+  /** Images 1K/2K/4K; videos 360p/720p/1080p/4k. Absent on camera-raw records. */
+  resolution?: ImageSize | '360p' | '720p' | '1080p' | '4k'
   /** ISO 8601 timestamp string. (Migrated from numeric epoch 2026-04-17.) */
   timestamp: string
-  mode: 'generate' | 'edit' | 'compose' | 'layout' | 'brand' | 'video'
+  mode: 'generate' | 'edit' | 'compose' | 'layout' | 'brand' | 'video' | 'camera-raw'
   /** Video records only (Image mode → VIDEO / VID → VID). userPrompt and
    *  actualPromptSent hold the tab's whole prompt (with its ✂ cuts). */
   video?: VideoLineage
+  /** Camera Raw records only (IMAGE › CAMERA RAW, work package CR): the settings that differ from the
+   *  defaults, so the photo re-opens with them and renders again from `parentImage`. */
+  cameraRaw?: import('./craft/camera-raw').CameraRawLineage
   /** Nano Banana's Turn-2 self-description, possibly overridden by `verdict.adjustedDescription`. */
   description?: string
   /** CD's pre-Nano proofread outcome (WP-15 rule 3).
@@ -548,6 +551,9 @@ export interface BuildCardRow {
    *  (Phase 7 of webdev-agent-rewrite.md). Omitted/false for `build_vibe`
    *  rows — they go verify → done directly. */
   hasCritique?: boolean
+  /** Two milestones, Working and Done (Ralph, 29 Nov): a WebDev job you started from the canvas
+   *  (BUILD HTML) shows only that something is working and when it's done. */
+  twoStep?: boolean
   /** True when JuniorDev produced this vibe (worktree-fork path). Shows the WF step in the timeline. */
   juniorDev?: boolean
   /** Display-formatted ETA, e.g. "~2:14" or "1:42" once done. */

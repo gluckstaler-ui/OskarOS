@@ -50,6 +50,11 @@ const { createServer } = require('http')
 const { parse } = require('url')
 const next = require('next')
 
+// SIGTERM always ends the server (Ralph 2026-11-15, the practice fork: "the sigterm should eat everything").
+// A library's own SIGTERM handler keeps Node alive otherwise and «Restart Server» did nothing.
+// ops/oskar.sh starts the next server (the hub: LiteSpeed starts a fresh worker on the next request).
+process.on('SIGTERM', () => process.exit(143))
+
 const dev = process.env.NODE_ENV !== 'production'
 const port = parseInt(process.env.PORT || '3000', 10)
 const hostname = process.env.HOSTNAME || 'localhost'

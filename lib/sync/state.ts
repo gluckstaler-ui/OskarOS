@@ -103,6 +103,7 @@ export function sessionState(id: string): SessionState {
     if (!existsSync(d)) return
     for (const f of readdirSync(d, { withFileTypes: true })) {
       if (f.name === '.DS_Store' || f.name === 'logs') continue
+      if (!rel && f.name === 'figma') continue // the canvas folder isn't synced (lock-step with sync-session.sh)
       const p = join(d, f.name)
       const r = rel ? `${rel}/${f.name}` : f.name
       if (f.isDirectory()) walk(p, r)

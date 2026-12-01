@@ -17,7 +17,8 @@ while true; do
   echo "$(date '+%F %T') [oskar.sh] starting npm run dev (port $PORT)" >> "$LOG"
   npm run dev >> "$LOG" 2>&1 &
   pid=$!
-  sleep 180                       # first compile is slow; no checks before
+  # first compile is slow: no asks for 180 s — but a server that ends meanwhile is noticed within 5 s
+  for _ in $(seq 36); do kill -0 "$pid" 2>/dev/null || break; sleep 5; done
   # Asks once every 5 minutes, like ops/oskar-check.sh on awesome-ux.ch (Ralph 2026-11-15).
   # Only when that one ask fails does it ask twice more, 10 s apart; three failures → restart.
   while kill -0 "$pid" 2>/dev/null; do
@@ -30,7 +31,9 @@ while true; do
       echo "$(date '+%F %T') [oskar.sh] no answer 3x — restarting" >> "$LOG"
       stop_server "$pid"; break
     fi
-    sleep 300
+    # 5 minutes to the next ask, but a server that ends (Restart Server, a crash) is noticed within 5 s:
+    # kill -0 costs nothing (Ralph 2026-11-29: the button sat on its picture until the 5-minute sleep ran out)
+    for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 5; done
   done
   echo "$(date '+%F %T') [oskar.sh] server stopped — restart in 10 s" >> "$LOG"
   sleep 10

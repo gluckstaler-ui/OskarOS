@@ -45,6 +45,7 @@ import { ResizeBody, ResizeOpsBarRight } from './ResizeTool'
 import { RotateMirrorBody } from './RotateMirrorTool'
 import { FormatBody } from './FormatTool'
 import { runImageOpsCall, type RunOpResult } from './run-op'
+import { CameraRawOverlay } from './CameraRawTool'
 
 // ── Sub-tab spec ─────────────────────────────────────────────────────────────
 const TOOLS: { id: ImageOpsTool; label: string; disabled?: boolean }[] = [
@@ -62,6 +63,8 @@ const TOOL_COLOR: Record<ImageOpsTool, string> = {
   'rotate-mirror': '#EC4899', // rose — rotate + mirror (2026-07-16)
   'format-convert': '#8B5CF6', // violet — disabled in v1; visible so layout doesn't shift
 }
+
+const CAMERA_RAW_COLOR = '#3B82F6' // blue — Camera Raw (CR, 2026-12-01)
 
 // ── Props ────────────────────────────────────────────────────────────────────
 export interface ImageOpsWorkshopProps {
@@ -90,6 +93,8 @@ export function ImageOpsWorkshop({
   const [running, setRunning] = useState(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [statusKind, setStatusKind] = useState<'success' | 'error' | null>(null)
+  // Camera Raw (work package CR): opens over everything, like Photoshop's (Ralph 2026-12-01), on the selected photo.
+  const [cameraRaw, setCameraRaw] = useState<string | null>(null)
 
   const patch = useCallback(
     (p: Partial<ImageOpsState>) => onStateChange({ ...state, ...p }),
@@ -277,6 +282,30 @@ export function ImageOpsWorkshop({
               </button>
             )
           })}
+          {/* CAMERA RAW: not a body tool, a filter that opens over the whole window (CR, 2026-12-01). */}
+          <button
+            onClick={() => selectedImage && setCameraRaw(selectedImage.filename)}
+            disabled={!selectedImage}
+            title={selectedImage ? `Camera Raw on ${selectedImage.filename}` : 'Select an image first'}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 4,
+              border: 'none',
+              background: cameraRaw ? CAMERA_RAW_COLOR : 'transparent',
+              color: cameraRaw ? '#fff' : 'var(--text-muted)',
+              fontSize: 9,
+              fontWeight: 700,
+              letterSpacing: '0.05em',
+              cursor: selectedImage ? 'pointer' : 'not-allowed',
+              opacity: selectedImage ? 1 : 0.5,
+              transition: 'all 0.12s',
+              textTransform: 'uppercase',
+              fontFamily: 'inherit',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            CAMERA RAW
+          </button>
         </div>
 
         <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -308,6 +337,22 @@ export function ImageOpsWorkshop({
       >
         {body}
       </div>
+
+      {cameraRaw && (
+        <CameraRawOverlay
+          sessionId={sessionId}
+          filename={cameraRaw}
+          onClose={() => setCameraRaw(null)}
+          onSaved={(out) => {
+            setCameraRaw(null)
+            const text = `camera raw → ${out}`
+            void emitSnackbar(sessionId, text, 'success')
+            setStatusKind('success')
+            setStatusMsg(text)
+            onOpComplete([out])
+          }}
+        />
+      )}
 
       {/* ── 58px FOOTER ── */}
       <div

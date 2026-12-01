@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readFile, writeFile, unlink, readdir } from 'fs/promises'
 import path from 'path'
+import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 
 /**
  * WP-11A: Delete a generated image with orphan guard.
@@ -42,7 +43,16 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const sessionPath = path.join(process.cwd(), 'public', sessionId)
+    // The delete action unlinks <session>/<filename> — both must stay inside
+    // the session folder, or '../../db/crm.db' would delete the CRM.
+    const sessionPath = resolveSessionDir(sessionId)
+    const filePath = resolveSessionFile(sessionId, filename)
+    if (!sessionPath || !filePath) {
+      return NextResponse.json(
+        { error: 'filename must be a file inside the session folder' },
+        { status: 400 }
+      )
+    }
 
     // ── Scan for references ──
     const references: Array<{
@@ -151,7 +161,6 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Hard-delete the file
-    const filePath = path.join(sessionPath, filename)
     try {
       await unlink(filePath)
       console.log(`[delete-image] Deleted ${filename} from ${sessionId}`)

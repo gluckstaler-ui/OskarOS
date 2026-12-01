@@ -7,7 +7,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { join } from 'path'
+import { resolveSessionDir } from '@/lib/session-paths'
 import { upsertImageMetadata, type ImageMetadataPatch, type ImageStatus } from '@/lib/images-md-writer'
 import { publish } from '@/lib/event-bus'
 
@@ -29,7 +29,10 @@ export async function POST(request: Request) {
     )
   }
 
-  const sessionDir = join(process.cwd(), 'public', sessionId)
+  const sessionDir = resolveSessionDir(sessionId)
+  if (!sessionDir) {
+    return NextResponse.json({ error: 'sessionId must be a session folder name' }, { status: 400 })
+  }
   const patch: ImageMetadataPatch = {
     status: body.status as ImageStatus | undefined,
     evaluation: body.evaluation,

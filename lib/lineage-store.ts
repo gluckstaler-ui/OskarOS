@@ -18,7 +18,7 @@
  *   }
  */
 
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { readFile, writeFile, mkdir, rename } from 'fs/promises'
 import path from 'path'
 import type { GenerationRecord } from './types'
 
@@ -51,27 +51,47 @@ export async function readLineage(sessionId: string): Promise<GenerationRecord[]
 }
 
 /**
- * Append a single generation record. Race-tolerant — re-reads the existing
- * file, appends, writes atomically. Concurrent generates may interleave but
- * neither will lose its record.
+ * One writer per session (CR.7, 2026-12-01): `fn` runs after every earlier call for the same session has
+ * finished, in this process. appendLineage runs under it, so two saves at once keep both records (the
+ * read-append-write used to interleave: the later write dropped the earlier record). Callers that must
+ * pick a file name and record it as one step (Camera Raw's save) run that step under it too and call
+ * `appendLineageLocked` inside.
+ */
+const chains = new Map<string, Promise<unknown>>()
+export function withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = chains.get(sessionId) ?? Promise.resolve()
+  const next = prev.catch(() => {}).then(fn)
+  const tail = next.catch(() => {})
+  chains.set(sessionId, tail)
+  void tail.then(() => { if (chains.get(sessionId) === tail) chains.delete(sessionId) })
+  return next
+}
+
+/**
+ * Append a single generation record (a record with the same id is replaced). Runs under the session's
+ * lock and writes a temporary file, then renames it, so a reader never sees half a file.
  */
 export async function appendLineage(
   sessionId: string,
   record: GenerationRecord
 ): Promise<void> {
-  const dir = path.dirname(lineagePath(sessionId))
-  try {
-    await mkdir(dir, { recursive: true })
-  } catch {
-    // Directory exists — fine.
-  }
+  return withSessionLock(sessionId, () => appendLineageLocked(sessionId, record))
+}
 
+/** appendLineage for a caller already inside `withSessionLock(sessionId, …)`. */
+export async function appendLineageLocked(
+  sessionId: string,
+  record: GenerationRecord
+): Promise<void> {
+  const file = lineagePath(sessionId)
+  await mkdir(path.dirname(file), { recursive: true })
   const existing = await readLineage(sessionId)
-  // De-dup by id — if a record with the same id already exists, replace it.
   const filtered = existing.filter((r) => r.id !== record.id)
   filtered.push(record)
   const payload: LineageFile = { version: 1, records: filtered }
-  await writeFile(lineagePath(sessionId), JSON.stringify(payload, null, 2), 'utf-8')
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf-8')
+  await rename(tmp, file)
 }
 
 /**

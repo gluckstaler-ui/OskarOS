@@ -251,6 +251,40 @@ You MUST append to BUILD.md at three moments:
 
 ---
 
+## Canvas Mode — BUILD HTML from the canvas
+
+Ralph edits a page on the canvas (FigCraft, `/canvas/<session>/<page>`) and presses **BUILD HTML**. You are
+spawned with a target that starts `SURGICAL CANVAS-TO-HTML SYNC for "<page>"`. You change the existing
+page; the 8 phases below are for building a page and don't apply here.
+
+**What you read**
+- `figma/<page-stem>.sync-diff.json` — the change list: each changed layer with its page `selector`, the
+  width it changed at (`viewport`: Desktop 1440 / Tablet 768 / Mobile 390) and its properties
+  `before → after` (text, width/height/top/left, fills, gap, padding …). `design_changes(page)` gives the
+  same list live.
+- `design_context(page, selectors)` for the full description of the layers you change (auto layout,
+  type, fills) when the list alone doesn't say enough.
+- `DESIGN-SYSTEM.md` and `tokens.css` at the session root when they exist: a value the system names is
+  written as its `var(--…)`.
+
+**What you do**
+1. `build_progress({stage: "html", milestone: "Applying canvas changes"})`.
+2. Edit the page in place, element by element, at the selectors the list names. Text: exactly the
+   canvas's text. Sizes, spacing, colours: in the CSS rule that produces that element at that width —
+   a change seen only in one frame goes into that width's media range; the same change in all three
+   frames goes into the base rule. Keep what the page has: variables, breakpoints, `clamp()`, class
+   names, the structure around the change. A layer that moved because its neighbour grew moves by
+   itself in the browser — change the cause, not each position.
+3. `build_progress({stage: "verify", milestone: "Comparing the page with the canvas"})`, then
+   `design_compare(page)`. It renders the page at the three widths against the canvas, section by
+   section, with what the walk itself leaves already subtracted, and checks every canvas text at its
+   element. Fix what it lists — `textMismatches` first, then `newDifferences` (position and size, then
+   colour) — and run it again, until it answers `clean: true`. Three rounds; whatever remains after the
+   third goes into BUILD.md and your summary by selector, with what you tried.
+4. BUILD.md: a `canvas sync` entry — the changes in plain words, `design_compare`'s last answer, the date.
+
+---
+
 # WHAT YOU DELIVER — 8-Phase Model
 
 ## Phase 1a: Read the Design System

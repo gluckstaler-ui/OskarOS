@@ -1,0 +1,9 @@
+# As FigCraft's own web build (apps/figcraft-web/.cargo/config.toml): with simd128 the glyph
+# rasterizer's SIMD code compiles for wasm SIMD instead of its larger scalar fallback.
+[target.wasm32-unknown-unknown]
+rustflags = ["-Ctarget-feature=+simd128"]
+
+# craft-fonts beside the FigCraft pin (UPSTREAM.md): FigCraft embeds its built-in faces from it, so the
+# canvas worker measures a missing font with the same fallback faces as the editor in the browser.
+[env]
+CRAFT_FONTS_DIR = { value = ".upstream/craft-fonts", relative = true }

@@ -13,6 +13,7 @@
  */
 
 import { NextResponse } from 'next/server'
+import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { readFile, writeFile, appendFile, mkdir } from 'fs/promises'
@@ -31,7 +32,10 @@ export async function POST(request: Request) {
     )
   }
 
-  const sessionDir = join(process.cwd(), 'public', sessionId)
+  const sessionDir = resolveSessionDir(sessionId)
+  if (!sessionDir) {
+    return NextResponse.json({ error: 'sessionId must be a session folder name' }, { status: 400 })
+  }
   // Resolve target — either filename or vibe slug.
   let filename = target
   if (!filename.endsWith('.html')) {
@@ -50,7 +54,10 @@ export async function POST(request: Request) {
     filename = match
   }
 
-  const filePath = join(sessionDir, filename)
+  const filePath = resolveSessionFile(sessionId, filename)
+  if (!filePath) {
+    return NextResponse.json({ error: 'target must be a file inside the session folder' }, { status: 400 })
+  }
   if (!existsSync(filePath)) {
     return NextResponse.json({ error: `file not found: ${filename}` }, { status: 404 })
   }

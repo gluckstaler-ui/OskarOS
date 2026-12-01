@@ -17,6 +17,7 @@ import type { CreativeBriefContent } from '@/lib/session'
 import { AssetsPanel } from '@/components/AssetsPanel'
 import { AdvancedMode, type AdvancedTab } from '@/components/AdvancedMode'
 import { VibesGallery, type VibeCardData } from '@/components/VibesGallery'
+import type { CanvasSessionStatus } from '@/lib/canvas/m3-types'
 import { CanvasPanel } from '@/components/CanvasPanel'
 import { LivePreviewWithDirector } from '@/components/studio/LivePreviewWithDirector'
 // Phase 2 Tier S (2026-04-30): agent-initiated user-facing UI.
@@ -26,6 +27,7 @@ import { AskUserModal } from '@/components/AskUserModal'
 // snackbar in the app uses). The parallel CDSnackbar component never
 // rendered properly. See components/SnackbarProvider.tsx case 'cd.snackbar'.
 import { ConversationPanel } from '@/components/ConversationPanel'
+import { parseConversationLog } from '@/lib/session-conversation'
 import { uploadChatImages } from '@/lib/chat-image-upload'
 import { DEFAULT_BRAIN, switchFromConfig, MODEL_SWITCH_PRESETS, type ModelSwitch } from '@/lib/models'
 import { subscribeApiEvents } from '@/lib/api-events-bus'
@@ -203,7 +205,9 @@ export default function Home() {
   const [layoutMode, setLayoutModeState] = useState<LayoutMode>('2-panel')
   useEffect(() => {
     const saved = localStorage.getItem('oskar-layout-mode')
-    if (saved === '2-panel' || saved === '3-panel' || saved === 'image' || saved === 'gallery') {
+    // '3-panel' is no longer a layout here: the STUDIO tab is the canvas page (/canvas/…, D9,
+    // Ralph 29 Nov), reached by a full page load, so a remembered '3-panel' opens as BRIEF.
+    if (saved === '2-panel' || saved === 'image' || saved === 'gallery') {
       setLayoutModeState(saved)
     }
   }, [])
@@ -384,6 +388,24 @@ export default function Home() {
   const [galleryCards, setGalleryCards] = useState<GalleryCard[] | null>(null)
   const galleryFetchRef = useRef<{ sessionId: string; ts: number } | null>(null)
   const galleryDirtyRef = useRef<boolean>(false)
+  const [canvasSessionStatus, setCanvasSessionStatus] = useState<CanvasSessionStatus | null>(null)
+
+  const refreshCanvasSessionStatus = useCallback(async (sid: string | null) => {
+    if (!sid) return
+    try {
+      const r = await fetch(`/api/canvas/status?sessionId=${encodeURIComponent(sid)}`, { cache: 'no-store' })
+      if (r.ok) setCanvasSessionStatus((await r.json()) as CanvasSessionStatus)
+    } catch {
+      /* non-fatal */
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!sessionId) return
+    if (layoutMode === 'gallery' || !canvasSessionStatus || canvasSessionStatus.sessionId !== sessionId) {
+      refreshCanvasSessionStatus(sessionId)
+    }
+  }, [sessionId, layoutMode, refreshCanvasSessionStatus])
 
   // Transform vibes into VibeCardData format for the gallery.
   //
@@ -435,7 +457,13 @@ export default function Home() {
           : { heading: 'system-ui', body: 'system-ui' }
 
         return {
-          id: `vibe-${card.vibeIndex}-${card.version}-${card.filename}`,
+          // id must be unique per FILE, not per basename: backup/ and other
+          // subfolders carry copies of the same filename, and the old
+          // `vibe-${vibeIndex}-${version}-${filename}` composite collided on
+          // them (duplicate React keys). htmlPath is the full relative path —
+          // unique, stable, opaque. If this changes, change the lookup in
+          // onVibeSelect (gallery branch) in the same edit.
+          id: card.htmlPath,
           name: card.name,
           heroImage: card.heroImage,
           // VibesGallery expects whoItsFor + mood as strings. When the
@@ -448,6 +476,12 @@ export default function Home() {
           colorNames,
           fonts,
           filename: card.filename,
+          page: (() => {
+            const prefix = sessionId ? `/${sessionId}/` : ''
+            return prefix && card.htmlPath.startsWith(prefix)
+              ? decodeURIComponent(card.htmlPath.slice(prefix.length))
+              : card.filename
+          })(),
         }
       })
     }
@@ -485,9 +519,15 @@ export default function Home() {
         colors,
         fonts,
         filename,
+        page: (() => {
+          const prefix = sessionId ? `/${sessionId}/` : ''
+          return prefix && vibe.htmlPath?.startsWith(prefix)
+            ? decodeURIComponent(vibe.htmlPath.slice(prefix.length))
+            : filename
+        })(),
       }
     })
-  }, [vibes, layoutMode, galleryCards])
+  }, [vibes, layoutMode, galleryCards, sessionId])
 
   // Scroll to top on mount to ensure vibe bar is visible below top bar
   useEffect(() => {
@@ -573,38 +613,11 @@ export default function Home() {
       // session.
       galleryDirtyRef.current = true
 
-      // Parse conversation from SESSION.md
+      // Parse conversation from SESSION.md using the single canonical parser
+      // shared with Image mode and Studio (/canvas) — supports Discovery Q&A,
+      // USER SESSION DATA, Conversation Log, and CD Activity entries.
       if (data.rawFiles?.session) {
-        const sessionMd = data.rawFiles.session
-        const conversationLog = sessionMd.split('## Conversation Log')[1] || ''
-
-        // Parse entries like:
-        //   #### CD → User | 06:18:32
-        //   #### User → CD | 06:18:32
-        //   #### CD | 2026-04-20 14:32:05      (new DATE + TIME format)
-        // The timestamp capture accepts an optional `YYYY-MM-DD ` prefix so
-        // historical sessions written before the format change still load.
-        const entryRegex = /####\s+(CD|User|COO)\s*(?:→|->)?\s*(User|CD)?\s*\|\s*((?:\d{4}-\d{2}-\d{2}\s+)?\d{2}:\d{2}:\d{2})\n([\s\S]*?)(?=####|$)/gi
-        const loadedMessages: ConversationMessage[] = []
-        let match
-
-        while ((match = entryRegex.exec(conversationLog)) !== null) {
-          const sender = match[1]
-          const time = match[3]
-          const content = match[4].trim()
-
-          // Skip empty or system entries
-          if (!content || content.startsWith('**Action:**')) continue
-
-          const role = sender === 'User' ? 'user' : 'assistant'
-          loadedMessages.push({
-            id: `loaded-${time}-${loadedMessages.length}`,
-            role,
-            content,
-            timestamp: new Date().toISOString()
-          })
-        }
-
+        const loadedMessages = parseConversationLog(data.rawFiles.session)
         if (loadedMessages.length > 0) {
           setMessages(loadedMessages)
           console.log('📝 Loaded', loadedMessages.length, 'messages from SESSION.md')
@@ -902,6 +915,37 @@ export default function Home() {
             }),
           ),
         )
+        // Auto-select the first gallery card if nothing is selected yet so the
+        // right-hand Gallery preview opens with a live page instead of an empty state.
+        if (data.cards.length > 0) {
+          const first = data.cards[0]
+          setSelectedVibe((prev) =>
+            prev
+              ? prev
+              : {
+                  id: first.htmlPath,
+                  name: first.name,
+                  category: '',
+                  headline: '',
+                  tagline: first.oneLiner || '',
+                  colors: first.colors
+                    ? [first.colors.primary, first.colors.secondary, first.colors.accent, first.colors.text].filter(
+                        (x): x is string => typeof x === 'string',
+                      )
+                    : [],
+                  typography: {
+                    heading: first.fonts?.heading || 'system-ui',
+                    body: first.fonts?.body || 'system-ui',
+                  },
+                  voiceSamples: [],
+                  htmlPath: first.htmlPath,
+                  heroImage: first.heroImage || undefined,
+                  audience: first.audience,
+                  mood: first.mood,
+                },
+          )
+          setSelectedVibeFile((prev) => prev || first.filename)
+        }
         galleryFetchRef.current = { sessionId, ts: Date.now() }
         galleryDirtyRef.current = false
       })
@@ -1149,7 +1193,7 @@ export default function Home() {
             // silently dropped and every build rendered the 4-stage ladder.
             const wireframeMode = mode === 'wireframes'
             const rows = enrichedRows && enrichedRows.length > 0
-              ? enrichedRows.map((r: { id: string; label?: string; thumb?: string; hasCritique?: boolean }) => ({
+              ? enrichedRows.map((r: { id: string; label?: string; thumb?: string; hasCritique?: boolean; twoStep?: boolean }) => ({
                   id: r.id,
                   label: typeof r.label === 'string' ? r.label : '',
                   thumb: typeof r.thumb === 'string' ? r.thumb : undefined,
@@ -1158,6 +1202,8 @@ export default function Home() {
                   // does; vibe route currently omits). Otherwise fall back
                   // to the mode tag.
                   hasCritique: typeof r.hasCritique === 'boolean' ? r.hasCritique : wireframeMode,
+                  // BUILD HTML from the canvas: Working / Done only (Ralph, 29 Nov)
+                  ...(r.twoStep ? { twoStep: true } : {}),
                 }))
               : target
                 ? [{ id: target, label: '', state: 'queued' as const, hasCritique: wireframeMode }]
@@ -1244,6 +1290,10 @@ export default function Home() {
                 if (m.card?.kind !== 'build') continue
                 const rows = m.card.rows
                 const idx = rows.findIndex((r, rowIdx) =>
+                  // the row id the job's progress events already use (vibe_failed matches it too);
+                  // BUILD HTML from the canvas reports by `target` only — without this its card never
+                  // reached Done (29 Nov)
+                  (typeof payload.target === 'string' && r.id === payload.target) ||
                   r.id === `vibe-${payload.vibeIndex}` ||
                   r.label === payload.vibeName ||
                   // Empty-label row case: first un-started row claims this
@@ -1621,6 +1671,13 @@ export default function Home() {
               },
             }
             setMessages((prev) => [...prev, cardMessage])
+            break
+          }
+          case 'design_system_ready':
+          case 'design_system_published':
+          case 'canvas_synced': {
+            refreshCanvasSessionStatus(sessionId)
+            galleryDirtyRef.current = true
             break
           }
           // WP-75 (Ralph 2026-05-10) — Descent Selection card. Variable-cap
@@ -3808,6 +3865,67 @@ export default function Home() {
     }
   }, [compactionEndpoint])
 
+  // STUDIO is the canvas page now (D9, Ralph 29 Nov): a full page load into /canvas/<session>/<page>,
+  // never client-side routing (FigCraft's editor runs in that page's own document). The page is the
+  // vibe picked in the Gallery (a card's Edit on Canvas, or the STUDIO pill on the highlighted card).
+  const openCanvasPage = useCallback(
+    (relPage: string) => {
+      if (!sessionId) return
+      window.location.assign(
+        `/canvas/${encodeURIComponent(sessionId)}/${relPage.split('/').map(encodeURIComponent).join('/')}?control`,
+      )
+    },
+    [sessionId],
+  )
+
+  const openDesignSystemCanvas = useCallback(
+    (fromPage?: string) => {
+      if (!sessionId) return
+      const q = fromPage ? `&from=${encodeURIComponent(fromPage)}` : ''
+      window.location.assign(`/canvas/${encodeURIComponent(sessionId)}/design-system?control${q}`)
+    },
+    [sessionId],
+  )
+
+  const handleDesignSystemSelected = useCallback(
+    (vibeSlug: string) => {
+      if (!sessionId || !vibeSlug) return
+      const lower = vibeSlug.toLowerCase()
+      const match =
+        canvasSessionStatus?.vibes.find(
+          (v) => v.filename.toLowerCase().includes(lower) || v.name.toLowerCase().includes(lower),
+        ) || null
+      const sourcePage = match?.page || (availableVibes.find((v) => v.filename.toLowerCase().includes(lower))?.filename ?? null)
+      if (!sourcePage) return
+      fetch('/api/canvas/design-system', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, sourcePage }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (res?.ok) refreshCanvasSessionStatus(sessionId)
+        })
+        .catch(() => {})
+    },
+    [sessionId, canvasSessionStatus, availableVibes, refreshCanvasSessionStatus],
+  )
+
+  // The STUDIO pill: the vibe the Gallery highlights (selectedVibe — one selection, the one you see),
+  // never a guess. With nothing picked it lands on the Gallery to pick one (CD found the old door read
+  // a second state, selectedVibeFile, and fell back to the newest file: a lottery in a 142-page session).
+  const openCanvas = useCallback(() => {
+    if (!sessionId) return
+    const prefix = `/${sessionId}/`
+    const path = selectedVibe?.htmlPath || availableVibes.find((x) => x.filename === selectedVibeFile)?.htmlPath
+    const rel = path?.startsWith(prefix) ? decodeURIComponent(path.slice(prefix.length)) : ''
+    if (!rel) {
+      setLayoutMode('gallery')
+      return
+    }
+    openCanvasPage(rel)
+  }, [sessionId, selectedVibe, availableVibes, selectedVibeFile, setLayoutMode, openCanvasPage])
+
   return (
     <div style={{
       width: '100vw',
@@ -3863,7 +3981,7 @@ export default function Home() {
               }}
             />
           }
-          tabs={<StudioTabs layoutMode={layoutMode} onLayoutChange={setLayoutMode} theme={theme} />}
+          tabs={<StudioTabs layoutMode={layoutMode} onLayoutChange={(m) => (m === '3-panel' ? openCanvas() : setLayoutMode(m))} theme={theme} />}
           right={<StudioRightActions />}
         />
       </div>
@@ -3901,13 +4019,16 @@ export default function Home() {
           // (2026-04-18) Chat column — shared conversation with Studio Briefing.
           // Same `messages` array, same bridge. One CD, one log.
           chatMessages={messages}
-          onAppendUserMessage={(content) =>
+          currentModel={currentModel}
+          onDesignSystemSelected={handleDesignSystemSelected}
+          onAppendUserMessage={(content, images) =>
             setMessages((prev) => [
               ...prev,
               {
                 id: `img-user-${Date.now()}`,
                 role: 'user',
                 content,
+                images,
                 timestamp: new Date().toISOString(),
               },
             ])
@@ -3977,9 +4098,8 @@ export default function Home() {
                   return
                 }
                 if (galleryCards) {
-                  const card = galleryCards.find(
-                    (c) => `vibe-${c.vibeIndex}-${c.version}-${c.filename}` === id,
-                  )
+                  // Same contract as vibeCards' id above: htmlPath IS the id.
+                  const card = galleryCards.find((c) => c.htmlPath === id)
                   if (card) {
                     setSelectedVibe({
                       id,
@@ -4007,6 +4127,10 @@ export default function Home() {
               }}
               onVibeDelete={requestVibeDelete}
               title="Vibes"
+              canvasStatus={canvasSessionStatus}
+              onEditOnCanvas={openCanvasPage}
+              onGenerateDesignSystem={(p) => openDesignSystemCanvas(p)}
+              onOpenDesignSystem={() => openDesignSystemCanvas()}
             />
           </div>
 
@@ -4026,7 +4150,7 @@ export default function Home() {
               title={selectedVibe ? `Preview: ${selectedVibe.name}` : undefined}
               surface="gallery"
               emptyMessage={
-                vibes.length > 0 ? 'Select a vibe to preview' : 'No vibes generated yet'
+                vibeCards.length > 0 ? 'Select a vibe to preview' : 'No vibes generated yet'
               }
             />
           </div>
@@ -4131,6 +4255,7 @@ export default function Home() {
             // directly, because it lets CD orchestrate the build via
             // her normal MCP path (and write the proper audit trail).
             onTriggerBuildAll={() => handleSend('Build all vibes — looks good.')}
+            onDesignSystemSelected={handleDesignSystemSelected}
             // Bug M (Ralph 2026-05-04): CD's actual model on the wire
             // for the input-bar badge. CLI mode populates this from
             // Claude CLI's system/init event via chat-stream's model_info

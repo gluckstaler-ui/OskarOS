@@ -5,6 +5,18 @@ node_modules/
 .next/
 out/
 
+# Craft (Rust → WebAssembly): build output and the pinned upstream checkouts (recreated by craft/build.sh)
+/craft/**/target/
+/craft/.upstream/
+# craft/update.sh (the Upstream card's Update): the previous build, its log, its lock
+/craft/.prev/
+/craft/.update.log
+/craft/.update.lock/
+# the design module craft/build.sh writes for the canvas worker (28 MB; shipped by deploy-server.sh, like .next)
+/scripts/craft/
+# the Camera Raw module craft/build.sh image writes for Node (the hub's saves; shipped by deploy-server.sh)
+/scripts/craft-image/
+
 # Test output
 coverage/
 playwright-report/
@@ -36,6 +48,8 @@ public/*
 !public/debug.html
 !public/lumberjack-watch.html
 !public/Order66.mp3
+!public/favicons/
+!public/favicons/*.svg
 
 # Build artifacts
 *.tsbuildinfo

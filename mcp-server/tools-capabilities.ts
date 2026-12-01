@@ -336,6 +336,48 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
     },
   },
 
+  // ── Tier B: Camera Raw (work package CR, 2026-12-01) ─────────────────
+  {
+    name: 'image_inspect',
+    description:
+      'Read a photo before you grade it: size, luminance percentiles (p1 p5 median p95 p99, 0–255), ' +
+      'channel means, highlight/shadow clipping and a 16-bin luminance histogram. For a photo made in ' +
+      'Camera Raw it also returns the photo it was made from and the settings. Writes nothing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filename: { type: 'string', description: 'A photo in the session folder.' },
+      },
+      required: ['filename'],
+    },
+  },
+  {
+    name: 'image_camera_raw',
+    description:
+      "PhotoCraft's Camera Raw filter (Photoshop's mini-Lightroom) on a photo, at full size: saves " +
+      '<stem>-cr.<ext> beside it (never over it), adds it to IMAGES.md as B-ROLL and records the settings ' +
+      'in LINEAGE.json, so the user can open it in IMAGE › CAMERA RAW and go on. A tone or colour ' +
+      'correction is this tool, not a Nano generation. `settings` = only the controls you change ' +
+      '(the rest stay at rest): exposure (stops −5…5), contrast, highlights, shadows, whites, blacks, ' +
+      'texture, clarity, dehaze, vibrance, saturation, temperature, tint (−100…100); curveHighlights/' +
+      'curveLights/curveDarks/curveShadows (−100…100); pointCurve / pointCurveRed / pointCurveGreen / ' +
+      'pointCurveBlue ([[in,out],…] 0–255, 2–16 points, inputs rising); hslHue/hslSat/hslLum (8 values: ' +
+      'reds oranges yellows greens aquas blues purples magentas, −100…100); gradeShadows/gradeMidtones/' +
+      'gradeHighlights/gradeGlobal ({hue 0–360, sat 0–100, lum −100…100}), gradeBlending, gradeBalance; ' +
+      'sharpenAmount (0–150), sharpenRadius (0.5–3), noiseLuminance, noiseColor; vignetteAmount (−100…100), ' +
+      'grainAmount; shadowTint, calibrationHue/calibrationSat ([r,g,b]). Read image_inspect first; ' +
+      'pass `replace` (a -cr file of this photo) to render that one again with new settings.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filename: { type: 'string', description: 'The original photo in the session folder (for a re-grade: the photo the -cr file was made from).' },
+        settings: { type: 'object', description: "craft-develop's Camera Raw settings (camelCase), only the controls you change." },
+        replace: { type: 'string', description: 'Optional: an earlier Camera Raw save of this photo to update instead of writing a new file.' },
+      },
+      required: ['filename', 'settings'],
+    },
+  },
+
   // ── Tier B: vibe_diff ────────────────────────────────────────────────
   {
     name: 'vibe_diff',
@@ -574,6 +616,52 @@ export async function callCapabilityTool(
         text: `image_ops ${operation} → ${summary}`,
         isError: false,
       }
+    }
+
+    case 'image_inspect': {
+      const filename = String(args.filename || '').trim()
+      if (!filename) return { text: 'Error: filename required', isError: true }
+      const r = await postJson<{
+        ok: boolean
+        error?: string
+        inspect?: {
+          width: number; height: number; measured: { width: number; height: number }
+          luminance: { p1: number; p5: number; median: number; p95: number; p99: number }
+          mean: { r: number; g: number; b: number }
+          clipping: { highlights: { any: number; all: number }; shadows: { any: number; all: number } }
+          histogram16: number[]
+        }
+        cameraRaw?: { parentImage?: string; settings?: object } | null
+      }>('/api/mcp/image-ops', { sessionId, filename, operation: 'inspect' })
+      if (!r.ok) return { text: `image_inspect failed: ${r.error}`, isError: true }
+      if (!r.body?.ok || !r.body.inspect) return { text: `image_inspect error: ${r.body?.error}`, isError: true }
+      const i = r.body.inspect
+      const p = (v: number) => `${(v * 100).toFixed(2)} %`
+      const lines = [
+        `${filename}: ${i.width} × ${i.height} (${((i.width * i.height) / 1e6).toFixed(1)} MP), measured on ${i.measured.width} × ${i.measured.height}`,
+        `luminance 0–255: p1 ${i.luminance.p1} · p5 ${i.luminance.p5} · median ${i.luminance.median} · p95 ${i.luminance.p95} · p99 ${i.luminance.p99}`,
+        `mean R ${i.mean.r} G ${i.mean.g} B ${i.mean.b}`,
+        `clipping: highlights ${p(i.clipping.highlights.any)} (a channel at 255), ${p(i.clipping.highlights.all)} (all three); shadows ${p(i.clipping.shadows.any)} / ${p(i.clipping.shadows.all)}`,
+        `luminance histogram, 16 bins dark → light, % of pixels: ${i.histogram16.join(' ')}`,
+      ]
+      if (r.body.cameraRaw) lines.push(`made in Camera Raw from ${r.body.cameraRaw.parentImage} with ${JSON.stringify(r.body.cameraRaw.settings)}`)
+      return { text: lines.join('\n'), isError: false }
+    }
+
+    case 'image_camera_raw': {
+      const filename = String(args.filename || '').trim()
+      if (!filename || !args.settings || typeof args.settings !== 'object') {
+        return { text: 'Error: filename + settings required', isError: true }
+      }
+      const r = await postJson<{
+        ok: boolean
+        outputs?: { filename: string; dimensions: string; sizeKB: number }[]
+        error?: string
+      }>('/api/mcp/image-ops', { sessionId, filename, operation: 'camera-raw', params: { settings: args.settings, replace: args.replace } })
+      if (!r.ok) return { text: `image_camera_raw failed: ${r.error}`, isError: true }
+      if (!r.body?.ok) return { text: `image_camera_raw error: ${r.body?.error}`, isError: true }
+      const o = (r.body.outputs || [])[0]
+      return { text: `image_camera_raw → ${o?.filename} (${o?.dimensions || '?'}, ${o?.sizeKB}KB). Check it with image_inspect.`, isError: false }
     }
 
     case 'vibe_diff': {

@@ -1,0 +1,13 @@
+[package]
+name = "spike-photo"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+photocraft-geom = { path = "../../.upstream/photocraft/crates/geom" }
+photocraft-compose = { path = "../../.upstream/photocraft/crates/compose" }
+photocraft-doc = { path = "../../.upstream/photocraft/crates/doc" }
+photocraft-algo = { path = "../../.upstream/photocraft/crates/algo" }
+
+[profile.release]
+opt-level = 3

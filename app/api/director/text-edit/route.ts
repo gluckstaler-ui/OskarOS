@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'fs/promises'
 import { appendFileSync } from 'fs'
 import path from 'path'
 import { applyDirectorEdits } from '@/lib/director-surgery'
+import { resolveSessionFile } from '@/lib/session-paths'
 
 // TEMP live-debug (2026-06-22): capture what the REAL canvas sends to disk so we
 // can diagnose the butchering without a browser. Remove once root cause is found.
@@ -43,11 +44,9 @@ export async function POST(req: NextRequest) {
     // e.g. "Old_Vibes/vibe-11.html") — `parseHtmlPath` already decoded it.
     // Both must stay inside public/<session>/: '../db/crm.db' as pageFilename,
     // or '..' as sessionId, would otherwise read and overwrite any file the
-    // server can reach (Step 1.2, 2026-11-22).
-    const publicRoot = path.resolve(process.cwd(), 'public')
-    const sessionRoot = path.resolve(publicRoot, String(sessionId))
-    const htmlPath = path.resolve(sessionRoot, String(pageFilename))
-    if (!sessionRoot.startsWith(publicRoot + path.sep) || !htmlPath.startsWith(sessionRoot + path.sep)) {
+    // server can reach (Step 1.2, 2026-11-22; shared helper since 2026-11-29).
+    const htmlPath = resolveSessionFile(sessionId, pageFilename)
+    if (!htmlPath) {
       return NextResponse.json(
         { error: 'pageFilename must be a file inside the session folder' },
         { status: 400 }

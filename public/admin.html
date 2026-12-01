@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OskarOS | Admin Dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="/favicons/oskar-admin.svg">
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -429,8 +430,11 @@
 
                     </div>
 
-                    <!-- COL 3 · Agents list (same width as COL 2 sidecars) -->
-                    <div class="bento-card flex flex-col overflow-hidden min-h-0">
+                    <!-- COL 3 · Agents list (same width as COL 2 sidecars), and under it
+                         UPSTREAM (decision D6, Ralph 2026-11-29): opening Settings checks
+                         FigCraft and PhotoCraft against our pins and lists what changed on main. -->
+                    <div class="flex flex-col gap-[var(--gap-app)] overflow-hidden min-h-0">
+                    <div class="bento-card shrink-0 flex flex-col overflow-hidden max-h-[45%]">
                         <div class="p-4 border-b border-border shrink-0 flex items-center justify-between">
                             <span class="text-xs font-bold uppercase tracking-wider text-primary font-mono flex items-center gap-2">
                                 <i data-lucide="cpu" width="14" class="text-accent"></i>
@@ -438,9 +442,30 @@
                             </span>
                             <span id="settings-agents-count" class="text-[10px] font-mono text-secondary">—</span>
                         </div>
-                        <div id="settings-agent-list" class="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
+                        <div id="settings-agent-list" class="min-h-0 overflow-y-auto p-2 flex flex-col gap-1">
                             <div class="text-center py-8 text-secondary text-xs italic">Loading…</div>
                         </div>
+                    </div>
+
+                    <div class="bento-card flex-1 min-h-0 flex flex-col overflow-hidden">
+                        <div class="p-4 border-b border-border shrink-0 flex items-center justify-between">
+                            <span class="text-xs font-bold uppercase tracking-wider text-primary font-mono flex items-center gap-2">
+                                <i data-lucide="git-compare" width="14" class="text-accent"></i>
+                                Upstream
+                            </span>
+                            <span class="flex items-center gap-2">
+                                <span id="up-checked" class="text-[10px] font-mono text-secondary">—</span>
+                                <button onclick="upstreamLoad(true)" class="text-secondary hover:text-primary" title="Check GitHub again now">
+                                    <i data-lucide="refresh-cw" width="11"></i>
+                                </button>
+                            </span>
+                        </div>
+                        <div id="up-body" class="flex-1 min-h-0 overflow-y-auto">
+                            <div class="text-center py-8 text-secondary text-xs italic">Checking…</div>
+                        </div>
+                        <!-- the running or the last update (craft/update.sh via /api/admin/upstream/update) -->
+                        <div id="up-run" class="hidden shrink-0 border-t border-border p-3 flex-col gap-1.5 text-[10px] font-mono"></div>
+                    </div>
                     </div>
 
                     <!-- COL 4 · Agent file preview + MCP messages (fills remaining space) -->
@@ -1206,9 +1231,12 @@
             if (view !== 'settings' && typeof syncStopPoll === 'function') {
                 syncStopPoll();
             }
+            if (view !== 'settings' && typeof upStopPoll === 'function') {
+                upStopPoll();
+            }
 
             // Per-view post-switch hooks
-            if (view === 'settings') { renderAgentsOverview(); waStartPoll(); syncStartPoll(); mailCardLoad(); }
+            if (view === 'settings') { renderAgentsOverview(); waStartPoll(); syncStartPoll(); mailCardLoad(); upstreamLoad(false); }
 
             // Remember view so reload restores it (per-page key so admin and
             // crm don't bounce each other on boot).
@@ -2060,6 +2088,135 @@
             dot.style.background = colors[color] || colors.grey;
             lbl.textContent = label;
         }
+        // ====================================================================
+        // D6 · UPSTREAM card (Settings, under Agents). Ralph 2026-11-29: "Opening
+        // the settings page does the check and lists what has changed in the
+        // master codebase." GET /api/admin/upstream compares our pins
+        // (craft/build.sh) with GitHub's main; the answer is kept 5 minutes,
+        // ↻ asks for a fresh check. Taking an update is a work item (craft/UPSTREAM.md).
+        // ====================================================================
+        const UP_DOT = { grey: '#52525b', amber: '#f59e0b', green: '#22c55e', red: '#f43f5e' };
+        const upDay = (iso) => iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—';
+        const upNum = (n) => Number(n || 0).toLocaleString('en-US');
+
+        function upstreamRepoHtml(r) {
+            const name = `<a href="https://github.com/${escapeHtml(r.repo)}" target="_blank" rel="noopener" class="text-[11px] uppercase tracking-wide text-primary font-bold hover:underline">${escapeHtml(r.name)}</a>`;
+            if (r.error) {
+                return `<div class="px-3 py-3 border-b border-border flex flex-col gap-1 text-[10px] font-mono">
+                    <div class="flex items-center justify-between">${name}<span class="flex items-center gap-1.5 text-secondary"><span class="inline-block w-2 h-2 rounded-full" style="background:${UP_DOT.red}"></span>no answer</span></div>
+                    <div class="leading-snug" style="color:${UP_DOT.red}">${escapeHtml(r.error)}</div></div>`;
+            }
+            const fresh = r.ahead === 0;
+            const state = fresh ? 'up to date' : r.status === 'diverged' ? 'pin not on main' : `${upNum(r.ahead)} new`;
+            const dot = fresh ? UP_DOT.green : r.status === 'diverged' ? UP_DOT.red : UP_DOT.amber;
+            const kv = (k, v, title) => `<span class="uppercase text-secondary">${k}</span><span class="text-primary min-w-0"${title ? ` title="${escapeHtml(title)}"` : ''}>${v}</span>`;
+            // A release is "new" when it holds commits our pin lacks and came out after the pin;
+            // an older one can still carry a few release-branch commits, so it says "older".
+            const relWord = !r.release ? '' : r.release.taken ? 'in pin'
+                : (r.release.date && r.pin.date && r.release.date < r.pin.date) ? 'older'
+                : `<span style="color:${UP_DOT.amber}">new</span>`;
+            const rel = r.release
+                ? kv('Release', `<a href="${escapeHtml(r.release.url)}" target="_blank" rel="noopener" class="hover:underline">${escapeHtml(r.release.tag)}</a> · ${upDay(r.release.date)} · ${relWord}`,
+                    r.release.taken ? 'our pin has every commit of this release' : `${r.release.newCommits} commits of this release aren't in our pin`)
+                : '';
+            const changed = fresh ? '' : kv('Changed', `<a href="${escapeHtml(r.compareUrl)}" target="_blank" rel="noopener" class="underline decoration-dotted underline-offset-2 hover:decoration-solid">${upNum(r.files)}${r.filesCapped ? '+' : ''} files +${upNum(r.additions)} −${upNum(r.deletions)}</a>`, 'Open the comparison on GitHub');
+            const overlap = r.patchOverlap && r.patchOverlap.length
+                ? `<span class="uppercase text-secondary">Patches</span><span class="min-w-0 leading-snug" style="color:${UP_DOT.amber}" title="Files our patches change that changed upstream:\n${escapeHtml(r.patchOverlap.join('\n'))}">${r.patchOverlap.length} touched: ${escapeHtml(r.patchOverlap.map(f => f.split('/').pop()).join(', '))}</span>`
+                : '';
+            const rows = r.commits.map(c => `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener" title="${escapeHtml(c.sha + ' · ' + c.title)}" class="flex gap-2 py-[3px] text-[10.5px] leading-snug text-secondary hover:text-primary"><span class="font-mono shrink-0 w-[38px]">${upDay(c.date)}</span><span class="truncate text-primary">${escapeHtml(c.title)}</span></a>`).join('');
+            const more = r.commitsListed < r.ahead
+                ? `<a href="${escapeHtml(r.compareUrl)}" target="_blank" rel="noopener" class="py-1 text-[10px] font-mono text-secondary hover:text-primary">GitHub lists the newest ${upNum(r.commitsListed)} of ${upNum(r.ahead)} · all ↗</a>`
+                : '';
+            const key = r.repo.split('/')[1];
+            const how = key === 'figcraft'
+                ? `Fetch ${r.head.sha}, rebuild the editor and the design module, run the update check. The new build is kept only if the check passes; otherwise the old pin and build come back. About 10 minutes.`
+                : `Move PhotoCraft's pin to ${r.head.sha}. Nothing is built from PhotoCraft yet, so nothing else changes.`;
+            const update = (fresh || r.status === 'diverged') ? ''
+                : `<button onclick="upstreamUpdate('${key}','${escapeHtml(r.head.sha)}')" ${upRunning ? 'disabled' : ''} title="${escapeHtml(how)}" class="mt-1 w-full px-2 py-1 rounded border border-border bg-bg-app hover:bg-bg-hover text-primary text-[10px] font-mono uppercase disabled:opacity-40 disabled:cursor-not-allowed">${upRunning ? 'Updating…' : `Update to <span class="normal-case">${escapeHtml(r.head.sha)}</span>`}</button>`;
+            return `<div class="flex flex-col border-b border-border last:border-b-0">
+                <div class="px-3 pt-3 pb-2 flex flex-col gap-1.5 text-[10px] font-mono">
+                    <div class="flex items-center justify-between">${name}<span class="flex items-center gap-1.5 text-secondary"><span class="inline-block w-2 h-2 rounded-full" style="background:${dot}"></span>${state}</span></div>
+                    <div class="grid grid-cols-[52px_1fr] gap-x-2 gap-y-0.5">
+                        ${kv('Pin', `${escapeHtml(r.pin.sha)} · ${upDay(r.pin.date)}`, 'craft/build.sh')}
+                        ${kv('Main', `${escapeHtml(r.head.sha)} · ${upDay(r.head.date)}`)}
+                        ${rel}${changed}${overlap}
+                    </div>
+                    ${update}
+                </div>
+                ${fresh ? '' : `<div class="max-h-[168px] overflow-y-auto px-3 pb-2 flex flex-col">${rows}${more}</div>`}
+            </div>`;
+        }
+
+        // ── Update: craft/update.sh runs as its own process; the card follows its log ──
+        var upRunning = false;     // var: switchView('settings') can run before this line on boot
+        var upPollTimer = null;
+        const upClock = (iso) => iso ? `${upDay(iso)} ${new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })}` : '';
+        const upName = (k) => k === 'photocraft' ? 'PhotoCraft' : 'FigCraft';
+
+        function upRunRender(d) {
+            const el = document.getElementById('up-run');
+            if (!el) return;
+            const show = (html) => { el.innerHTML = html; el.classList.remove('hidden'); el.classList.add('flex'); };
+            if (d.error) return show(`<div style="color:${UP_DOT.red}">${escapeHtml(d.error)}</div>`);
+            const r = d.run;
+            if (!d.available || !r) { el.classList.add('hidden'); el.classList.remove('flex'); return; }
+            const tail = (n) => `<pre class="text-[9px] leading-tight max-h-24 overflow-hidden whitespace-pre-wrap break-all m-0" style="color:var(--text-secondary);opacity:.75">${escapeHtml(r.tail.slice(-n).join('\n'))}</pre>`;
+            if (d.running) {
+                const secs = r.startedAt ? Math.max(0, Math.round((Date.now() - Date.parse(r.startedAt)) / 1000)) : 0;
+                return show(`<div class="flex items-center justify-between text-primary"><span class="flex items-center gap-1.5"><span class="animate-spin inline-flex"><i data-lucide="refresh-cw" width="11"></i></span>Updating ${upName(r.repo)} ${escapeHtml(r.from || '')} → ${escapeHtml(r.to || '')}</span><span class="text-secondary tabular-nums">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</span></div>
+                    <div class="text-secondary">${escapeHtml(r.phase || 'starting…')}</div>${tail(3)}`);
+            }
+            const ok = r.exitCode === 0;
+            const sizes = r.tail.filter(l => /^(editor \(Brotli\)|design module):/.test(l)).map(l => `<div class="text-secondary">${escapeHtml(l)}</div>`).join('');
+            return show(`<div class="flex items-center justify-between gap-2"><span class="flex items-center gap-1.5 text-primary"><span class="inline-block w-2 h-2 rounded-full" style="background:${ok ? UP_DOT.green : UP_DOT.red}"></span>Last update</span><span class="text-secondary">${upClock(r.endedAt)}</span></div>
+                ${ok ? `<div class="text-primary">${upName(r.repo)} ${escapeHtml(r.from || '')} → ${escapeHtml(r.to || '')} kept</div>${sizes}`
+                     : `<div style="color:${UP_DOT.red}" class="leading-snug">${upName(r.repo)} stays at ${escapeHtml(r.from || '')}: ${escapeHtml(r.failed || 'the update stopped')}</div><div class="text-secondary">log: craft/.update.log</div>`}`);
+        }
+
+        async function upPoll() {
+            clearTimeout(upPollTimer);
+            try {
+                const d = await (await fetch('/api/admin/upstream/update', { cache: 'no-store' })).json();
+                const was = upRunning;
+                upRunning = !!d.running;
+                upRunRender(d);
+                lucide.createIcons();
+                if (upRunning) upPollTimer = setTimeout(upPoll, 2000);
+                if (was !== upRunning) upstreamLoad(!upRunning);   // buttons follow; a finished run gets a fresh check
+            } catch (err) {
+                console.error('[settings] update status failed:', err);
+            }
+        }
+        function upStopPoll() { clearTimeout(upPollTimer); upPollTimer = null; }
+
+        async function upstreamUpdate(repo, sha) {
+            const res = await fetch(`/api/admin/upstream/update?repo=${encodeURIComponent(repo)}&sha=${encodeURIComponent(sha)}`, { method: 'POST' });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) { upRunRender({ error: d.error || `update refused (${res.status})` }); return; }
+            upPoll();
+        }
+
+        async function upstreamLoad(fresh) {
+            const body = document.getElementById('up-body');
+            const meta = document.getElementById('up-checked');
+            if (!body || !meta) return;
+            if (!upPollTimer && !fresh) upPoll();   // opening Settings: show a running or the last update
+            meta.textContent = 'checking…';
+            try {
+                const res = await fetch('/api/admin/upstream' + (fresh ? '?fresh=1' : ''), { cache: 'no-store' });
+                if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+                const d = await res.json();
+                meta.textContent = 'checked ' + new Date(d.checkedAt).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+                body.innerHTML = d.pinsFile
+                    ? d.repos.map(upstreamRepoHtml).join('')
+                    : `<div class="p-3 text-[11px] text-secondary leading-snug">${escapeHtml(d.note)}</div>`;
+            } catch (err) {
+                console.error('[settings] upstream check failed:', err);
+                meta.textContent = 'check failed';
+                body.innerHTML = `<div class="p-3 text-[11px] leading-snug" style="color:${UP_DOT.red}">${escapeHtml(err.message)}</div>`;
+            }
+        }
+
         async function mailCardLoad() {
             try {
                 const res = await fetch('/api/admin/settings/mail');

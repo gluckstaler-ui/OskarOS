@@ -1,0 +1,3 @@
+figcraft-engine = { path = "/private/tmp/claude-501/-Users-ralphlengler-OskarOS/d9b68861-5933-46cb-932c-e16b624966dd/scratchpad/figcraft-src/repo/crates/engine" }
+figcraft-render = { path = "/private/tmp/claude-501/-Users-ralphlengler-OskarOS/d9b68861-5933-46cb-932c-e16b624966dd/scratchpad/figcraft-src/repo/crates/render" }
+figcraft-format = { path = "/private/tmp/claude-501/-Users-ralphlengler-OskarOS/d9b68861-5933-46cb-932c-e16b624966dd/scratchpad/figcraft-src/repo/crates/format" }

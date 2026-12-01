@@ -192,6 +192,9 @@ export const CD_ALLOWED_TOOLS = [
   // Capability tools (Phase 2 — Tier B)
   `mcp__${MCP_SERVER_NAME}__image_ops`,
   `mcp__${MCP_SERVER_NAME}__vibe_diff`,
+  // Camera Raw (work package CR, 2026-12-01) — also in mcp-server/tools.ts CD list (the two stay in sync)
+  `mcp__${MCP_SERVER_NAME}__image_inspect`,
+  `mcp__${MCP_SERVER_NAME}__image_camera_raw`,
   // Bus tools — shared cross-agent comms (factored to ORCHESTRATOR_BASIC_TOOLS
   // above; mirror of mcp-server/tools.ts ORCHESTRATOR_BASIC). One source of
   // truth for the six bus tools every agent inherits.
@@ -216,6 +219,17 @@ export const CD_ALLOWED_TOOLS = [
   // note: a submit tool missing from EITHER allowlist is spawn-rejected → the
   // bridge sees zero tool calls → "no draft from agent").
   `mcp__${MCP_SERVER_NAME}__suggest_reply`,
+  // the canvas (F3.4 + asset/library mutations): read & edit canvas layers, assets, variables, styles, and libraries.
+  // Mirrors mcp-server/tools.ts (the advertise filter); both gates, same commit.
+  `mcp__${MCP_SERVER_NAME}__design_changes`,
+  `mcp__${MCP_SERVER_NAME}__design_context`,
+  `mcp__${MCP_SERVER_NAME}__design_compare`,
+  `mcp__${MCP_SERVER_NAME}__design_audit`,
+  `mcp__${MCP_SERVER_NAME}__canvas_open`,
+  `mcp__${MCP_SERVER_NAME}__canvas_inspect_assets`,
+  `mcp__${MCP_SERVER_NAME}__canvas_edit`,
+  `mcp__${MCP_SERVER_NAME}__canvas_place_image`,
+  `mcp__${MCP_SERVER_NAME}__canvas_library_sync`,
   // ── Claude Code built-in tools (Ralph 2026-05-06) ─────────────────────
   // Not MCP tools — Claude Code's own tool surface. Without these in the
   // allowlist, CD can't `Read`/`Write`/`Edit` files directly, can't run
@@ -273,6 +287,17 @@ export const WEBDEV_ALLOWED_TOOLS = [
   // WEBDEV_ALLOWED. Add to BOTH files in the same commit; the advertise
   // filter and the spawn-flag allowlist are independent gates.
   `mcp__${MCP_SERVER_NAME}__submit_critique`,
+  // the canvas (F3.4 + asset/library mutations): read & edit canvas layers, assets, variables, styles, and libraries.
+  // Mirrors mcp-server/tools.ts (the advertise filter); both gates, same commit.
+  `mcp__${MCP_SERVER_NAME}__design_changes`,
+  `mcp__${MCP_SERVER_NAME}__design_context`,
+  `mcp__${MCP_SERVER_NAME}__design_compare`,
+  `mcp__${MCP_SERVER_NAME}__design_audit`,
+  `mcp__${MCP_SERVER_NAME}__canvas_open`,
+  `mcp__${MCP_SERVER_NAME}__canvas_inspect_assets`,
+  `mcp__${MCP_SERVER_NAME}__canvas_edit`,
+  `mcp__${MCP_SERVER_NAME}__canvas_place_image`,
+  `mcp__${MCP_SERVER_NAME}__canvas_library_sync`,
   // Bus tools — shared cross-agent comms (see ORCHESTRATOR_BASIC_TOOLS above).
   // Doctrine — WebDev notifies CD at start/verify/complete and drains its own
   // inbox at turn start. Without these, WebDev was a fire-and-forget subprocess.

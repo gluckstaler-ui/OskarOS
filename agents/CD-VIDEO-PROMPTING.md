@@ -29,7 +29,7 @@ Frames OR ingredients, never both (Omni then treats an ingredient as the last fr
 - **Extend:** continues the video at its end. The result is the whole video plus the new part (≤ 40 s in all). Optional ingredient images (`<IMAGE_REF_0>`) can enter the scene.
 - **Edit:** one change to a video of ≤ 10 s; keeps its length and ratio. Optional ingredient images (what to add).
 
-**Not in the prompt:** ratio, resolution, length, thinking level are set in the tab. Don't write "16:9", "8 seconds" or "4K" into the prompt — at best ignored, at worst they fight the setting (a prompt saying "8 seconds" in a 10 s video leaves 2 s unplanned).
+**Not in the prompt:** ratio, length and thinking level are set in the tab; Oskar always renders 720p. Don't write "16:9", "8 seconds" or "4K" into the prompt — at best ignored, at worst they fight the setting (a prompt saying "8 seconds" in a 10 s video leaves 2 s unplanned).
 
 ---
 
@@ -92,7 +92,7 @@ Name each ingredient by its tag: `<IMAGE_REF_0>`, `<IMAGE_REF_1>`, `<VIDEO_REF_0
 - Edit takes videos ≤ 10 s; extend takes uploads ≤ 30 s.
 - English dialogue works best; other languages vary — keep lines short.
 - Named celebrities and franchise characters are blocked by Google's filter (support code 35561575). Describe the look instead of naming them.
-- **Takes:** the same take (seed) only repeats a video exactly. One changed word gives a different video. When the user is on "Take: Same as …" and asks for a better prompt, tell them a changed prompt makes a new take — and that only a higher resolution keeps the take.
+- **Takes:** the same take (seed) only repeats a video exactly. One changed word gives a different video. When the user is on "Take: Same as …" and asks for a better prompt, tell them a changed prompt makes a new take.
 
 ---
 

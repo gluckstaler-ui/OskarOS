@@ -26,6 +26,9 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'OskarOS - Booking Pages That Don\'t Look Like Booking Pages',
   description: 'AI-powered creative team for your brand',
+  icons: {
+    icon: [{ url: '/favicons/oskar-firn.svg', type: 'image/svg+xml' }],
+  },
 }
 
 export default function RootLayout({

@@ -1,0 +1,91 @@
+#!/bin/bash
+# Takes an upstream update (decision D6). Started by admin › Settings › Upstream › Update, or by hand;
+# runs on the MacBook only, where Rust is.
+#   craft/update.sh figcraft <sha>    fetch → new pin → rebuild the editor and the design module →
+#                                     craft/design/test/update-check.cjs → keep it, or put the old pin and
+#                                     the old build back
+#   craft/update.sh photocraft <sha>  fetch → new pin (Camera Raw's craft-libs rev moves by hand, see UPSTREAM.md)
+# The admin route writes the output to craft/.update.log; craft/.update.lock/ exists while a run lasts.
+# The last line is always `__UPDATE_DONE__ <code>` (0 = kept).
+set -uo pipefail
+cd "$(dirname "$0")"
+
+repo="${1:-}"; new="${2:-}"
+case "$repo" in
+  figcraft) var=FIGCRAFT_PIN; name=FigCraft ;;
+  photocraft) var=PHOTOCRAFT_PIN; name=PhotoCraft ;;
+  *) echo "usage: craft/update.sh figcraft|photocraft <sha>"; echo "__UPDATE_DONE__ 2"; exit 2 ;;
+esac
+if ! [[ "$new" =~ ^[0-9a-f]{7}$ ]]; then echo "error: the new pin is 7 hex digits"; echo "__UPDATE_DONE__ 2"; exit 2; fi
+if ! mkdir .update.lock 2>/dev/null; then echo "error: an update is already running (craft/.update.lock)"; echo "__UPDATE_DONE__ 3"; exit 3; fi
+echo $$ > .update.lock/pid
+trap 'rm -rf .update.lock' EXIT
+
+old=$(sed -n "s/^$var=\([0-9a-f]\{7\}\).*/\1/p" build.sh)
+echo "UPDATE $repo $old $new $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if [ -z "$old" ]; then echo "FAILED: no $var in craft/build.sh"; echo "__UPDATE_DONE__ 1"; exit 1; fi
+if [ "$old" = "$new" ]; then echo "$name is already at $new."; echo "__UPDATE_DONE__ 0"; exit 0; fi
+
+phase() { echo; echo "=== $* ==="; }
+mib() { if [ -f "$1" ]; then awk -v b="$(wc -c < "$1")" 'BEGIN { printf "%.1f MiB", b / 1048576 }'; else echo "—"; fi; }
+set_pin() { sed -i '' "s/^$var=$1/$var=$2/" build.sh; }
+upstream_md() { # the pin's row in UPSTREAM.md: commit and its date
+  local d; d=$(git -C ".upstream/$repo" log -1 --format=%cd --date=format:'%-d %b %Y' "$1")
+  sed -i '' "s#^| storytold/$repo | \`[0-9a-f]*\` ([^)]*)#| storytold/$repo | \`$1\` ($d)#" UPSTREAM.md
+}
+stand_on() { # drop our patches (build.sh puts them back), fetch main, check out $1
+  if [ ! -d ".upstream/$repo/.git" ]; then git clone -q "https://github.com/storytold/$repo" ".upstream/$repo" || return 1; fi
+  git -C ".upstream/$repo" reset -q --hard && git -C ".upstream/$repo" clean -fdq \
+    && git -C ".upstream/$repo" fetch -q origin main && git -C ".upstream/$repo" checkout -q "$1"
+}
+
+if [ "$repo" = photocraft ]; then
+  phase "fetch PhotoCraft $new"
+  stand_on "$new" || { echo "FAILED: git could not reach PhotoCraft $new"; echo "__UPDATE_DONE__ 1"; exit 1; }
+  phase "new pin"
+  set_pin "$old" "$new"; upstream_md "$new"
+  echo "PhotoCraft $old → $new in craft/build.sh and craft/UPSTREAM.md."
+  echo "Camera Raw (craft/image) stays on craft-libs $(sed -n 's/.*rev = "\([0-9a-f]\{7\}\).*/\1/p' image/Cargo.toml | head -1) until its rev in craft/image/Cargo.toml is moved to the one in .upstream/photocraft/Cargo.lock, then craft/build.sh image and craft/image/test/."
+  echo "__UPDATE_DONE__ 0"; exit 0
+fi
+
+ed_before=$(mib ../public/__figcraft__/figcraft-web_bg.wasm.br)
+de_before=$(mib ../scripts/craft/craft_design_bg.wasm)
+
+phase "keep the current build aside"
+rm -rf .prev && mkdir -p .prev \
+  && cp -R ../public/__figcraft__ .prev/__figcraft__ && cp -R ../scripts/craft .prev/craft \
+  || { echo "FAILED: could not copy the current build to craft/.prev/"; echo "__UPDATE_DONE__ 1"; exit 1; }
+echo "editor and design module copied to craft/.prev/"
+
+restore() {
+  phase "put FigCraft $old back"
+  set_pin "$new" "$old"
+  rm -rf ../public/__figcraft__ && cp -R .prev/__figcraft__ ../public/__figcraft__
+  rm -rf ../scripts/craft && cp -R .prev/craft ../scripts/craft
+  git -C .upstream/figcraft reset -q --hard; git -C .upstream/figcraft clean -fdq; git -C .upstream/figcraft checkout -q "$old"
+  echo "pin, editor and design module are back at $old"
+}
+fail() { echo; echo "FAILED: $*"; restore; echo "__UPDATE_DONE__ 1"; exit 1; }
+
+phase "fetch FigCraft $new"
+stand_on "$new" || fail "git could not reach FigCraft $new"
+set_pin "$old" "$new"
+
+phase "build the editor (several minutes)"
+bash build.sh editor || fail "the editor didn't build at $new (a patch that no longer applies is named above)"
+
+phase "build the design module"
+bash build.sh design || fail "the design module didn't build at $new"
+
+phase "test"
+node design/test/update-check.cjs --base="${OSKAR_BASE:-http://localhost:3000}" || fail "the update check failed (see above)"
+
+phase "keep"
+upstream_md "$new"
+echo "FigCraft $old → $new"
+echo "editor (Brotli): $ed_before → $(mib ../public/__figcraft__/figcraft-web_bg.wasm.br)"
+echo "design module: $de_before → $(mib ../scripts/craft/craft_design_bg.wasm)"
+echo "Working copies walk again on their next open (the editor's version is part of their stamp)."
+echo "The previous build stays in craft/.prev/ until the next update. Not deployed."
+echo "__UPDATE_DONE__ 0"

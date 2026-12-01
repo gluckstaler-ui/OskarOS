@@ -1,0 +1,11 @@
+[package]
+name = "spike-both"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+figcraft-geom = { path = "../../.upstream/figcraft/crates/geom" }
+figcraft-pathops = { path = "../../.upstream/figcraft/crates/pathops" }
+figcraft-color = { path = "../../.upstream/figcraft/crates/color" }
+photocraft-geom = { path = "../../.upstream/photocraft/crates/geom" }
+photocraft-compose = { path = "../../.upstream/photocraft/crates/compose" }
+photocraft-algo = { path = "../../.upstream/photocraft/crates/algo" }

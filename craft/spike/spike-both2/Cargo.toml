@@ -1,0 +1,17 @@
+[package]
+name = "spike-both2"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+figcraft-geom = { path = "../../.upstream/figcraft/crates/geom" }
+figcraft-pathops = { path = "../../.upstream/figcraft/crates/pathops" }
+figcraft-color = { path = "../../.upstream/figcraft/crates/color" }
+photocraft-geom = { path = "../../.upstream/photocraft/crates/geom" }
+photocraft-compose = { path = "../../.upstream/photocraft/crates/compose" }
+photocraft-algo = { path = "../../.upstream/photocraft/crates/algo" }
+figcraft-engine = { path = "../../.upstream/figcraft/crates/engine" }
+figcraft-render = { path = "../../.upstream/figcraft/crates/render" }
+figcraft-format = { path = "../../.upstream/figcraft/crates/format" }
+
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }

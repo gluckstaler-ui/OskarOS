@@ -398,6 +398,8 @@ export default function CrmPage() {
   // compose modal (Oskar bridge), never a wa.me external link. Ralph 2026-05-29.
   const [waComposeId, setWaComposeId] = useState<string | null>(null)
   const waComposeProspect = waComposeId ? prospects.find((p) => p.id === waComposeId) ?? null : null
+  // «Restart Server» (rail): the same cinematic with endpoint="restart" — it sends the server its SIGTERM
+  const [serverRestart, setServerRestart] = useState(false)
   const [undo, setUndo] = useState<{ label: string; action: () => void | Promise<void> } | null>(null)
   const registerUndo = useCallback(
     (label: string, action: () => void | Promise<void>) => setUndo({ label, action }),
@@ -641,6 +643,7 @@ export default function CrmPage() {
               filter={filter}
               onFilterChange={(f) => { setFilter(f); setSelectedId(null) }}
               loading={loading}
+              onRestartServer={() => { primeOrder66Audio(); setServerRestart(true) }}
             />
 
             {/* MIDDLE — NEXT MOVE hero + (list-mode ↔ detail-mode via .is-card-open) */}
@@ -808,6 +811,10 @@ export default function CrmPage() {
             )
           })}
         </nav>
+      )}
+
+      {serverRestart && (
+        <CompactionOverlay sessionId="__crm__" endpoint="restart" onContinue={() => setServerRestart(false)} />
       )}
 
       {/* Order 66 cinematic — opens the /api/order66 SSE on the __crm__ session

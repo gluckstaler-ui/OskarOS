@@ -1,0 +1,27 @@
+# public/__figcraft__/ — FigCraft's editor for the canvas page (craft/build.sh editor writes this file).
+# LiteSpeed serves the docroot itself: the .wasm as application/wasm, and the Brotli copy beside each
+# file to a browser that takes br (30 MB → 9 MB). The page loads both with ?v=<VERSION>, so they may
+# be cached for good; VERSION itself is fetched fresh.
+AddType application/wasm .wasm
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP:Accept-Encoding} br
+  RewriteCond %{REQUEST_FILENAME}.br -f
+  RewriteRule ^(.+\.(wasm|js))$ $1.br [L]
+</IfModule>
+<FilesMatch "\.wasm\.br$">
+  ForceType application/wasm
+  Header set Content-Encoding br
+  Header append Vary Accept-Encoding
+</FilesMatch>
+<FilesMatch "\.js\.br$">
+  ForceType text/javascript
+  Header set Content-Encoding br
+  Header append Vary Accept-Encoding
+</FilesMatch>
+<FilesMatch "\.(wasm|js)(\.br)?$">
+  Header set Cache-Control "public, max-age=31536000, immutable"
+</FilesMatch>
+<Files "VERSION">
+  Header set Cache-Control "no-store"
+</Files>

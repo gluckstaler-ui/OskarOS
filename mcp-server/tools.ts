@@ -18,6 +18,7 @@ import { WEBDEV_TOOL_DEFINITIONS, callWebDevTool, type WebDevToolName } from './
 import { SENTINEL_TOOL_DEFINITIONS, callSentinelTool, type SentinelToolName } from './tools-sentinel.js'
 import { CAPABILITY_TOOL_DEFINITIONS, callCapabilityTool, type CapabilityToolName } from './tools-capabilities.js'
 import { ORCHESTRATOR_TOOL_DEFINITIONS, callOrchestratorTool, type OrchestratorToolName } from './tools-orchestrator.js'
+import { CANVAS_TOOL_DEFINITIONS, callCanvasTool, type CanvasToolName } from './tools-canvas.js'
 // [RETIRED 2026-05-29] crm_query SQL MCP disabled — see the note at CONSULAR_ALLOWED below.
 // import { CONSULAR_TOOL_DEFINITIONS, callConsularTool, type ConsularToolName } from './tools-consular.js'
 
@@ -55,6 +56,7 @@ export const TOOL_DEFINITIONS = [
   ...SENTINEL_TOOL_DEFINITIONS,
   ...CAPABILITY_TOOL_DEFINITIONS,
   ...ORCHESTRATOR_TOOL_DEFINITIONS,
+  ...CANVAS_TOOL_DEFINITIONS,
   // ...CONSULAR_TOOL_DEFINITIONS,   // [RETIRED 2026-05-29] crm_query not advertised in tools/list
 ] as const
 
@@ -64,6 +66,7 @@ export type ToolName =
   | SentinelToolName
   | CapabilityToolName
   | OrchestratorToolName
+  | CanvasToolName
   // | ConsularToolName   // [RETIRED 2026-05-29] crm_query SQL MCP
 
 const CD_NAMES = new Set<string>(CD_TOOL_DEFINITIONS.map((t) => t.name))
@@ -71,6 +74,7 @@ const WEBDEV_NAMES = new Set<string>(WEBDEV_TOOL_DEFINITIONS.map((t) => t.name))
 const SENTINEL_NAMES = new Set<string>(SENTINEL_TOOL_DEFINITIONS.map((t) => t.name))
 const CAPABILITY_NAMES = new Set<string>(CAPABILITY_TOOL_DEFINITIONS.map((t) => t.name))
 const ORCHESTRATOR_NAMES = new Set<string>(ORCHESTRATOR_TOOL_DEFINITIONS.map((t) => t.name))
+const CANVAS_NAMES = new Set<string>(CANVAS_TOOL_DEFINITIONS.map((t) => t.name))
 // [RETIRED 2026-05-29] crm_query SQL MCP — names set unused while disabled.
 // const CONSULAR_NAMES = new Set<string>(CONSULAR_TOOL_DEFINITIONS.map((t) => t.name))
 
@@ -91,6 +95,7 @@ export async function callTool(
   if (SENTINEL_NAMES.has(name)) return callSentinelTool(name as SentinelToolName, args, ctx)
   if (CAPABILITY_NAMES.has(name)) return callCapabilityTool(name as CapabilityToolName, args, ctx)
   if (ORCHESTRATOR_NAMES.has(name)) return callOrchestratorTool(name as OrchestratorToolName, args, ctx)
+  if (CANVAS_NAMES.has(name)) return callCanvasTool(name as CanvasToolName, args, ctx)
   // [RETIRED 2026-05-29] crm_query SQL MCP — dispatch disabled (tool not advertised).
   // if (CONSULAR_NAMES.has(name)) return callConsularTool(name as ConsularToolName, args, ctx)
   return { text: `Unknown tool: ${name as string}`, isError: true }
@@ -138,6 +143,8 @@ const CD_ALLOWED = new Set<string>([
   'session_meta', 'list_assets', 'find_assets', 'lint_brand_compliance', 'apply_patch',
   // Phase 2 Tier B
   'image_ops', 'vibe_diff',
+  // Camera Raw (work package CR, 2026-12-01)
+  'image_inspect', 'image_camera_raw',
   // Phase 3 cross-agent
   ...ORCHESTRATOR_BASIC,
   // ── Sync gap fix (Ralph + Jedi Code 2026-05-06) ────────────────────────
@@ -169,6 +176,10 @@ const CD_ALLOWED = new Set<string>([
   // agent" on EVERY worker run. Pair with the entry in lib/mcp-config.ts
   // CD_ALLOWED_TOOLS (same commit).
   'submit_scout_verdict',
+  // the canvas (F3.4 + asset/library mutations): read & edit canvas layers, assets, variables, styles, and libraries.
+  // Also in lib/mcp-config.ts CD_ALLOWED_TOOLS (independent gate).
+  'design_changes', 'design_context', 'design_compare', 'design_audit', 'canvas_open',
+  'canvas_inspect_assets', 'canvas_edit', 'canvas_place_image', 'canvas_library_sync',
 ])
 
 const WEBDEV_ALLOWED = new Set<string>([
@@ -183,6 +194,10 @@ const WEBDEV_ALLOWED = new Set<string>([
   // misses logged earlier in this file. Sync with lib/mcp-config.ts:244.
   'submit_critique',
   ...ORCHESTRATOR_BASIC,
+  // the canvas (F3.4 + asset/library mutations): inspect/edit canvas assets, verify pages, sync libraries.
+  // Also in lib/mcp-config.ts WEBDEV_ALLOWED_TOOLS (independent gate).
+  'design_changes', 'design_context', 'design_compare', 'design_audit', 'canvas_open',
+  'canvas_inspect_assets', 'canvas_edit', 'canvas_place_image', 'canvas_library_sync',
 ])
 
 const SENTINEL_ALLOWED = new Set<string>([

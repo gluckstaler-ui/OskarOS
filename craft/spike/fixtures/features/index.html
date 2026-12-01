@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Font features fixture</title>
+<style>
+@font-face { font-family: 'SS4'; src: url('fonts/SourceSerif4-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'SS4'; src: url('fonts/SourceSerif4-It.ttf') format('truetype'); font-weight: 400; font-style: italic; }
+@font-face { font-family: 'INT'; src: url('fonts/Inter-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'CSC'; src: url('fonts/FCaslonFortyTwoITC-RomanSC.otf') format('opentype'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'CSC'; src: url('fonts/FCaslonFortyTwoITC-Italic.otf') format('opentype'); font-weight: 400; font-style: italic; }
+html, body { margin: 0; background: #fff; color: #000; }
+body { padding: 40px; }
+p { margin: 0 0 14px; width: max-content; font: 400 32px/48px 'SS4', serif; }
+.int { font-family: 'INT', sans-serif; }
+.csc { font-family: 'CSC', serif; }
+</style>
+</head>
+<body>
+<p data-t="base-ss4">Office 1234567890 fi fl</p>
+<p data-t="tnum" style="font-variant-numeric: tabular-nums">1111 0000 1.1 1234567890</p>
+<p data-t="pnum" style="font-variant-numeric: proportional-nums">1111 0000 1.1 1234567890</p>
+<p data-t="onum" style="font-variant-numeric: oldstyle-nums">1234567890 Est. 1750</p>
+<p data-t="onum-tnum" style="font-variant-numeric: oldstyle-nums tabular-nums">1111 0000 1234567890</p>
+<p data-t="ffs-tnum-lnum" style='font-feature-settings: "tnum" 1, "lnum" 1'>1111 0000 1234567890</p>
+<p data-t="frac" style="font-variant-numeric: diagonal-fractions">1/2 3/4 5/8 cup</p>
+<p data-t="zero-int" class="int" style="font-feature-settings: 'tnum', 'zero'">100.00 0O0 1111</p>
+<p data-t="cv11-ss01-int" class="int" style="font-feature-settings: 'cv11', 'ss01'">a1 46 90 data</p>
+<p data-t="smcp" style="font-variant-caps: small-caps">The Cellar. Est. 1750</p>
+<p data-t="smcp-shorthand" style="font-variant: small-caps">The Cellar. Est. 1750</p>
+<p data-t="smcp-ffs" style='font-feature-settings: "smcp"'>The Cellar. Est. 1750</p>
+<p data-t="all-smcp" style="font-variant-caps: all-small-caps">The Cellar. Est. 1750</p>
+<p data-t="smcp-int" class="int" style="font-variant-caps: small-caps">The Cellar. Est. 1750</p>
+<p data-t="smcp-caslon-sc" class="csc" style="font-variant-caps: small-caps; letter-spacing: 0.03em">It is a drawing of <em>this one.</em></p>
+<p data-t="liga-default">office fluffy affine</p>
+<p data-t="liga-none" style="font-variant-ligatures: none">office fluffy affine</p>
+<p data-t="liga-spaced" style="letter-spacing: 0.5px">office fluffy affine</p>
+<p data-t="liga-spaced-ffs" style='letter-spacing: 0.5px; font-feature-settings: "liga" 1'>office fluffy affine</p>
+<p data-t="calt-spaced-int" class="int" style="letter-spacing: -0.5px">12:30 -> 3x4 9:41</p>
+<p data-t="kern-none" style="font-kerning: none">AVATAR To Ty We</p>
+<p data-t="super" style="font-variant-position: super">x2 mc2 1st</p>
+<p data-t="run-smcp">Normal <span style="font-variant-caps: small-caps">Small Caps</span> text</p>
+<p data-t="run-unsmcp" style="font-variant-caps: small-caps">Small Caps <span style="font-variant-caps: normal">Normal</span> again</p>
+<p data-t="run-italic">Plain with an <em>italic</em> word</p>
+<p data-t="run-other-family">Serif with <span class="int">Inter</span> inside</p>
+<p data-t="run-only-tnum"><span style="font-variant-numeric: tabular-nums">1111.11 0000</span></p>
+<p data-t="run-mixed-tnum">Total <span style="font-variant-numeric: tabular-nums">1111.11</span> CHF 1111</p>
+</body>
+</html>

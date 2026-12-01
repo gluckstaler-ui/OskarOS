@@ -105,7 +105,7 @@ export function TopBar({
   // `transition` scoped to box-shadow only — the active/inactive bg swap must
   // be INSTANT. A `transition: all` makes state toggles feel laggy.
   const getPillStyle = (isActive: boolean): React.CSSProperties => ({
-    padding: '6px 12px',
+    padding: '5px 9px',
     fontSize: '10px',
     fontWeight: 700,
     letterSpacing: '0.05em',
@@ -115,7 +115,8 @@ export function TopBar({
     transition: 'box-shadow 0.15s',
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
+    gap: '5px',
+    whiteSpace: 'nowrap',
     backgroundColor: isActive ? 'var(--brand-green-bright)' : 'transparent',
     color: isActive ? 'var(--text-on-brand)' : 'var(--text-main)',
     boxShadow: isActive ? '0 1px 3px color-mix(in srgb, var(--brand-green-bright) 30%, transparent)' : 'none',
@@ -127,19 +128,21 @@ export function TopBar({
 
   return (
     <header
+      className="os-topbar"
       style={{
         height: '100%',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '0 24px',
+        padding: '0 16px',
         backgroundColor: 'var(--bg-card)',
         userSelect: 'none',
-        gap: '24px',
+        gap: '12px',
+        overflow: 'hidden',
       }}
     >
       {/* LEFT: identity slot + tabs slot, kept together so they pin to the left. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '24px', minWidth: 0 }}>
+      <div className="os-topbar-left" style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flexShrink: 1 }}>
         {left}
         {tabs}
       </div>
@@ -148,7 +151,7 @@ export function TopBar({
       {/* The tb-* class names exist ONLY so app/crm/crm.css can hide pieces at
           narrow widths (gauge < 1440, theme + model on the iPad). No styling
           rides on them. Ralph 2026-11-04. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+      <div className="os-topbar-right" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
         <div className="tb-usage" style={{ display: 'contents' }}>
           <UsageBadge
             sessionId={sessionId}
@@ -171,12 +174,6 @@ export function TopBar({
             <Feather name="sun" size={10} />
             POLAR
           </button>
-        </div>
-
-        {/* Billing — CLI (Claude ID via Claude Code subscription) vs API (Anthropic direct, out-of-pocket). */}
-        <div className="tb-billing" style={pillGroupStyle}>
-          <button onClick={() => onBillingChange('cli')} style={getPillStyle(billingMode === 'cli')}>CLI</button>
-          <button onClick={() => onBillingChange('api')} style={getPillStyle(billingMode === 'api')}>API</button>
         </div>
 
         {/* THE model selector — ONE switch, exactly one position lit. FABLE / OPUS

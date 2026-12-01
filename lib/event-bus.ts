@@ -95,6 +95,12 @@ export type SessionEventKind =
   // user prompt + assistant text after `send_user_input` completes,
   // giving page.tsx an SSE channel to append both into messages[].
   | 'mcp_chat_echo'
+  // 2026-11-29 (Session ↔ Figma interplay): live bidirectional canvas & M3 Design System events.
+  | 'canvas_open'
+  | 'canvas_reload'
+  | 'design_system_ready'
+  | 'design_system_published'
+  | 'canvas_synced'
 
 export interface SessionEvent {
   type: SessionEventKind

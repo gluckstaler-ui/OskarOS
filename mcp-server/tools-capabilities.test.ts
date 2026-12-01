@@ -45,6 +45,8 @@ describe('CAPABILITY_TOOL_DEFINITIONS', () => {
       'apply_patch',
       // Tier B
       'image_ops',
+      'image_inspect',
+      'image_camera_raw',
       'vibe_diff',
     ])
   })

@@ -1,0 +1,26 @@
+diff --git a/crates/format/src/rest.rs b/crates/format/src/rest.rs
+index c024661..60e5c7f 100644
+--- a/crates/format/src/rest.rs
++++ b/crates/format/src/rest.rs
+@@ -558,6 +558,21 @@ impl<'a> Ctx<'a> {
+         }
+         n.transform = local(space.world, world);
+         self.common(&mut n, j, parent_mode);
++        // Oskar's patch (craft/figcraft-web/patches/rest-plugin-data.patch): keep plugin data,
++        // `pluginData` / `sharedPluginData` as {namespace: {key: text}}, as `namespace.key` entries.
++        for field in ["pluginData", "sharedPluginData"] {
++            if let Some(Value::Object(spaces)) = j.get(field) {
++                for (ns, entries) in spaces {
++                    if let Value::Object(entries) = entries {
++                        for (k, v) in entries {
++                            if let Some(s) = v.as_str() {
++                                n.plugin_data.insert(format!("{ns}.{k}"), s.chars().take(4096).collect());
++                            }
++                        }
++                    }
++                }
++            }
++        }
+         let (container, follows, mode) = (n.kind.is_container(), n.kind.bounds_follow_children(), n.layout.as_ref().map(|l| l.mode));
+         if self.doc.insert(n, parent, None).is_err() {
+             return;

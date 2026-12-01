@@ -1,0 +1,6 @@
+[package]
+name = "spike-fig-svg"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+figcraft-svg = { path = "../../.upstream/figcraft/crates/svg" }

@@ -1,0 +1,47 @@
+diff --git a/apps/figcraft-web/src/local_fonts.rs b/apps/figcraft-web/src/local_fonts.rs
+index 80347e5..7ebe256 100644
+--- a/apps/figcraft-web/src/local_fonts.rs
++++ b/apps/figcraft-web/src/local_fonts.rs
+@@ -41,6 +41,26 @@ pub fn ask(ctx: egui::Context) {
+     });
+ }
+ 
++/// Oskar's patch: `window.figcraft.askLocalFonts()` asks as the person's click in the font menu
++/// does, for a host page that knows its file uses installed fonts. The promise resolves with the
++/// number of new families once they're in the font list (rejects when the browser refuses), so the
++/// host opens the file after its fonts are known.
++pub fn expose(ctx: egui::Context) -> Result<(), JsValue> {
++    let window = web_sys::window().ok_or("no window")?;
++    let obj = Reflect::get(&window, &"figcraft".into())?;
++    let ask = wasm_bindgen::closure::Closure::<dyn Fn() -> Promise>::new(move || {
++        let ctx = ctx.clone();
++        ASKED.with(|a| a.set(true));
++        wasm_bindgen_futures::future_to_promise(async move {
++            let n = query().await?;
++            ctx.request_repaint();
++            Ok(JsValue::from(n as u32))
++        })
++    });
++    Reflect::set(&obj, &"askLocalFonts".into(), &ask.into_js_value())?;
++    Ok(())
++}
++
+ /// A `FontData`'s text field.
+ fn text(font: &JsValue, key: &str) -> String {
+     Reflect::get(font, &key.into()).ok().and_then(|v| v.as_string()).unwrap_or_default()
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index e25a57c..9be814d 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -99,6 +99,11 @@ pub fn start() {
+                         if let Err(e) = crate::api::install() {
+                             log::error!("couldn't install window.figcraft: {e:?}");
+                         }
++                        // Oskar's patch: `window.figcraft.askLocalFonts()`, so the host page can bring in
++                        // the fonts installed on this computer before it opens a file that uses them.
++                        if let Err(e) = crate::local_fonts::expose(cc.egui_ctx.clone()) {
++                            log::error!("couldn't install askLocalFonts: {e:?}");
++                        }
+                     }
+                     // The host's files arrive on the app's own open path (a dropped file's).
+                     if let Some(bridge) = &app_bridge {

@@ -105,6 +105,9 @@
     transition: opacity 0.5s ease;
     margin-top: -8vh;
   }
+  /* «Restart Server»: the longer headline breaks into two balanced, centred lines; one line-height further up, so its
+     lower edge stays where the one-line «Execute Order 66» ends and the bar keeps its distance */
+  .compaction-root[data-order="restart"] .order-text { text-align: center; text-wrap: balance; margin-top: calc(-8vh - 1.25em); }
 
   .order-text.visible { opacity: 1; }
 
@@ -838,6 +841,17 @@
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+// «Restart Server» (CRM rail, Ralph 2026-11-15) runs this cinematic without the compaction: CompactionOverlay marks the
+// root with data-order="restart". The order goes out the moment the headline is on screen and nothing waits for an
+// answer — the sequence plays on while the server goes down, and Next's dev client reloads the page when the new one is up.
+const RESTART = document.querySelector('.compaction-root')?.dataset.order === 'restart';
+if (RESTART) {
+  $('orderText').textContent = 'Execute Oskar Server Restart';
+  $('barLabel').textContent = 'Oskar Server';
+  $('compactTitle').textContent = 'Restarting Oskar Server';
+  $('compactSub').textContent = 'back in 1–3 min';
+}
+
 // ═══════════════════════════════════════
 // EVENT BUFFER — start catching SSE events immediately
 // Cinematic takes ~15s to reach bars. Events fire in seconds.
@@ -1105,6 +1119,16 @@ async function run() {
         audio.currentTime = 0;
         audio.play().catch(err => console.warn('[order66] audio.play rejected:', err && err.name, err && err.message));
         $('orderText').classList.add('visible');
+        if (RESTART) {
+          navigator.sendBeacon('/api/admin/restart');
+          // The page comes back by itself (Ralph 2026-11-15: the server was back after 44 s, the restart picture
+          // stayed). This connection breaks when the server goes down; the browser re-opens it on its own, and
+          // the first time it opens again the new server is up.
+          let down = false;
+          const back = new EventSource('/api/events?session=__crm__');
+          back.onerror = () => { down = true; };
+          back.onopen = () => { if (down) location.reload(); };
+        }
         playHeartbeat(0);
       }
 

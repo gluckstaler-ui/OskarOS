@@ -15,9 +15,13 @@
  */
 
 import sharp from 'sharp'
-import { join } from 'path'
+import { join, basename } from 'path'
 import { existsSync } from 'fs'
-import { readFile, writeFile, appendFile } from 'fs/promises'
+import { readFile, writeFile, appendFile, rename, rm } from 'fs/promises'
+import { resolveInside } from './session-paths'
+import { renderCameraRaw, cameraRawExt } from './craft/camera-raw-render'
+import { fromJson, nonDefaults } from './craft/camera-raw'
+import { appendLineageLocked, newGenerationId, readLineage, withSessionLock } from './lineage-store'
 
 /**
  * WP-IMG-1..4 (2026-05-06): every op now accepts optional `outputName` and
@@ -76,6 +80,13 @@ export type ImageOp =
         overwrite?: boolean
       }
     }
+  /**
+   * camera-raw (work package CR, 2026-12-01): PhotoCraft's Camera Raw filter at full size. `settings` is
+   * craft-develop's JSON (fields left out take their defaults). Saves `<stem>-cr.<ext>` beside the photo
+   * (`-cr-2`, … when taken), never over it; `replace` names an earlier Camera Raw save of this photo to
+   * render again (a re-edit), which keeps its name and its lineage record.
+   */
+  | { operation: 'camera-raw'; params: { settings: object; replace?: string } }
   | {
       operation: 'composite'
       params: {
@@ -249,8 +260,16 @@ export async function runImageOp(
   op: ImageOp,
   tag: string = 'B-ROLL',
 ): Promise<ImageOpResult> {
-  const srcPath = join(sessionDir, filename)
-  if (!existsSync(srcPath)) {
+  // filename, params.outputName and the composite source/output all come from
+  // the request: each must stay inside the session folder, or an op could read
+  // or write any file the server can reach (2026-11-29).
+  const at = (name: string): string => {
+    const p = resolveInside(sessionDir, name)
+    if (!p) throw new Error(`not a file inside the session folder: ${name}`)
+    return p
+  }
+  const srcPath = resolveInside(sessionDir, filename)
+  if (!srcPath || !existsSync(srcPath)) {
     return { ok: false, error: `source not found: ${filename}`, outputs: [] }
   }
 
@@ -287,7 +306,7 @@ export async function runImageOp(
         await writeOutput(
           sharp(srcPath).extract({ left: x, top: y, width: w, height: h }),
           srcPath,
-          join(sessionDir, out),
+          at(out),
         )
         // Overwrite-in-place = same asset, not a new one. No duplicate
         // IMAGES.md block (the source's entry stays authoritative).
@@ -315,7 +334,7 @@ export async function runImageOp(
             const out = interpolateSlicePattern(filename, namingPattern, n, r, c)
             await sharp(srcPath)
               .extract({ left: c * tileW, top: r * tileH, width: tileW, height: tileH })
-              .toFile(join(sessionDir, out))
+              .toFile(at(out))
             outputs.push(out)
             await appendImagesMdEntry(sessionDir, out, `slice ${rows}×${cols} of ${filename}`, 'slice', tag)
             n++
@@ -340,7 +359,7 @@ export async function runImageOp(
         await writeOutput(
           sharp(srcPath).resize({ width: w, height: h, fit: sharpFit, withoutEnlargement: !fit, kernel: sharpKernel }),
           srcPath,
-          join(sessionDir, out),
+          at(out),
         )
         if (out !== filename) {
           await appendImagesMdEntry(sessionDir, out, `resize ${w || '?'}×${h || '?'}${kernel ? ` (${kernel})` : ''}`, 'resize', tag)
@@ -362,7 +381,7 @@ export async function runImageOp(
         // don't visibly degrade the asset.
         let pipeline = sharp(srcPath).rotate(angle)
         if (/\.jpe?g$/i.test(out)) pipeline = pipeline.jpeg({ quality: 92 })
-        await writeOutput(pipeline, srcPath, join(sessionDir, out))
+        await writeOutput(pipeline, srcPath, at(out))
         if (out !== filename) {
           await appendImagesMdEntry(sessionDir, out, `rotate ${angle}° CW from ${filename}`, 'rotate', tag)
         }
@@ -382,7 +401,7 @@ export async function runImageOp(
         // (top↕bottom, "vertical mirror").
         let pipeline = axis === 'horizontal' ? sharp(srcPath).flop() : sharp(srcPath).flip()
         if (/\.jpe?g$/i.test(out)) pipeline = pipeline.jpeg({ quality: 92 })
-        await writeOutput(pipeline, srcPath, join(sessionDir, out))
+        await writeOutput(pipeline, srcPath, at(out))
         if (out !== filename) {
           await appendImagesMdEntry(sessionDir, out, `mirror ${axis} from ${filename}`, 'mirror', tag)
         }
@@ -414,7 +433,7 @@ export async function runImageOp(
         const out = withSuffix(filename, 'chroma', 'png')
         await sharp(buf, { raw: { width, height, channels } })
           .png()
-          .toFile(join(sessionDir, out))
+          .toFile(at(out))
         await appendImagesMdEntry(sessionDir, out, `chroma-key #${colorHex} ±${tol}`, 'chroma-key', tag)
         return { ok: true, outputs: [out] }
       }
@@ -509,7 +528,7 @@ export async function runImageOp(
           }
         }
 
-        await writeOutput(pipeline, srcPath, join(sessionDir, out))
+        await writeOutput(pipeline, srcPath, at(out))
         const noteParts = [`format → ${to}`]
         if (chromaKey) noteParts.push(`+ chroma-key ${chromaKey.color}`)
         if (alphaMatte) noteParts.push(`+ alpha-matte ${alphaMatte.color}`)
@@ -522,7 +541,7 @@ export async function runImageOp(
 
       case 'composite': {
         const { source, output, position, scale, opacity, source_alpha } = op.params
-        const sourcePath = join(sessionDir, source)
+        const sourcePath = at(source)
         if (!existsSync(sourcePath)) {
           return { ok: false, error: `composite source not found: ${source}`, outputs: [] }
         }
@@ -582,10 +601,58 @@ export async function runImageOp(
         }
         await sharp(srcPath)
           .composite([{ input: ovBuf, left, top }])
-          .toFile(join(sessionDir, output))
+          .toFile(at(output))
         // Honor source_alpha is implicit in Sharp (PNG transparency preserved).
         await appendImagesMdEntry(sessionDir, output, `composite ${source} on ${filename}`, 'composite', tag)
         return { ok: true, outputs: [output] }
+      }
+
+      case 'camera-raw': {
+        const sessionId = basename(sessionDir)
+        const settings = fromJson(op.params?.settings)
+        const replace = op.params?.replace ? String(op.params.replace) : undefined
+        const lineage = await readLineage(sessionId)
+        const earlier = replace ? lineage.find((r) => r.mode === 'camera-raw' && r.resultImage === replace) : undefined
+        if (replace && (!earlier || earlier.parentImage !== filename)) {
+          return { ok: false, error: `${replace} is not a Camera Raw save of ${filename}`, outputs: [] }
+        }
+        const ext = cameraRawExt(filename)
+        const tmp = at(`.camera-raw-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`)
+        let rendered
+        try {
+          rendered = await renderCameraRaw(srcPath, tmp, settings)
+        } catch (e) {
+          await rm(tmp, { force: true })
+          const stderr = (e as { stderr?: string }).stderr?.trim()
+          throw new Error(stderr || (e as Error).message)
+        }
+        // One writer per session: the name is picked, the file renamed onto it and the record written as one step.
+        return await withSessionLock(sessionId, async () => {
+          let out = replace
+          if (!out) {
+            const stem = filename.replace(/\.[^.]+$/, '')
+            out = `${stem}-cr.${ext}`
+            for (let n = 2; existsSync(at(out)); n++) out = `${stem}-cr-${n}.${ext}`
+          }
+          await rename(tmp, at(out))
+          const stored = nonDefaults(settings)
+          if (!replace) {
+            await appendImagesMdEntry(sessionDir, out, `camera raw from ${filename}: ${Object.keys(stored).join(', ') || 'no changes'}`, 'camera-raw', tag)
+          }
+          await appendLineageLocked(sessionId, {
+            id: earlier?.id ?? newGenerationId(),
+            parentImage: filename,
+            sourceImages: [filename],
+            preset: '',
+            userPrompt: '',
+            actualPromptSent: '',
+            resultImage: out,
+            timestamp: new Date().toISOString(),
+            mode: 'camera-raw',
+            cameraRaw: { settings: stored, seed: 1, module: rendered.module, renderer: rendered.renderer },
+          })
+          return { ok: true, outputs: [out] }
+        })
       }
 
       default:
