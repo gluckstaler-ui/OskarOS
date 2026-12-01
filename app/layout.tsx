@@ -2,6 +2,7 @@ import './globals.css'
 import type { Metadata } from 'next'
 import { Inter, JetBrains_Mono } from 'next/font/google'
 import { SnackbarProvider } from '@/components/SnackbarProvider'
+import { VersionWatch } from '@/components/VersionWatch'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -27,7 +28,8 @@ export const metadata: Metadata = {
   title: 'OskarOS - Booking Pages That Don\'t Look Like Booking Pages',
   description: 'AI-powered creative team for your brand',
   icons: {
-    icon: [{ url: '/favicons/oskar-firn.svg', type: 'image/svg+xml' }],
+    // ?v=: Chrome keeps a favicon address that once failed (404 on the hub 23 Nov–1 Dec) — a new address is fetched
+    icon: [{ url: '/favicons/oskar-firn.svg?v=20261201', type: 'image/svg+xml' }],
   },
 }
 
@@ -42,6 +44,8 @@ export default function RootLayout({
         <SnackbarProvider>
           {children}
         </SnackbarProvider>
+        {/* an open tab updates itself after a deploy (GET /api/version) */}
+        <VersionWatch />
       </body>
     </html>
   )

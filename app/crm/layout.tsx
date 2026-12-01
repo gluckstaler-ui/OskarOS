@@ -22,7 +22,8 @@ import type { ReactNode } from 'react'
 export const metadata: Metadata = {
   title: 'Oskar.Lotse | CRM',
   icons: {
-    icon: [{ url: '/favicons/oskar-lotse.svg', type: 'image/svg+xml' }],
+    // ?v=: Chrome keeps a favicon address that once failed (404 on the hub 23 Nov–1 Dec) — a new address is fetched
+    icon: [{ url: '/favicons/oskar-lotse.svg?v=20261201', type: 'image/svg+xml' }],
   },
 }
 

@@ -1,5 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The deploy's build id (scripts/deploy-server.sh: the git commit + build time). With it Next knows when a
+  // tab runs an older build than the server and loads the page fresh instead of calling a server action the
+  // new build doesn't have ("Failed to find Server Action"). Unset on a dev server.
+  deploymentId: process.env.OSKAR_DEPLOYMENT_ID || undefined,
   // The dev-mode "N" badge sits bottom-left — exactly where the phone layout's
   // first bottom-bar button lives (Ralph 2026-11-04, responsive /crm).
   devIndicators: false,

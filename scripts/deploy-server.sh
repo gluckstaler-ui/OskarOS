@@ -90,7 +90,10 @@ say "npm run build (in the copy — your dev server's .next + font cache are unt
 # `next build` then runs production static-gen code against dev-mode React, which
 # makes `useContext` return null on /_global-error and aborts the build. `unset`
 # first so the `env` assignment isn't shadowed by an inherited value.
-( cd "$WT" && unset NODE_ENV && NODE_ENV=production npm run build )
+# OSKAR_DEPLOYMENT_ID → next.config.js deploymentId: this build's id (commit + time), so Next tells an
+# open tab of an older build apart (components/VersionWatch.tsx does the reload for open tabs)
+deployment_id="$(git -C "$MAIN" rev-parse --short HEAD 2>/dev/null || echo unknown)-$(date -u +%Y%m%d%H%M%S)"
+( cd "$WT" && unset NODE_ENV && NODE_ENV=production OSKAR_DEPLOYMENT_ID="$deployment_id" npm run build )
 
 # stamp the deployed version → lands at ~/webbuilder/.next/DEPLOY_VERSION on the
 # hub so the SYNC-panel "Codebase" indicator can report it (WP-28). The spoke
