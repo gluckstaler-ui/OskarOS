@@ -1,9 +1,11 @@
 /**
- * /api/mcp/screenshot — Playwright render (Phase 2 Tier S).
+ * /api/mcp/screenshot — the agents' screenshot tool (Phase 2 Tier S).
  *
  * Resolves a target slug ("vibe-3") OR filename ("vibe-3-foo.html") to an
- * HTML file in the session folder, opens a Chromium page, captures a
- * full-page PNG. Saves to `public/{session}/screenshots/` and returns the
+ * HTML file in the session folder, opens it in Chrome (puppeteer, in the
+ * capture worker — lib/capture-spawn.ts shootOwnPage), captures a
+ * full-page PNG. Until 1 Dec 2026 it used Playwright, a dev-only package the
+ * server never installs: the tool only worked on the MacBook. Saves to `public/{session}/screenshots/` and returns the
  * saved path. Order 66 wipes this directory — screenshots are session-
  * scoped evidence, not durable state.
  *
@@ -17,12 +19,12 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { readdir, mkdir, writeFile } from 'fs/promises'
+import { readdir, mkdir, readFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import path from 'path'
 import { publish } from '@/lib/event-bus'
-import { findBinary } from '@/lib/cli-paths'
 import { internalHeaders } from '@/lib/auth'
+import { shootOwnPage } from '@/lib/capture-spawn'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -117,84 +119,18 @@ export async function POST(req: NextRequest) {
   const outputPath = path.join(screenshotsDir, outputName)
   const publicSavedPath = `/${body.sessionId}/screenshots/${outputName}`
 
-  // Lazy-load Playwright so the route doesn't try to import a 500MB
-  // browser bundle during the test suite. `playwright` is in devDependencies;
-  // we import the chromium driver only when the route is actually called.
-  let chromium: typeof import('playwright').chromium
+  // Chrome runs in the capture worker (the Next server can't load puppeteer), one at a time on the machine
+  // (lib/chrome-lock.ts), with Scout's launcher (lib/screenshot.ts spawnBrowser). Own pages (e.g. /crm) sit
+  // behind the login gate (Step 2.4) when it is on: internalHeaders() lets the worker's Chrome past it.
+  const t0 = Date.now()
   try {
-    const pw = await import('playwright')
-    chromium = pw.chromium
-  } catch (err) {
-    return NextResponse.json(
-      { error: `Playwright not available: ${err instanceof Error ? err.message : String(err)}` },
-      { status: 500 },
-    )
-  }
-
-  // 2026-05-04 (Ralph): observability for the empty-body root cause.
-  // The api-client.ts:142 crash that surfaced as `Cannot read properties
-  // of undefined (reading 'slice')` came from THIS route returning an
-  // empty 500 body. The defensive patch in Commit A keeps the api-client
-  // from crashing, but the underlying cause — Playwright timing out
-  // because Next.js dev-server is busy serving THIS route while
-  // Playwright tries to fetch the vibe HTML through the SAME server —
-  // still needs a fix. Logging every step lets us see which await throws.
-  const probe = { stage: 'launch', t0: Date.now() }
-  const log = (stage: string) => {
-    console.log(`[/api/mcp/screenshot] target=${htmlFilename} stage=${stage} elapsed=${Date.now() - probe.t0}ms`)
-    probe.stage = stage
-  }
-  log('launch')
-  let browser
-  // WP-128 (2026-06-02): resolve via the shared chromium candidate list
-  // (lib/cli-paths.ts) — same source as lib/thumbnail-generator.ts — so this
-  // works on Linux/WSL. CHROMIUM_BIN overrides; macOS /Applications and the
-  // apt/snap paths are candidates. We still pass an explicit executablePath so
-  // Playwright never falls back to its (uninstalled) bundled-browser cache.
-  const installedChromium = findBinary('chromium')
-  if (!existsSync(installedChromium)) {
-    return NextResponse.json(
-      {
-        error: `Chromium not found (resolved "${installedChromium}")`,
-        hint: 'macOS: drop Chromium.app in /Applications. Linux/WSL: `apt install chromium-browser`, or set CHROMIUM_BIN. See windows/README.md.',
-      },
-      { status: 500 },
-    )
-  }
-  try {
-    browser = await chromium.launch({ headless: true, executablePath: installedChromium })
-  } catch (err) {
-    console.error(`[/api/mcp/screenshot] chromium.launch failed at ${installedChromium}:`, err)
-    return NextResponse.json(
-      {
-        error: `Playwright launch failed: ${err instanceof Error ? err.message : String(err)}`,
-        executablePath: installedChromium,
-      },
-      { status: 500 },
-    )
-  }
-  try {
-    log('newContext')
-    // Own pages (e.g. /crm) sit behind the login gate (Step 2.4) when it is on.
-    const ctx = await browser.newContext({ viewport: dims, extraHTTPHeaders: internalHeaders() })
-    log('newPage')
-    const page = await ctx.newPage()
-    log(`goto:${targetUrl}`)
-    const resp = await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 30_000 })
-    // Catch a genuinely-missing target (typo'd file, dead route) via the real
-    // HTTP status — replaces the old public/* file-existence gate, and works
-    // uniformly for static files AND Next routes.
-    if (resp && resp.status() >= 400) {
-      return NextResponse.json(
-        { error: `Target "${body.target}" returned HTTP ${resp.status()} (${targetUrl})` },
-        { status: 404 },
-      )
+    const { status } = await shootOwnPage(targetUrl, outputPath, dims, internalHeaders())
+    // a genuinely-missing target (typo'd file, dead route) by its real HTTP status — static files and Next routes alike
+    if (status >= 400) {
+      return NextResponse.json({ error: `Target "${body.target}" returned HTTP ${status} (${targetUrl})` }, { status: 404 })
     }
-    log('screenshot')
-    const buffer = await page.screenshot({ fullPage: true, type: 'png' })
-    log('writeFile')
-    await writeFile(outputPath, buffer)
-    log('done')
+    const buffer = await readFile(outputPath)
+    console.log(`[/api/mcp/screenshot] target=${htmlFilename} ${frame} ${Date.now() - t0}ms`)
 
     // WP-22 Phase 1 (Ralph 2026-05-06): publish so the chat surface can
     // render a ScreenshotCard. base64 stays out of the event payload —
@@ -217,16 +153,7 @@ export async function POST(req: NextRequest) {
       target: htmlFilename,
     })
   } catch (err) {
-    console.error(`[/api/mcp/screenshot] failed at stage=${probe.stage}:`, err)
-    return NextResponse.json(
-      {
-        error: `Screenshot failed at stage=${probe.stage}: ${err instanceof Error ? err.message : String(err)}`,
-        stage: probe.stage,
-        targetUrl,
-      },
-      { status: 500 },
-    )
-  } finally {
-    await browser.close().catch(() => {})
+    console.error(`[/api/mcp/screenshot] failed for ${targetUrl}:`, err)
+    return NextResponse.json({ error: `Screenshot failed: ${err instanceof Error ? err.message : String(err)}`, targetUrl }, { status: 500 })
   }
 }

@@ -79,7 +79,7 @@ They are **typed MCP tool calls** on the `orch` MCP server. You **must invoke th
 | `images_needed` | Populates the Assets panel with image prompts for the vibe specs you created. | Necessary for building any vibe during phase 2, 3 and 4. Fastest way to create lots of images with Nano Banana. |
 | `refresh_assets` | Tells Assets panel to refresh after writing to IMAGES.md | User won't see changes unless you call this |
 | `generate_image(prompt, ratio?, refs?, slot?)` | Fires Nano Banana directly. Saves the image to the session folder + IMAGES.md, fires the `image_ready` notification (same pipeline as user-clicked Generate). | After you've written a prompt (proofread + agreed it's right) AND the user has signaled "go." Don't fire silently — get a green light first. |
-| `screenshot(target, frame?)` | Renders a vibe HTML via Playwright. Returns the saved PNG path. | Before declaring a build complete (real verification, not "the HTML parsed"). Or to inspect a Director-saved change. `frame: 'mobile'` / `'tablet'` / `'desktop'`. | Returns `savedPath` (not imagePath). `dims` is `{width,height}` object. Leading `/` for root-relative pages. |
+| `screenshot(target, frame?)` | Renders a vibe HTML in Chrome (puppeteer) — on the MacBook and on awesome-ux.ch. Returns the saved PNG path. | Before declaring a build complete (real verification, not "the HTML parsed"). Or to inspect a Director-saved change. `frame: 'mobile'` / `'tablet'` / `'desktop'`. | Returns `savedPath` (not imagePath). `dims` is `{width,height}` object. Leading `/` for root-relative pages. |
 | `snackbar(text, severity?)` | Speaks to the user via the snackbar UI. Fire-and-forget — no return value. Severities: `info` blue (auto-dismiss 5s), `success` green (auto-dismiss 5s), `progress` cyan (sticky), `warning` yellow (sticky), `error` red (sticky). `sticky:true/false` overrides default. | Call freely. Status updates, build complete, image landed, "I'm thinking about X," whatever. **If the user asks you to fire one — including for testing — fire it. No restraint, no audit. Just call.** |
 | `modal(question, options[])` | Synchronous question modal. Blocks until the user picks. Returns the chosen option string. | When you genuinely need a decision. "Should I commit this prompt or keep iterating? [Commit / Iterate / Cancel]" — don't ask in chat, ask in the modal. |
 | `tc_discovery` | Batched Q&A. ANY MCQ → use this, never prose-numbered. (Binary decisions go to `modal`.) | Phase 1 questions; clarifying rounds. |
@@ -144,7 +144,7 @@ The `oskar-prototype/skills/` folder holds operational documentation, executable
 
 ## ALWAYS-READ those skills if trigger matches (e.g. animation, slide deck, etc.)
 
-- `skills/references/verification.md` — Render-and-watch protocol. **WHEN:** before declaring any build complete. **HOW:** Playwright capture, watch the actual rendered output, run the perceptual checks. Code that parses cleanly is not the same as motion that lands. NON-OPTIONAL.
+- `skills/references/verification.md` — Render-and-watch protocol. **WHEN:** before declaring any build complete. **HOW:** the `screenshot` tool, watch the actual rendered output, run the perceptual checks. Code that parses cleanly is not the same as motion that lands. NON-OPTIONAL.
 
 
 ### Typography selection - always-read on: ANY typography decision (vibe spec, school-anchor, font-pairing); MANDATORY IN PHASE-2 AND PHASE-3.
@@ -984,7 +984,7 @@ The deliverable that was built inside its own subfolder gets **flattened to the 
 7. **Update `IMAGES.md`** to match the new reality (location note + current inventory).
 
 **HARD-WON FAILURE MODES (this doctrine exists because these bit, 2026-06-18):**
-- **Verify the deliverable renders after EVERY structural step** — static link-check (every `src`/`href`/`poster`/`url()` resolves on disk) AND a real headless render (Playwright over `file://`, watch for failed asset requests). "The files moved" ≠ "the page still works." A `file://` video range-request shows as a failed request but is a false positive — confirm the file exists before chasing it.
+- **Verify the deliverable renders after EVERY structural step** — static link-check (every `src`/`href`/`poster`/`url()` resolves on disk) AND a real render (the `screenshot` tool, watch for failed asset requests). "The files moved" ≠ "the page still works." A `file://` video range-request shows as a failed request but is a false positive — confirm the file exists before chasing it.
 - **Dedup vs. self-containment is a real tension.** A self-contained deliverable MUST keep its own asset copies; fully deduping against it forces archived vibes to reference up into the deliverable's pool. Pick deliberately and tell the user which trade-off you took.
 
 ---

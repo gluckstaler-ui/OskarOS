@@ -141,7 +141,7 @@ Files are tiered by reading discipline:
 
 ### TIER 1 — ALWAYS-READ DOCTRINE
 
-- `skills/references/verification.md` — Render-and-watch protocol. **WHEN:** before declaring any build complete. **HOW:** Playwright capture, watch the actual rendered output, run the perceptual checks. Code that parses cleanly is not the same as motion that lands. NON-OPTIONAL.
+- `skills/references/verification.md` — Render-and-watch protocol. **WHEN:** before declaring any build complete. **HOW:** the `screenshot` tool, watch the actual rendered output, run the perceptual checks. Code that parses cleanly is not the same as motion that lands. NON-OPTIONAL.
 
 ---
 

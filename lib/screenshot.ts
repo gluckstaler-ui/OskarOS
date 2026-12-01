@@ -26,16 +26,15 @@
 //   scout runs in a tsx subprocess, so this is a real production trap; it had
 //   the site-sweep AND the cookie-banner dismiss silently doing nothing.
 //
-// Why net-new (not `/api/mcp/screenshot`): that route is localhost-only,
-// resolves to a session HTML file, runs dev-only playwright, and has no SSRF
-// guard. The Scout visits arbitrary external lead URLs — different engine,
-// different launch path, real network guard.
+// Why a separate path from the agents' screenshot tool (shootOwnPage below): the Scout
+// visits arbitrary external lead URLs — real network guard (SSRF), cookie dismissal,
+// site sweep. The screenshot tool shoots Oskar's own pages. Both use this file's
+// launcher (spawnBrowser) and run in scripts/capture-worker.cjs (since 1 Dec 2026 the
+// tool's old Playwright path — a dev-only package — is gone).
 //
-// Engine — puppeteer: same Chromium as lib/thumbnail-generator.ts (binary via
-// lib/cli-paths.ts findBinary('chromium'), same `--no-sandbox` args), but a
-// FRESH browser PER CAPTURE (no shared singleton) so concurrent captures each
-// get their own CDP socket and don't starve one another. Reference only — DO
-// NOT edit thumbnail-generator.ts.
+// Engine — puppeteer (binary via lib/cli-paths.ts findBinary('chromium'), else
+// puppeteer's own Chrome), a FRESH browser PER CAPTURE (no shared singleton) so
+// concurrent captures each get their own CDP socket and don't starve one another.
 //
 // SSRF guard (security-load-bearing):
 //   1. Normalise scheme — accept bare `example.ch` → `https://example.ch`.
@@ -481,6 +480,33 @@ export async function fetchRenderedHtml(rawUrl: string, hardTimeoutMs = 20_000):
     return html
   } catch {
     return null
+  } finally {
+    if (browser) {
+      try { await Promise.race([browser.close(), new Promise<void>((res) => setTimeout(res, 3000))]) } catch { /* dead */ }
+      try { const cp = browser.process(); if (cp && !cp.killed && cp.exitCode === null) cp.kill('SIGKILL') } catch { /* none */ }
+    }
+  }
+}
+
+/**
+ * The agents' `screenshot` tool (app/api/mcp/screenshot): one of Oskar's own pages at a viewport, full
+ * page, PNG to `out`. Same Chrome and launcher as Scout (spawnBrowser); runs in the capture worker (the
+ * Next server can't load puppeteer). Oskar's own page, so no SSRF guard; `headers` lets it past the login
+ * gate (internalHeaders). Until 1 Dec 2026 the route used Playwright — a dev-only package, so the tool
+ * never worked on awesome-ux.ch. Returns the HTTP status; throws on failure.
+ */
+export async function shootOwnPage(pageUrl: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>): Promise<{ status: number }> {
+  let browser: Browser | null = null
+  try {
+    browser = await spawnBrowser()
+    const page = await browser.newPage()
+    await page.setViewport({ ...viewport, deviceScaleFactor: 1 })
+    if (Object.keys(headers).length) await page.setExtraHTTPHeaders(headers)
+    // networkidle2: a page with a live connection (the CRM's event stream) still counts as loaded
+    const resp = await page.goto(pageUrl, { waitUntil: 'networkidle2', timeout: 30_000 })
+    const status = resp ? resp.status() : 0
+    if (status < 400) await page.screenshot({ path: out as `${string}.png`, type: 'png', fullPage: true })
+    return { status }
   } finally {
     if (browser) {
       try { await Promise.race([browser.close(), new Promise<void>((res) => setTimeout(res, 3000))]) } catch { /* dead */ }

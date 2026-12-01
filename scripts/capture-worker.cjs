@@ -438,6 +438,31 @@ async function fetchRenderedHtml(rawUrl, hardTimeoutMs = 2e4) {
     }
   }
 }
+async function shootOwnPage(pageUrl, out, viewport, headers) {
+  let browser = null;
+  try {
+    browser = await spawnBrowser();
+    const page = await browser.newPage();
+    await page.setViewport({ ...viewport, deviceScaleFactor: 1 });
+    if (Object.keys(headers).length) await page.setExtraHTTPHeaders(headers);
+    const resp = await page.goto(pageUrl, { waitUntil: "networkidle2", timeout: 3e4 });
+    const status = resp ? resp.status() : 0;
+    if (status < 400) await page.screenshot({ path: out, type: "png", fullPage: true });
+    return { status };
+  } finally {
+    if (browser) {
+      try {
+        await Promise.race([browser.close(), new Promise((res) => setTimeout(res, 3e3))]);
+      } catch {
+      }
+      try {
+        const cp = browser.process();
+        if (cp && !cp.killed && cp.exitCode === null) cp.kill("SIGKILL");
+      } catch {
+      }
+    }
+  }
+}
 async function captureUrl(rawUrl, ctx) {
   const startedAt = Date.now();
   const url = normalizeUrl(rawUrl);
@@ -936,7 +961,8 @@ async function main() {
   }
   const job = JSON.parse(arg);
   let result;
-  if ("rendered" in job) result = { html: await fetchRenderedHtml(job.rendered) };
+  if ("shot" in job) result = await shootOwnPage(job.shot.url, job.shot.out, job.shot.viewport, job.shot.headers);
+  else if ("rendered" in job) result = { html: await fetchRenderedHtml(job.rendered) };
   else result = await captureUrl(job.rawUrl, job.ctx);
   (0, import_node_fs.writeFileSync)(job.resultPath, JSON.stringify(result));
   process.exit(0);

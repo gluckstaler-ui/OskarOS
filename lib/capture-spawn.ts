@@ -5,8 +5,8 @@
 // (externalImport) and webpack both throw `open EEXIST` loading puppeteer in the
 // long-running server. A fresh node process loads it cleanly (proven on the box),
 // so we spawn scripts/capture-worker.cjs and read back the result: Scout captures
-// (captureUrl) and rendered HTML (fetchRenderedHtml) of OTHER sites — Oskar's own pages measure
-// themselves in Ralph's browser (lib/canvas/measure-client.ts), vibe thumbnails are files.
+// (captureUrl) and rendered HTML (fetchRenderedHtml) of other sites, and the agents' screenshot tool
+// (shootOwnPage). The canvas measures pages in Ralph's browser; vibe thumbnails are files.
 // Same signatures as lib/screenshot, so callers only change the import.
 // ============================================================================
 import { execFile } from 'node:child_process'
@@ -31,6 +31,11 @@ export async function fetchRenderedHtml(rawUrl: string): Promise<string | null> 
   try {
     return (await runJob<{ html: string | null }>({ rendered: rawUrl }, 60_000)).html
   } catch { return null }
+}
+
+/** The agents' screenshot tool: one of Oskar's own pages, full page, PNG to `out`. Answers the HTTP status. */
+export async function shootOwnPage(url: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>): Promise<{ status: number }> {
+  return runJob<{ status: number }>({ shot: { url, out, viewport, headers } }, 90_000)
 }
 
 // every job starts Chrome: one at a time on the machine (lib/chrome-lock.ts)
