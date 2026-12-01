@@ -63,7 +63,6 @@ declare global {
       execute: (cmd: string, params: unknown) => Promise<unknown>
       docInspect?: (params?: unknown) => Promise<unknown>
       uiInspect?: (params?: unknown) => Promise<unknown>
-      askLocalFonts?: () => Promise<number>
       setHostCatalog?: (catalog: HostCatalogPayload) => void
     }
     showSaveFilePicker?: (opts?: {
@@ -164,7 +163,6 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
     return () => clearInterval(iv)
   }, [status.kind])
   const [notice, setNotice] = useState<NoticeBanner | null>(null)
-  const [fontGate, setFontGate] = useState<{ families: string[]; done: () => void } | null>(null)
   const [dirty, setDirty] = useState(false)
   const dirtyRef = useRef(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
@@ -894,30 +892,6 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
         }
         setStatus({ kind: 'opening', text: 'Loading fonts…' })
         await loadFonts((res.fonts as string[]) || [])
-
-        const installed = (res.installed as string[]) || []
-        if (installed.length) {
-          const fontState = () =>
-            navigator.permissions
-              ?.query({ name: 'local-fonts' as PermissionName })
-              .then((p) => p.state)
-              .catch(() => 'unsupported')
-          const without = `FigCraft draws ${installed.join(', ')} in a built-in face: text next to what you edit is measured differently from the page, and BUILD HTML may list those measures too.`
-          const state = await fontState()
-          if (state === 'granted' && window.figcraft?.askLocalFonts) {
-            await window.figcraft.askLocalFonts().catch(() => 0)
-          } else if (state === 'denied') {
-            // asked before and refused: the gate would only show a button that does nothing
-            setNotice({ text: `This browser refused the fonts installed on this Mac. ${without}` })
-          } else if ('queryLocalFonts' in window && window.figcraft?.askLocalFonts) {
-            await new Promise<void>((done) => setFontGate({ families: installed, done }))
-            if ((await fontState()) !== 'granted') setNotice({ text: `The fonts installed on this Mac didn't come through. ${without}` })
-          } else {
-            setNotice({
-              text: `This page uses fonts installed on the Mac (${installed.join(', ')}). This browser can't hand them to the canvas, so it draws them in a built-in face.`,
-            })
-          }
-        }
 
         activeDocRef.current = 'vibe'
         activePageRef.current = targetPage
@@ -2472,83 +2446,7 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
               </form>
             </div>
           )}
-          {fontGate && (
-            <div
-              role="dialog"
-              aria-label="Fonts installed on this computer"
-              style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, zIndex: 2 }}
-            >
-              <div
-                style={{
-                  maxWidth: 420,
-                  alignSelf: 'center',
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-card)',
-                  borderRadius: 'var(--radius-card, 12px)',
-                  boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)',
-                  padding: 24,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 16,
-                  fontSize: 13,
-                  color: 'var(--text-main)',
-                }}
-              >
-                <div style={{ fontWeight: 700 }}>This page uses fonts installed on this Mac</div>
-                <div style={{ color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  {fontGate.families.join(', ')}. The canvas needs them to measure the text as the page does; Chrome asks once and remembers.
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    autoFocus
-                    onClick={async () => {
-                      await window.figcraft?.askLocalFonts?.().catch(() => 0)
-                      const g = fontGate
-                      setFontGate(null)
-                      g.done()
-                    }}
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      letterSpacing: '0.05em',
-                      padding: '8px 14px',
-                      borderRadius: 6,
-                      border: 'none',
-                      cursor: 'pointer',
-                      background: 'var(--brand-green-bright)',
-                      color: 'var(--text-on-brand)',
-                    }}
-                  >
-                    USE THIS MAC&apos;S FONTS
-                  </button>
-                  <button
-                    onClick={() => {
-                      const g = fontGate
-                      setFontGate(null)
-                      setNotice({
-                        text: `Opened without ${g.families.join(', ')}: FigCraft draws that text in a built-in face, and its measures can differ from the page.`,
-                      })
-                      g.done()
-                    }}
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      letterSpacing: '0.05em',
-                      padding: '8px 14px',
-                      borderRadius: 6,
-                      border: '1px solid var(--border-card)',
-                      cursor: 'pointer',
-                      background: 'transparent',
-                      color: 'var(--text-main)',
-                    }}
-                  >
-                    OPEN WITHOUT
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          {status.kind !== 'ready' && !fontGate && (
+          {status.kind !== 'ready' && (
             <div
               id="canvas-status"
               style={{

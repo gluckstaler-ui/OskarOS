@@ -14,9 +14,10 @@
 // ============================================================================
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pageStamp } from './stamp'
+import { familyFaces, fontFolders, installedFaces, type SystemFace } from './system-fonts'
 import { publish } from '@/lib/event-bus'
 import { resolveSessionDir } from '@/lib/session-paths'
 import { MEASURE_WIDTHS, type InstalledFace, type MeasureRequest, type PageMeasure } from './measure-types'
@@ -101,42 +102,53 @@ const fileOfSha = (fontsDir: string, sha: string): string | null => {
   try { return readdirSync(fontsDir).find((f) => f.includes(`-${sha.slice(0, 12)}.`)) || null } catch { return null }
 }
 
-/** Which of these font files (by content hash) the session doesn't have yet. */
-export function fontsMissing(jobId: string, shas: string[]): string[] {
+/** The installed font families this machine can hand to the canvas: its own font folders, then the
+ *  session's figma/fonts/ (on the hub: families a Mac's canvas put there). The measuring tab names the
+ *  family the browser draws each stack with from this list — no browser permission, nobody asked. */
+export function fontFamilies(jobId: string): string[] {
   const job = readJob(jobId)
   if (!job) throw new Error('no such measuring job (it may have expired)')
-  const dir = fontsDirOf(job)
-  return shas.filter((sha) => !fileOfSha(dir, sha))
+  const all = [...installedFaces(), ...installedFaces([fontsDirOf(job)])]
+  return [...new Set(all.flatMap((f) => f.names))].sort((a, b) => a.localeCompare(b))
 }
 
-/** The installed fonts: files into <session>/figma/fonts/ (the canvas's font list), the stack → family map and
- *  the faces onto every page measurement of the job (and its cache), then the job's fonts.json. */
-export function saveFonts(jobId: string, body: { installed: Record<string, string>; faces: Record<string, InstalledFace[]>; files: { sha: string; family: string; data: string }[] }) {
+/** The installed fonts: each family's files from this machine (its font folders first, then the session's
+ *  figma/fonts/) into <session>/figma/fonts/ (the canvas's font list), the stack → family map and the
+ *  faces onto every page measurement of the job (and its cache), then the job's fonts.json. */
+export function saveFonts(jobId: string, installed: Record<string, string>) {
   const job = readJob(jobId)
   if (!job) throw new Error('no such measuring job (it may have expired)')
   const dir = fontsDirOf(job)
   mkdirSync(dir, { recursive: true })
-  for (const f of body.files) {
-    const bytes = Buffer.from(f.data, 'base64')
-    const sha = createHash('sha256').update(bytes).digest('hex')
-    if (sha !== f.sha) throw new Error(`font file for ${f.family} arrived damaged`)
-    const magic = bytes.subarray(0, 4).toString('latin1')
-    const ext = magic === 'ttcf' ? '.ttc' : magic === 'OTTO' ? '.otf' : magic === 'true' || bytes.readUInt32BE(0) === 0x00010000 ? '.ttf' : null
-    if (!ext) throw new Error(`${f.family}: not a TrueType/OpenType file`)
-    if (!fileOfSha(dir, sha)) writeAtomic(join(dir, `${f.family.replace(/[^A-Za-z0-9]+/g, '-')}-${sha.slice(0, 12)}${ext}`), bytes)
+  const machine = installedFaces()
+  const shaOf = new Map<string, string>() // file → content hash
+  const faces: Record<string, InstalledFace[]> = {}
+  for (const fam of new Set(Object.values(installed))) {
+    let found: SystemFace[] = familyFaces(fam, machine)
+    if (!found.length) found = familyFaces(fam, installedFaces([dir]))
+    if (!found.length) throw new Error(`The browser draws with ${fam}, and this machine has no file of it (${fontFolders().join(', ')}, the session's figma/fonts/).`)
+    faces[fam] = found.map((f) => {
+      let sha = shaOf.get(f.file)
+      if (!sha) {
+        const bytes = readFileSync(f.file)
+        sha = createHash('sha256').update(bytes).digest('hex')
+        shaOf.set(f.file, sha)
+        if (!fileOfSha(dir, sha)) writeAtomic(join(dir, `${fam.replace(/[^A-Za-z0-9]+/g, '-')}-${sha.slice(0, 12)}${extname(f.file).toLowerCase()}`), bytes)
+      }
+      return { family: f.family, style: f.style, fullName: f.fullName, postscript: f.postscript, sha }
+    })
   }
-  for (const [fam, faces] of Object.entries(body.faces)) for (const face of faces) if (!fileOfSha(dir, face.sha)) throw new Error(`${fam} ${face.style}: its file is missing`)
   job.pages.forEach((p, i) => {
     const path = join(jobDir(jobId), `${i}.json`)
     if (!existsSync(path)) return
     const m = JSON.parse(readFileSync(path, 'utf8')) as PageMeasure
-    const own = Object.fromEntries((m.installedStacks || []).filter((st) => body.installed[st]).map((st) => [st, body.installed[st]]))
-    const next: PageMeasure = { ...m, installed: own, installedFaces: Object.fromEntries(Object.values(own).map((fam) => [fam, body.faces[fam] || []])), fontsResolved: true }
+    const own = Object.fromEntries((m.installedStacks || []).filter((st) => installed[st]).map((st) => [st, installed[st]]))
+    const next: PageMeasure = { ...m, installed: own, installedFaces: Object.fromEntries(Object.values(own).map((fam) => [fam, faces[fam] || []])), fontsResolved: true }
     const text = JSON.stringify(next)
     writeAtomic(path, text)
     if (next.stamp) writeAtomic(cachePath(job.sessionId, p.page), text)
   })
-  writeAtomic(join(jobDir(jobId), 'fonts.json'), JSON.stringify({ installed: body.installed, at: new Date().toISOString() }))
+  writeAtomic(join(jobDir(jobId), 'fonts.json'), JSON.stringify({ installed, at: new Date().toISOString() }))
 }
 
 /** The file of an installed face in the session's figma/fonts/. */

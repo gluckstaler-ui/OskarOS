@@ -363,6 +363,12 @@ function pageTexts(root) {
 function nearestWidth(m, width) {
   return [...m.widths].sort((a, b) => Math.abs(a.innerWidth - width) - Math.abs(b.innerWidth - width))[0];
 }
+async function writeCover(design, h, frameId, path) {
+  const png = design.render(h, BigInt(frameId), 0.25);
+  const thumb = await (0, import_sharp.default)(Buffer.from(png)).resize({ width: 480, height: 270, fit: "cover", position: "top" }).png().toBuffer();
+  (0, import_node_fs.mkdirSync)((0, import_node_path.dirname)(path), { recursive: true });
+  (0, import_node_fs.writeFileSync)(path, thumb);
+}
 function atomicWriteBytes(target, bytes) {
   (0, import_node_fs.mkdirSync)((0, import_node_path.dirname)(target), { recursive: true });
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
@@ -392,7 +398,13 @@ async function read(job, design) {
   let out;
   try {
     if (job.mode === "audit") out = JSON.parse(design.audit(h));
-    else if (job.mode === "inspect_assets") {
+    else if (job.mode === "cover") {
+      const first = topFrames(doc)[0];
+      if (!first) throw new Error(`${(0, import_node_path.basename)(job.copy)} has no frame to draw`);
+      const path = job.copy.replace(/\.figcraft$/, ".thumb.png");
+      await writeCover(design, h, first.id, path);
+      out = { cover: path };
+    } else if (job.mode === "inspect_assets") {
       const assets = JSON.parse(design.inspect_assets(h));
       const anchors = JSON.parse(design.anchors(h));
       out = {
@@ -801,10 +813,7 @@ async function main() {
   for (const f of frames) design.mark(h, BigInt(f.id), JSON.stringify({ "oskar.syncedAt": syncedAt }));
   const cover = async (frameId, path) => {
     try {
-      const png = design.render(h, BigInt(frameId), 0.25);
-      const thumb = await (0, import_sharp.default)(Buffer.from(png)).resize({ width: 480, height: 270, fit: "cover", position: "top" }).png().toBuffer();
-      (0, import_node_fs.mkdirSync)((0, import_node_path.dirname)(path), { recursive: true });
-      (0, import_node_fs.writeFileSync)(path, thumb);
+      await writeCover(design, h, frameId, path);
     } catch {
     }
   };

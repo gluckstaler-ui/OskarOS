@@ -6,7 +6,7 @@
 // Under /api/canvas like the other canvas routes, not /api/admin: on awesome-ux.ch the edge gate answers
 // 403 to /api/admin/* without an Authorization header, and Studio isn't behind the login.
 import { NextRequest, NextResponse } from 'next/server'
-import { claimJob, fontsMissing, saveFonts, saveMeasurement } from '@/lib/canvas/measure-jobs'
+import { claimJob, fontFamilies, saveFonts, saveMeasurement } from '@/lib/canvas/measure-jobs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,10 +15,11 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
     if (typeof body.claim === 'string') return NextResponse.json({ claimed: claimJob(body.claim) })
-    // the fonts installed on the computer, handed over by the tab that measured (Local Font Access)
-    if (typeof body.fontsHave === 'string') return NextResponse.json({ missing: fontsMissing(body.fontsHave, Array.isArray(body.shas) ? body.shas : []) })
+    // fonts installed on the computer: the families this machine has, then the tab's stack → family map
+    // (the files come from this machine's font folders, lib/canvas/system-fonts.ts)
+    if (typeof body.fontsList === 'string') return NextResponse.json({ families: fontFamilies(body.fontsList) })
     if (typeof body.fontsFor === 'string') {
-      saveFonts(body.fontsFor, { installed: body.installed || {}, faces: body.faces || {}, files: Array.isArray(body.files) ? body.files : [] })
+      saveFonts(body.fontsFor, body.installed && typeof body.installed === 'object' ? body.installed : {})
       return NextResponse.json({ ok: true })
     }
     if (typeof body.jobId !== 'string' || typeof body.index !== 'number' || !Array.isArray(body.widths) || !body.widths.length) {

@@ -33,6 +33,11 @@ function card(sessionDir: string, vibeFile: string): { name: string; color: stri
     const text = readFileSync(p, 'utf8')
     return { name: matchField(text, 'Name')?.trim() || stem, color: (matchField(text, 'Colors') || '').match(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/)?.[0] || null }
   }
+  // no card: the page's own <title>
+  try {
+    const title = readFileSync(join(sessionDir, vibeFile), 'utf8').match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim()
+    if (title) return { name: title, color: null }
+  } catch { /* no page file */ }
   return { name: stem, color: null }
 }
 

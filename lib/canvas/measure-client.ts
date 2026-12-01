@@ -19,7 +19,7 @@
 // browser drew. No font folder of any machine is read, nothing is substituted: without the files the
 // open stops and says why.
 // ============================================================================
-import type { InstalledFace, MeasureRequest } from './measure-types'
+import type { MeasureRequest } from './measure-types'
 
 let win: Window | null = null
 
@@ -69,7 +69,8 @@ function reply(jobId: string, index: number, onProgress?: (s: string) => void, m
 export async function runMeasure(req: MeasureRequest, onProgress?: (s: string) => void): Promise<void> {
   const w = openMeasureWindow()
   if (!w) throw new MeasureBlocked(req)
-  const stacks = new Set<string>()
+  const installed: Record<string, string> = {}
+  let families: string[] | null = null
   try {
     for (const [index, p] of req.pages.entries()) {
       onProgress?.(`Measuring ${p.page}${req.pages.length > 1 ? ` (${index + 1} of ${req.pages.length})` : ''}…`)
@@ -85,101 +86,70 @@ export async function runMeasure(req: MeasureRequest, onProgress?: (s: string) =
       const s = w.document.createElement('script')
       s.src = '/__canvas__/measure.js'
       ;(w.document.head || w.document.documentElement).appendChild(s)
-      for (const s of await reply(req.jobId, index, onProgress)) stacks.add(s)
+      const stacks = (await reply(req.jobId, index, onProgress)).filter((st) => !installed[st])
+      if (stacks.length) {
+        // named in the page's own window, where the text was drawn (this tab has web fonts of its own)
+        families ??= await fontList(req)
+        Object.assign(installed, nameInstalled(req, w.document, stacks, families))
+      }
     }
   } finally {
     w.close()
     win = null
   }
-  await handFonts(req, [...stacks], onProgress)
+  if (Object.keys(installed).length) onProgress?.(`Fonts: ${[...new Set(Object.values(installed))].join(', ')}…`)
+  const r = await postJson({ fontsFor: req.jobId, installed })
+  if (!r.ok) throw new Error(`the server couldn't take the fonts (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}`)
 }
 
 // ── fonts installed on the computer → the session's figma/fonts/ ────────────────────────────────────
-interface LocalFont { family: string; style: string; fullName: string; postscriptName: string; blob(): Promise<Blob> }
-type LFAWindow = Window & { queryLocalFonts?: () => Promise<LocalFont[]> }
+// The files come from the server's machine (lib/canvas/system-fonts.ts); this tab only names the family
+// the browser draws each stack with, from the server's list. No browser permission, nobody asked.
 
 const GENERICS = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont'])
 const splitStack = (stack: string) => stack.split(',').map((f) => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean)
 const postJson = (body: unknown) => fetch('/api/canvas/measure', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-async function sha256(bytes: ArrayBuffer): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('')
-}
-function base64(bytes: ArrayBuffer): string {
-  const u = new Uint8Array(bytes)
-  let s = ''
-  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000))
-  return btoa(s)
+/** The installed families the server's machine has files of. */
+async function fontList(req: MeasureRequest): Promise<string[]> {
+  const r = await postJson({ fontsList: req.jobId })
+  if (!r.ok) throw new Error(`the server didn't list its fonts (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`)
+  return ((await r.json()) as { families: string[] }).families
 }
 
-/** The installed families the browser draws these stacks with, their files handed to the session. */
-async function handFonts(req: MeasureRequest, stacks: string[], onProgress?: (s: string) => void): Promise<void> {
-  if (!stacks.length) {
-    const r = await postJson({ fontsFor: req.jobId, installed: {}, faces: {}, files: [] })
-    if (!r.ok) throw new Error(`the server refused the fonts (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`)
-    return
-  }
-  const names = [...new Set(stacks.map((s) => splitStack(s)[0]))].join(', ')
-  const w = window as LFAWindow
-  if (!w.queryLocalFonts) throw new Error(`The page draws with fonts installed on this computer (${names}). This browser can't hand font files to a page — open Oskar in Chrome.`)
-  const state = await navigator.permissions.query({ name: 'local-fonts' as PermissionName }).then((p) => p.state).catch(() => 'prompt')
-  if (state === 'denied') throw new Error(`Chrome refuses Oskar the fonts installed on this computer (${names}), and the canvas needs their files. Allow them: the icon left of the address → Site settings → Fonts → Allow; then open the page again.`)
-  let all: LocalFont[]
-  try {
-    all = await w.queryLocalFonts()
-  } catch {
-    // the first time, Chrome asks — and only inside a click
-    all = await askClickFor<LocalFont[]>(`${req.label}: the page draws with fonts installed on this computer (${names}). The canvas needs their files from your browser.`, 'Allow fonts', () => w.queryLocalFonts!())
-  }
-  if (!all.length) throw new Error(`Chrome handed over no fonts (${names}). Allow them: the icon left of the address → Site settings → Fonts → Allow; then open the page again.`)
-  const byFamily = new Map<string, LocalFont[]>()
-  for (const f of all) byFamily.set(f.family, [...(byFamily.get(f.family) || []), f])
-
-  // the installed family a stack is drawn in, read from the browser itself: the first named family it has;
-  // for a generic (or no family it has: the browser's default) the family whose glyph widths are identical
-  const ctx = document.createElement('canvas').getContext('2d')!
-  const sig = (font: string) => ['mmmmmmmmmmlli WQ', 'Hamburgefonstiv 0123', 'The quick brown fox jumps'].map((t) => { ctx.font = `72px ${font}`; return ctx.measureText(t).width }).join('|')
-  let sigs: Map<string, string> | null = null
-  const byMetrics = (stack: string): string | null => {
-    sigs ??= new Map([...byFamily.keys()].map((f) => [f, sig(`"${f}"`)]))
-    const target = sig(stack)
-    for (const [f, s] of sigs) if (s === target) return f // metric-identical faces lay text out identically
-    return null
-  }
-  const installed: Record<string, string> = {}
+/** stack → the installed family the browser draws it with in this document, from the server's families. */
+function nameInstalled(req: MeasureRequest, doc: Document, stacks: string[], families: string[]): Record<string, string> {
+  const known = new Map(families.map((f) => [f.toLowerCase(), f]))
+  // a font's fingerprint in this browser: advance widths AND glyph heights (monospace fonts share widths)
+  const ctx = doc.createElement('canvas').getContext('2d')!
+  const sig = (font: string) => ['mmmmmmmmmmlli WQ', 'Hamburgefonstiv 0123', 'The quick brown fox jumps', 'gjpqy ÅÉ'].map((t) => {
+    ctx.font = `72px ${font}`
+    const m = ctx.measureText(t)
+    return [m.width, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent, m.fontBoundingBoxAscent, m.fontBoundingBoxDescent].map((v) => v.toFixed(2)).join(',')
+  }).join('|')
+  const mono = sig('monospace'), serif = sig('serif')
+  const has = (f: string) => sig(`"${f}", monospace`) !== mono || sig(`"${f}", serif`) !== serif // the browser has it
+  let available: string[] | null = null
+  const out: Record<string, string> = {}
   for (const stack of stacks) {
     let fam: string | null = null
     for (const f of splitStack(stack)) {
-      if (GENERICS.has(f.toLowerCase())) { fam = byMetrics(stack); break }
-      if (byFamily.has(f)) { fam = f; break }
+      if (GENERICS.has(f.toLowerCase())) break
+      if (!has(f)) continue // not on this computer: the browser goes on to the next name
+      fam = known.get(f.toLowerCase()) ?? null
+      if (!fam) throw new Error(`${req.label}: the page draws with ${f}, installed on this computer, and the server has no file of it (its font folders, the session's figma/fonts/).`)
+      break
     }
-    fam ??= byMetrics(stack)
-    if (!fam) throw new Error(`Couldn't tell which font installed on this computer the browser draws "${stack}" with.`)
-    installed[stack] = fam
-  }
-
-  // every face of those families (the whole family: the canvas is where a word gets made bold), one file per content
-  onProgress?.(`Handing over ${[...new Set(Object.values(installed))].join(', ')}…`)
-  const faces: Record<string, InstalledFace[]> = {}
-  const files = new Map<string, { family: string; bytes: ArrayBuffer }>()
-  for (const fam of new Set(Object.values(installed))) {
-    faces[fam] = []
-    for (const f of byFamily.get(fam) || []) {
-      const bytes = await (await f.blob()).arrayBuffer()
-      const sha = await sha256(bytes)
-      if (!files.has(sha)) files.set(sha, { family: fam, bytes })
-      faces[fam].push({ family: fam, style: f.style, fullName: f.fullName, postscript: f.postscriptName, sha })
+    if (!fam) {
+      // a generic family, or none of the names installed: the browser's default — the family that draws identically
+      available ??= families.filter(has)
+      const target = sig(stack)
+      fam = available.find((f) => sig(`"${f}"`) === target) ?? null
     }
+    if (!fam) throw new Error(`${req.label}: couldn't tell which installed font the browser draws "${stack}" with.`)
+    out[stack] = fam
   }
-  const have = await (await postJson({ fontsHave: req.jobId, shas: [...files.keys()] })).json() as { missing?: string[] }
-  const missing = new Set(have.missing || [...files.keys()])
-  const r = await postJson({
-    fontsFor: req.jobId,
-    installed,
-    faces,
-    files: [...files].filter(([sha]) => missing.has(sha)).map(([sha, f]) => ({ sha, family: f.family, data: base64(f.bytes) })),
-  })
-  if (!r.ok) throw new Error(`the server refused the fonts (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`)
+  return out
 }
 
 // ── the "Measure" button: one pending request at a time, shown by MeasureRequests ──────────────────

@@ -266,6 +266,7 @@ export type ReadJob =
   | { mode: 'audit'; copy: string; resultPath: string }
   | { mode: 'compare'; copy: string; resultPath: string; measure: string; page?: string } // measure: the page as the browser measured it NOW (lib/canvas/measure-jobs.ts)
   | { mode: 'inspect_assets'; copy: string; resultPath: string }
+  | { mode: 'cover'; copy: string; resultPath: string } // the copy's cover, <name>.thumb.png beside it (copies made before covers)
   | {
       mode: 'edit'
       copy: string
@@ -325,6 +326,15 @@ function selectorOf(doc: ReturnType<typeof parseCopy>, id: number): string | nul
   return null
 }
 
+/** A frame drawn by FigCraft (no browser, no screenshot) as a 480×270 cover: Studio's cards and the
+ *  admin's vibe thumbnails read it (/api/canvas/thumb, /api/admin/thumbnail). */
+async function writeCover(design: any, h: unknown, frameId: number, path: string) {
+  const png: Uint8Array = design.render(h, BigInt(frameId), 0.25)
+  const thumb = await sharp(Buffer.from(png)).resize({ width: 480, height: 270, fit: 'cover', position: 'top' }).png().toBuffer()
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, thumb)
+}
+
 function atomicWriteBytes(target: string, bytes: Uint8Array) {
   mkdirSync(dirname(target), { recursive: true })
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`
@@ -356,6 +366,13 @@ async function read(job: ReadJob, design: any) {
   let out: unknown
   try {
     if (job.mode === 'audit') out = JSON.parse(design.audit(h))
+    else if (job.mode === 'cover') {
+      const first = topFrames(doc)[0]
+      if (!first) throw new Error(`${basename(job.copy)} has no frame to draw`)
+      const path = job.copy.replace(/\.figcraft$/, '.thumb.png')
+      await writeCover(design, h, first.id, path)
+      out = { cover: path }
+    }
     else if (job.mode === 'inspect_assets') {
       const assets = JSON.parse(design.inspect_assets(h)) as Record<string, unknown>
       const anchors = JSON.parse(design.anchors(h)) as Array<{ id: number; name: string; type: string; oskar: Record<string, string> }>
@@ -783,12 +800,7 @@ async function main() {
   // the cover: FigCraft draws the first frame (no browser, no screenshot) → <name>.thumb.png beside the
   // copy; Studio's cards and the admin's vibe thumbnails read it (/api/admin/thumbnail)
   const cover = async (frameId: number, path: string) => {
-    try {
-      const png: Uint8Array = design.render(h, BigInt(frameId), 0.25)
-      const thumb = await sharp(Buffer.from(png)).resize({ width: 480, height: 270, fit: 'cover', position: 'top' }).png().toBuffer()
-      mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(path, thumb)
-    } catch { /* cover optional */ }
+    try { await writeCover(design, h, frameId, path) } catch { /* cover optional */ }
   }
   if (frames[0]) await cover(frames[0].id, job.out.replace(/\.figcraft$/, '.thumb.png'))
   // a site file: each page's own cover too (figma/<page>.thumb.png — what /api/admin/thumbnail reads)

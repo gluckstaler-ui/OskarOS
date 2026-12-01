@@ -6,6 +6,8 @@ import { basename, extname, join } from 'node:path'
 import sharp from 'sharp'
 import { resolveInside, resolveSessionDir } from '@/lib/session-paths'
 import { zipEntry } from '@/lib/canvas/copy'
+import { runWorker } from '@/lib/canvas/open'
+import { placeholderSvg } from '@/lib/thumbnail-generator'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -17,6 +19,14 @@ function figcraftEmbeddedThumb(figPath: string): Buffer | null {
   } catch {
     return null
   }
+}
+
+/** A copy's cover (<name>.thumb.png beside it): FigCraft draws it from the copy when it has none yet
+ *  (copies made before the walk drew covers, 1 Dec 2026). */
+async function copyCover(copy: string): Promise<Buffer | null> {
+  const cover = copy.replace(/\.figcraft$/i, '.thumb.png')
+  if (!existsSync(cover)) await runWorker({ mode: 'cover', copy }, 60_000).catch(() => null)
+  return existsSync(cover) ? readFileSync(cover) : null
 }
 
 function findSessionPreview(dir: string, stem: string): Buffer | null {
@@ -66,14 +76,15 @@ export async function GET(req: NextRequest) {
     } else if (/\.figcraft$/i.test(id)) {
       const p = resolveInside(join(dir, 'figma'), basename(id))
       if (p) raw = figcraftEmbeddedThumb(p)
-      // a production site file writes its cover beside it (scripts/canvas-worker-entry.ts)
-      const cover = resolveInside(join(dir, 'figma'), basename(id).replace(/\.figcraft$/i, '.thumb.png'))
-      if (!raw && cover && existsSync(cover)) raw = readFileSync(cover)
+      if (!raw && p && existsSync(p)) raw = await copyCover(p)
     } else {
       const stem = basename(id, extname(id))
       const copyPath = resolveInside(join(dir, 'figma'), `${stem}.figcraft`)
       if (copyPath) raw = figcraftEmbeddedThumb(copyPath)
+      if (!raw && copyPath && existsSync(copyPath)) raw = await copyCover(copyPath)
       if (!raw) raw = findSessionPreview(dir, stem)
+      // not on the canvas yet: the page's title and main colour (its cover comes with its first open)
+      if (!raw) raw = Buffer.from(placeholderSvg(dir, basename(id)))
     }
 
     if (!raw) {
