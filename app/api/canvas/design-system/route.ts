@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { sessionId?: string; sourcePage?: string }
+    const body = (await req.json()) as { sessionId?: string; sourcePage?: string; jobId?: string }
     const sessionId = body.sessionId
     const sourcePage = body.sourcePage
     const dir = resolveSessionDir(sessionId)
@@ -56,7 +56,10 @@ export async function POST(req: NextRequest) {
       sessionDir: dir,
       sourcePage: sourcePage || undefined,
       baseUrl: origin,
+      initiator: 'click', // a browser asks: it measures the pages in their own window first (202 { measure })
+      jobId: body.jobId,
     })
+    if ('measure' in res) return NextResponse.json(res, { status: 202 })
 
     // Broadcast live to Gallery & Studio clients
     publish(sessionId, {

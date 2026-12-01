@@ -16,6 +16,7 @@ import { resolveInside, resolveSessionDir, resolveSessionFile } from '../session
 import { publish } from '../event-bus'
 import { openWorkingCopy, runWorker, workingCopyPath } from './open'
 import { diffCanvasWorkingCopy, publishDesignSystem } from './ds-runner'
+import { measurePages } from './measure-jobs'
 import type { CompareResult } from '../../scripts/canvas-worker-entry'
 
 function paths(sessionId: string, page: string, opts?: { allowMissingCopy?: boolean }) {
@@ -46,7 +47,7 @@ function paths(sessionId: string, page: string, opts?: { allowMissingCopy?: bool
 async function ensureCopy(sessionId: string, page: string) {
   const p = paths(sessionId, page, { allowMissingCopy: true })
   if (!existsSync(p.copy) && p.file) {
-    await openWorkingCopy(sessionId, p.dir, p.file)
+    await openWorkingCopy(sessionId, p.dir, p.file, { initiator: 'server' })
   }
   if (!existsSync(p.copy)) throw new Error(`working copy missing for ${page}`)
   return p
@@ -68,10 +69,19 @@ export async function designAudit(sessionId: string, page: string) {
 }
 
 export async function designCompare(sessionId: string, page: string) {
-  const { copy } = paths(sessionId, page)
-  const base = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
-  const url = `${base}/${encodeURIComponent(sessionId)}/${page.split('/').map(encodeURIComponent).join('/')}`
-  return runWorker<CompareResult>({ mode: 'compare', copy, url })
+  const { copy, file } = paths(sessionId, page)
+  if (!file) throw new Error('design_compare compares a page with its canvas copy: name a page of the session')
+  // the page as it is NOW, measured in Ralph's browser (its stamp changed with WebDev's edit, so the
+  // measurement is fresh; an unchanged page reuses its last one)
+  const got = await measurePages({
+    sessionId,
+    base: process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000',
+    pages: [{ page, pageFile: file }],
+    label: `Comparing ${page} with its canvas`,
+    initiator: 'server',
+  })
+  if ('measure' in got) throw new Error('the page was not measured')
+  return runWorker<CompareResult>({ mode: 'compare', copy, measure: got.measured[0].path, page })
 }
 
 /** Inspect pages, frames, components, styles, variable collections/tokens, anchors, and libraries on any canvas file. */

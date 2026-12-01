@@ -1,91 +1,49 @@
 // ==========================================
-// Thumbnail Generator
-// On-demand screenshot generation for vibe HTML pages
+// Vibe thumbnails — files, never screenshots.
 //
-// The capture itself runs in the puppeteer worker (lib/capture-spawn.ts thumbnailPage), one Chrome at a
-// time on the machine. Until 1 Dec 2026 this module imported puppeteer into the Next server and kept a
-// shared browser here; on awesome-ux.ch every thumbnail failed with "Failed to load external module
-// puppeteer … open EEXIST" (850 times in stderr.log) — the long-running server can't load puppeteer.
+// WP "Remove headless Chrome from the hub" (Ralph, 1 Dec 2026): no browser runs on any server. A page's
+// thumbnail is the cover FigCraft draws when the page's canvas copy is built (scripts/canvas-worker-entry.ts
+// → `<session>/figma/<page>.thumb.png`). Older thumbnails made before that (public/thumbnails/<session>/)
+// are still read. A page with neither gets a card in its main colour with its name — the first colour of
+// the vibe's own card (`Colors:` in <page>.md / VIBE-N.md, written by the agents), no renderer.
 // ==========================================
 
-import { existsSync, mkdirSync } from 'fs'
-import { join } from 'path'
-import { thumbnailPage } from './capture-spawn'
+import { existsSync, readFileSync } from 'fs'
+import { basename, extname, join } from 'path'
+import { matchField } from './markdown-fields'
 
-/**
- * Get the thumbnail path for a vibe
- */
-export function getThumbnailPath(sessionId: string, vibeFile: string): string {
-  const publicDir = join(process.cwd(), 'public')
-  const thumbnailDir = join(publicDir, 'thumbnails', sessionId)
-
-  // Mirror any subdir structure in vibeFile (VIBE-1/foo.html → thumbnails/SESSION/VIBE-1/)
-  const subDir = vibeFile.includes('/') ? vibeFile.substring(0, vibeFile.lastIndexOf('/')) : ''
-  const targetDir = subDir ? join(thumbnailDir, subDir) : thumbnailDir
-  if (!existsSync(targetDir)) {
-    mkdirSync(targetDir, { recursive: true })
+/** The thumbnail file for a page of a session, or null when there is none yet. */
+export function thumbnailFile(sessionDir: string, publicRoot: string, sessionId: string, vibeFile: string): string | null {
+  const stem = basename(vibeFile, extname(vibeFile))
+  for (const p of [
+    join(sessionDir, 'figma', `${stem}.thumb.png`), // the canvas copy's cover (FigCraft)
+    join(publicRoot, 'thumbnails', sessionId, vibeFile.replace(/\.html?$/i, '.png')), // made before 1 Dec 2026
+  ]) {
+    if (existsSync(p)) return p
   }
-
-  // Generate thumbnail filename (vibe-1.html -> vibe-1.png)
-  const thumbnailName = vibeFile.replace(/\.html$/, '.png')
-  return join(thumbnailDir, thumbnailName)
+  return null
 }
 
-/**
- * Check if thumbnail exists
- */
-export function thumbnailExists(sessionId: string, vibeFile: string): boolean {
-  const thumbnailPath = getThumbnailPath(sessionId, vibeFile)
-  return existsSync(thumbnailPath)
-}
-
-/**
- * Get the public URL for a thumbnail
- */
-export function getThumbnailUrl(sessionId: string, vibeFile: string): string {
-  const thumbnailName = vibeFile.replace(/\.html$/, '.png')
-  return `/thumbnails/${sessionId}/${thumbnailName}`
-}
-
-/**
- * Generate a thumbnail for a vibe HTML page
- * Returns the path to the generated thumbnail
- */
-export async function generateThumbnail(
-  sessionId: string,
-  vibeFile: string,
-  baseUrl: string
-): Promise<string> {
-  const thumbnailPath = getThumbnailPath(sessionId, vibeFile)
-
-  // If thumbnail already exists, return it
-  if (existsSync(thumbnailPath)) {
-    return thumbnailPath
+/** The vibe's name and main colour, from its card (<page>.md or VIBE-N.md). */
+function card(sessionDir: string, vibeFile: string): { name: string; color: string | null } {
+  const stem = basename(vibeFile, extname(vibeFile))
+  const n = stem.match(/^vibe-(\d+)/i)?.[1]
+  for (const p of [join(sessionDir, `${stem}.md`), ...(n ? [join(sessionDir, `VIBE-${n}.md`), join(sessionDir, `vibe-${n}.md`)] : [])]) {
+    if (!existsSync(p)) continue
+    const text = readFileSync(p, 'utf8')
+    return { name: matchField(text, 'Name')?.trim() || stem, color: (matchField(text, 'Colors') || '').match(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/)?.[0] || null }
   }
-
-  // one 1280×720 capture; admin.html / page.tsx scale the <img> down to display size
-  await thumbnailPage(`${baseUrl}/${sessionId}/${vibeFile}`, thumbnailPath)
-  return thumbnailPath
+  return { name: stem, color: null }
 }
 
-/**
- * Generate thumbnails for all vibes in a session
- */
-export async function generateAllThumbnails(
-  sessionId: string,
-  vibeFiles: string[],
-  baseUrl: string
-): Promise<Map<string, string>> {
-  const results = new Map<string, string>()
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-  for (const vibeFile of vibeFiles) {
-    try {
-      const path = await generateThumbnail(sessionId, vibeFile, baseUrl)
-      results.set(vibeFile, path)
-    } catch (error) {
-      console.error(`[Thumbnail] Failed to generate for ${vibeFile}:`, error)
-    }
-  }
-
-  return results
+/** A 16:9 card: the page's main colour with its name on it. */
+export function placeholderSvg(sessionDir: string, vibeFile: string): string {
+  const { name, color } = card(sessionDir, vibeFile)
+  const bg = color || '#E8E8E8'
+  const hex = bg.length === 4 ? bg.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3') : bg
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const ink = 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#111111' : '#FFFFFF'
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270"><rect width="480" height="270" fill="${bg}"/><text x="24" y="246" font-family="Inter, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="${ink}">${esc(name.slice(0, 40))}</text></svg>`
 }

@@ -1,17 +1,19 @@
 // ==========================================
-// Admin API: Thumbnail Generator
-// GET /api/admin/thumbnail/[sessionId]/[vibeFile]
+// Admin API: a vibe's thumbnail
+// GET /api/admin/thumbnail/[sessionId]/[...vibeFile]
+//
+// Reads the file the canvas build left (`<session>/figma/<page>.thumb.png`, drawn by FigCraft) or an older
+// one (public/thumbnails/…). Nothing is rendered here: until 1 Dec 2026 this route started a headless
+// Chrome inside the server (lib/thumbnail-generator.ts) and failed 850 times on awesome-ux.ch with
+// "Failed to load external module puppeteer … open EEXIST". A page without a thumbnail yet answers a card
+// in its main colour with its name (lib/thumbnail-generator.ts placeholderSvg).
 // ==========================================
 
 import { NextRequest, NextResponse } from 'next/server'
-import { readFile } from 'fs/promises'
-import { existsSync } from 'fs'
+import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
-import {
-  getThumbnailPath,
-  thumbnailExists,
-  generateThumbnail
-} from '@/lib/thumbnail-generator'
+import { resolveSessionDir } from '@/lib/session-paths'
+import { placeholderSvg, thumbnailFile } from '@/lib/thumbnail-generator'
 
 interface RouteParams {
   params: Promise<{
@@ -21,104 +23,28 @@ interface RouteParams {
   }>
 }
 
-export async function GET(request: NextRequest, { params }: RouteParams) {
-  try {
-    const { sessionId, vibeFile } = await params
-
-    // Validate inputs
-    if (!sessionId || !vibeFile || vibeFile.length === 0) {
-      return NextResponse.json(
-        { error: 'Missing sessionId or vibeFile' },
-        { status: 400 }
-      )
-    }
-
-    // Join catch-all segments back into a path (preserves subdirs like VIBE-1/foo.html)
-    const vibeFilePath = vibeFile.join('/')
-
-    // Ensure path ends with .html (allow .png too for URL cleanliness)
-    let htmlFile = vibeFilePath
-    if (vibeFilePath.endsWith('.png')) {
-      htmlFile = vibeFilePath.replace(/\.png$/, '.html')
-    } else if (!vibeFilePath.endsWith('.html')) {
-      htmlFile = `${vibeFilePath}.html`
-    }
-
-    // Check if the source HTML exists
-    const publicDir = join(process.cwd(), 'public')
-    const htmlPath = join(publicDir, sessionId, htmlFile)
-
-    if (!existsSync(htmlPath)) {
-      return NextResponse.json(
-        { error: `HTML file not found: ${htmlFile}` },
-        { status: 404 }
-      )
-    }
-
-    // Check if thumbnail already exists
-    const thumbnailPath = getThumbnailPath(sessionId, htmlFile)
-
-    if (!thumbnailExists(sessionId, htmlFile)) {
-      // Generate thumbnail on-demand
-      // Get base URL from request
-      const protocol = request.headers.get('x-forwarded-proto') || 'http'
-      const host = request.headers.get('host') || 'localhost:3000'
-      const baseUrl = `${protocol}://${host}`
-
-      try {
-        await generateThumbnail(sessionId, htmlFile, baseUrl)
-      } catch (genError) {
-        console.error('[Thumbnail] Generation failed:', genError)
-        return NextResponse.json(
-          { error: 'Failed to generate thumbnail', details: String(genError) },
-          { status: 500 }
-        )
-      }
-    }
-
-    // Read and return the thumbnail
-    const imageBuffer = await readFile(thumbnailPath)
-
-    return new NextResponse(imageBuffer, {
-      status: 200,
-      headers: {
-        'Content-Type': 'image/png',
-        'Cache-Control': 'public, max-age=3600', // Cache for 1 hour
-        'Content-Length': imageBuffer.length.toString()
-      }
-    })
-
-  } catch (error) {
-    console.error('[Thumbnail API] Error:', error)
-    return NextResponse.json(
-      { error: String(error) },
-      { status: 500 }
-    )
-  }
+function htmlOf(vibeFile: string[]): string {
+  const p = vibeFile.join('/')
+  return p.endsWith('.png') ? p.replace(/\.png$/, '.html') : p.endsWith('.html') ? p : `${p}.html`
 }
 
-// Also support checking thumbnail status without generating
-export async function HEAD(request: NextRequest, { params }: RouteParams) {
-  try {
-    const { sessionId, vibeFile } = await params
-    const vibeFilePath = (vibeFile || []).join('/')
-
-    let htmlFile = vibeFilePath
-    if (vibeFilePath.endsWith('.png')) {
-      htmlFile = vibeFilePath.replace(/\.png$/, '.html')
-    } else if (!vibeFilePath.endsWith('.html')) {
-      htmlFile = `${vibeFilePath}.html`
-    }
-
-    const exists = thumbnailExists(sessionId, htmlFile)
-
-    return new NextResponse(null, {
-      status: exists ? 200 : 404,
-      headers: {
-        'X-Thumbnail-Exists': exists ? 'true' : 'false'
-      }
-    })
-  } catch {
-    return new NextResponse(null, { status: 500 })
+export async function GET(_req: NextRequest, { params }: RouteParams) {
+  const { sessionId, vibeFile } = await params
+  const dir = resolveSessionDir(sessionId)
+  if (!dir || !vibeFile?.length) return NextResponse.json({ error: 'Missing sessionId or vibeFile' }, { status: 400 })
+  const htmlFile = htmlOf(vibeFile)
+  if (!existsSync(join(dir, htmlFile))) return NextResponse.json({ error: `HTML file not found: ${htmlFile}` }, { status: 404 })
+  const file = thumbnailFile(dir, join(process.cwd(), 'public'), sessionId, htmlFile)
+  if (file) {
+    return new NextResponse(new Uint8Array(readFileSync(file)), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' } })
   }
+  return new NextResponse(placeholderSvg(dir, htmlFile), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-cache' } })
+}
+
+// Whether a real thumbnail exists (the card in the main colour doesn't count)
+export async function HEAD(_req: NextRequest, { params }: RouteParams) {
+  const { sessionId, vibeFile } = await params
+  const dir = resolveSessionDir(sessionId)
+  const exists = !!dir && !!vibeFile?.length && !!thumbnailFile(dir, join(process.cwd(), 'public'), sessionId, htmlOf(vibeFile))
+  return new NextResponse(null, { status: exists ? 200 : 404, headers: { 'X-Thumbnail-Exists': exists ? 'true' : 'false' } })
 }

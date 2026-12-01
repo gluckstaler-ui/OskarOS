@@ -8,6 +8,8 @@ import { readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { CanvasSyncDiff, DesignSystemMeta } from './m3-types'
+import { measurePages } from './measure-jobs'
+import type { MeasureRequest } from './measure-types'
 
 const WORKER = join(process.cwd(), 'scripts', 'ds-worker.cjs')
 const inFlightGen = new Map<string, Promise<{ ok: boolean; ms: number; bytes: number; meta: DesignSystemMeta }>>()
@@ -57,11 +59,6 @@ export function productionPages(sessionId: string): { name: string; pages: strin
   return prod && Array.isArray(prod.pages) && prod.pages.length ? prod : null
 }
 
-/** Page (`index.html` or app route `/crm`) → absolute URL the worker renders. */
-function pageUrl(base: string, sessionId: string, page: string): string {
-  if (page.startsWith('/')) return `${base}${page}`
-  return `${base}/${encodeURIComponent(sessionId)}/${page.split('/').map(encodeURIComponent).join('/')}`
-}
 
 export async function generateDesignSystem(params: {
   sessionId: string
@@ -69,7 +66,10 @@ export async function generateDesignSystem(params: {
   /** Ignored for a production session — the system is measured from ALL its production pages. */
   sourcePage?: string
   baseUrl?: string
-}): Promise<{ ok: boolean; ms: number; bytes: number; meta: DesignSystemMeta; fonts: string[] }> {
+  /** a click in Studio gets the measuring request back; a server job waits for the session's tabs */
+  initiator: 'click' | 'server'
+  jobId?: string
+}): Promise<{ ok: boolean; ms: number; bytes: number; meta: DesignSystemMeta; fonts: string[] } | { measure: MeasureRequest }> {
   const base = params.baseUrl || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
   const prod = productionPages(params.sessionId)
   const sourcePage = prod ? prod.pages[0] : params.sourcePage
@@ -77,15 +77,23 @@ export async function generateDesignSystem(params: {
   const key = `${params.sessionId}:${prod ? 'production' : sourcePage}`
   let job = inFlightGen.get(key)
   if (!job) {
+    // the pages as Ralph's browser draws them (lib/canvas/measure-jobs.ts): the source page first
+    const pages = (prod ? prod.pages : [sourcePage]).map((page) => ({ page, pageFile: page.startsWith('/') ? null : join(params.sessionDir, page) }))
+    const got = await measurePages({
+      sessionId: params.sessionId, base, pages,
+      label: `Building the design system from ${prod ? prod.name : sourcePage}`,
+      initiator: params.initiator, jobId: params.jobId,
+    })
+    if ('measure' in got) return got
     job = runWorker<{ ok: boolean; ms: number; bytes: number; meta: DesignSystemMeta }>({
       action: 'generate',
       sessionId: params.sessionId,
       sessionDir: params.sessionDir,
       publicRoot: join(process.cwd(), 'public'),
       sourcePage,
-      url: pageUrl(base, params.sessionId, sourcePage),
-      ...(prod ? { pages: prod.pages.map((page) => ({ page, url: pageUrl(base, params.sessionId, page) })), productionName: prod.name } : {}),
-    }, prod ? 180_000 + prod.pages.length * 60_000 : 180_000).finally(() => inFlightGen.delete(key))
+      measures: got.measured.map((m) => m.path),
+      ...(prod ? { pages: prod.pages, productionName: prod.name } : {}),
+    }, prod ? 180_000 + prod.pages.length * 30_000 : 180_000).finally(() => inFlightGen.delete(key))
     inFlightGen.set(key, job)
   }
   const res = await job

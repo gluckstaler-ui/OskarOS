@@ -5,8 +5,8 @@
 // (externalImport) and webpack both throw `open EEXIST` loading puppeteer in the
 // long-running server. A fresh node process loads it cleanly (proven on the box),
 // so we spawn scripts/capture-worker.cjs and read back the result: Scout captures
-// (captureUrl), rendered HTML (fetchRenderedHtml) and vibe thumbnails (thumbnailPage,
-// 1 Dec 2026 — lib/thumbnail-generator.ts imported puppeteer and failed 850 times on the hub).
+// (captureUrl) and rendered HTML (fetchRenderedHtml) of OTHER sites — Oskar's own pages measure
+// themselves in Ralph's browser (lib/canvas/measure-client.ts), vibe thumbnails are files.
 // Same signatures as lib/screenshot, so callers only change the import.
 // ============================================================================
 import { execFile } from 'node:child_process'
@@ -31,11 +31,6 @@ export async function fetchRenderedHtml(rawUrl: string): Promise<string | null> 
   try {
     return (await runJob<{ html: string | null }>({ rendered: rawUrl }, 60_000)).html
   } catch { return null }
-}
-
-/** A 1280×720 PNG of one of Oskar's own pages, written to `out`. Throws on failure. */
-export async function thumbnailPage(url: string, out: string): Promise<void> {
-  await runJob<{ out: string }>({ thumbnail: { url, out } }, 60_000)
 }
 
 // every job starts Chrome: one at a time on the machine (lib/chrome-lock.ts)

@@ -31,6 +31,8 @@ import { parseConversationLog } from '@/lib/session-conversation'
 import { uploadChatImages } from '@/lib/chat-image-upload'
 import { DEFAULT_BRAIN, switchFromConfig, MODEL_SWITCH_PRESETS, type ModelSwitch } from '@/lib/models'
 import { subscribeApiEvents } from '@/lib/api-events-bus'
+import { postMeasured } from '@/lib/canvas/measure-client'
+import { MeasureRequests } from '@/components/canvas/MeasureRequests'
 import { useImagePipeline } from '@/lib/hooks/useImagePipeline'
 import { TopBar, type Order66Status } from '@/components/TopBar'
 import { StudioLogo } from '@/components/studio/StudioLogo'
@@ -3897,11 +3899,8 @@ export default function Home() {
         ) || null
       const sourcePage = match?.page || (availableVibes.find((v) => v.filename.toLowerCase().includes(lower))?.filename ?? null)
       if (!sourcePage) return
-      fetch('/api/canvas/design-system', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, sourcePage }),
-      })
+      // the source page measures itself in its own window first (lib/canvas/measure-client.ts)
+      postMeasured('/api/canvas/design-system', { sessionId, sourcePage })
         .then((r) => (r.ok ? r.json() : null))
         .then((res) => {
           if (res?.ok) refreshCanvasSessionStatus(sessionId)
@@ -4363,6 +4362,7 @@ export default function Home() {
           Both components are self-contained — they listen to sessionEvents
           and render only when an event fires. */}
       <AskUserModal />
+      {sessionId && <MeasureRequests sessionId={sessionId} />}
     </div>
   )
 }

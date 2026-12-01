@@ -8,6 +8,7 @@
 // ============================================================================
 import { useCallback, useEffect, useState } from 'react'
 import type { CanvasSessionStatus, FigmaFileEntry } from '@/lib/canvas/m3-types'
+import { postMeasured } from '@/lib/canvas/measure-client'
 
 const label: React.CSSProperties = {
   fontSize: '10px',
@@ -110,11 +111,8 @@ export function FigmaFilesSection({ sessionId }: { sessionId: string }) {
   const generateDs = async () => {
     setGenerating(true)
     try {
-      await fetch('/api/canvas/design-system', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId }),
-      })
+      // the production pages measure themselves in their own window first (lib/canvas/measure-client.ts)
+      await postMeasured('/api/canvas/design-system', { sessionId })
       load()
     } finally {
       setGenerating(false)

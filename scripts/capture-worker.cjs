@@ -438,29 +438,6 @@ async function fetchRenderedHtml(rawUrl, hardTimeoutMs = 2e4) {
     }
   }
 }
-async function thumbnailPage(pageUrl, out) {
-  let browser = null;
-  try {
-    browser = await spawnBrowser();
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
-    await page.goto(pageUrl, { waitUntil: "networkidle0", timeout: 3e4 });
-    await new Promise((r) => setTimeout(r, 500));
-    await page.screenshot({ path: out, type: "png", clip: { x: 0, y: 0, width: 1280, height: 720 } });
-  } finally {
-    if (browser) {
-      try {
-        await Promise.race([browser.close(), new Promise((res) => setTimeout(res, 3e3))]);
-      } catch {
-      }
-      try {
-        const cp = browser.process();
-        if (cp && !cp.killed && cp.exitCode === null) cp.kill("SIGKILL");
-      } catch {
-      }
-    }
-  }
-}
 async function captureUrl(rawUrl, ctx) {
   const startedAt = Date.now();
   const url = normalizeUrl(rawUrl);
@@ -959,10 +936,7 @@ async function main() {
   }
   const job = JSON.parse(arg);
   let result;
-  if ("thumbnail" in job) {
-    await thumbnailPage(job.thumbnail.url, job.thumbnail.out);
-    result = { out: job.thumbnail.out };
-  } else if ("rendered" in job) result = { html: await fetchRenderedHtml(job.rendered) };
+  if ("rendered" in job) result = { html: await fetchRenderedHtml(job.rendered) };
   else result = await captureUrl(job.rawUrl, job.ctx);
   (0, import_node_fs.writeFileSync)(job.resultPath, JSON.stringify(result));
   process.exit(0);

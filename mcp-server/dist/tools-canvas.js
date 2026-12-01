@@ -27,11 +27,14 @@ export const CANVAS_TOOL_DEFINITIONS = [
     },
     {
         name: 'design_compare',
-        description: 'The page as the browser draws it NOW against its canvas copy, section by section, at each width Ralph ' +
-            'changed on the canvas (1440 / 768 / 390): the differences the walk itself did not leave (the baseline is subtracted) with their page ' +
-            'selectors, and every text on the canvas checked at its element on the page. `clean: true` = the page ' +
-            'shows what the canvas shows. After writing canvas changes into a page, run this and fix what it ' +
-            'lists until it is clean (text mismatches first, then position and colour). Takes ~20–40 s.',
+        description: 'The page as it is NOW — measured in Ralph\'s browser, in its own window (an open Oskar tab does it; ' +
+            'an unchanged page reuses its last measurement) — against its canvas copy, at each width Ralph changed ' +
+            'on the canvas: every anchored layer\'s position and size against its element on the page (4 px), what ' +
+            'the walk itself left subtracted, each with its page selector and `kind` (position / size / missing), and ' +
+            'every text on the canvas checked at its element. `clean: true` = the page shows what the canvas shows. ' +
+            'After writing canvas changes into a page, run this and fix what it lists until it is clean (text ' +
+            'mismatches first, then size and position). A frame whose width the window could not reach is compared ' +
+            'at the width it reached (`note`).',
         inputSchema: { type: 'object', properties: { page: PAGE }, required: ['page'] },
     },
     {

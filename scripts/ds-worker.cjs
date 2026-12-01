@@ -1,8 +1,6 @@
-var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -12,14 +10,6 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
-  // If the importer is in node compatibility mode or this is not an ESM
-  // file that has been converted to a CommonJS file using a Babel-
-  // compatible transform (i.e. "__esModule" has not been set), then set
-  // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
-  mod
-));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // scripts/ds-worker-entry.ts
@@ -27,62 +17,7 @@ var ds_worker_entry_exports = {};
 module.exports = __toCommonJS(ds_worker_entry_exports);
 var import_node_fs3 = require("node:fs");
 var import_node_path3 = require("node:path");
-var import_node_os = require("node:os");
 var import_node_module = require("node:module");
-var import_puppeteer = __toESM(require("puppeteer"));
-
-// lib/cli-paths.ts
-var import_fs = require("fs");
-var import_path = require("path");
-var HOME = process.env.HOME || "";
-var CANDIDATE_PATHS = {
-  claude: [
-    process.env.CLAUDE_BIN,
-    "/opt/homebrew/bin/claude",
-    "/usr/local/bin/claude",
-    "/usr/bin/claude",
-    "/snap/bin/claude",
-    (0, import_path.join)(HOME, ".npm-global/bin/claude"),
-    (0, import_path.join)(HOME, "node_modules/.bin/claude"),
-    "claude"
-  ],
-  gemini: [
-    process.env.GEMINI_BIN,
-    "/opt/homebrew/bin/gemini",
-    "/usr/local/bin/gemini",
-    "/usr/bin/gemini",
-    "/snap/bin/gemini",
-    (0, import_path.join)(HOME, ".npm-global/bin/gemini"),
-    "gemini"
-  ],
-  // Antigravity CLI — the Gemini brain's runtime (Ralph 2026-10-26: ~/.local/bin/agy, signed in there).
-  agy: [
-    process.env.AGY_BIN,
-    (0, import_path.join)(HOME, ".local/bin/agy"),
-    "/Applications/Gemini.app/Contents/Helpers/agy",
-    "agy"
-  ],
-  // NOTE: the chromium resolver is defined here and READY, but the two Chromium
-  // launchers (lib/thumbnail-generator.ts, app/api/mcp/screenshot/route.ts) are
-  // deliberately NOT yet wired to it — that is WP-128 (split from WP-40).
-  chromium: [
-    process.env.CHROMIUM_BIN,
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/opt/homebrew/bin/chromium",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-    "/usr/bin/google-chrome",
-    "/snap/bin/chromium",
-    "chromium"
-  ]
-};
-function findBinary(name) {
-  for (const p of CANDIDATE_PATHS[name]) {
-    if (!p) continue;
-    if (p === name || (0, import_fs.existsSync)(p)) return p;
-  }
-  return name;
-}
 
 // lib/canvas/font-match.ts
 var STRETCH = {
@@ -3130,38 +3065,11 @@ function sitePages(doc) {
 }
 
 // scripts/ds-worker-entry.ts
-var SYSTEM_FONT_DIRS = [
-  "/System/Library/Fonts",
-  "/System/Library/Fonts/Supplemental",
-  "/Library/Fonts",
-  (0, import_node_path3.join)((0, import_node_os.homedir)(), "Library/Fonts"),
-  "/usr/share/fonts",
-  (0, import_node_path3.join)((0, import_node_os.homedir)(), ".fonts")
-];
-var STYLE_WORDS = /^(regular|roman|bold|italic|oblique|light|medium|semibold|demibold|black|heavy|thin|ultralight|condensed|book|mt|std|pro)*$/;
 function atomicWrite(target, data) {
   (0, import_node_fs3.mkdirSync)((0, import_node_path3.dirname)(target), { recursive: true });
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
   (0, import_node_fs3.writeFileSync)(tmp, data);
   (0, import_node_fs3.renameSync)(tmp, target);
-}
-function systemFontFiles(family) {
-  const want = family.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const out = [];
-  for (const dir of SYSTEM_FONT_DIRS) {
-    let names = [];
-    try {
-      names = (0, import_node_fs3.readdirSync)(dir);
-    } catch {
-      continue;
-    }
-    for (const f of names) {
-      if (!/\.(ttf|otf|ttc|otc)$/i.test(f)) continue;
-      const n = (0, import_node_path3.basename)(f, (0, import_node_path3.extname)(f)).toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (n === want || n.startsWith(want) && STYLE_WORDS.test(n.slice(want.length))) out.push((0, import_node_path3.join)(dir, f));
-    }
-  }
-  return out;
 }
 async function fetchBytes(url) {
   if (url.startsWith("data:")) {
@@ -3231,103 +3139,6 @@ function clampCss(minPx, maxPx) {
   const intercept = ((minPx - (maxPx - minPx) / (1440 - 390) * 390) / 16).toFixed(3);
   return `clamp(${minRem}rem, ${intercept}rem + ${slope}vw, ${maxRem}rem)`;
 }
-async function collectPageSignals(page, pageName) {
-  const raw = await page.evaluate(() => {
-    const toHex = (rawCol) => {
-      const m = rawCol.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:\s*[,/]\s*([\d.]+))?/);
-      if (!m) return null;
-      if (m[4] !== void 0 && parseFloat(m[4]) < 0.2) return null;
-      return "#" + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, "0")).join("").toUpperCase();
-    };
-    const rootColors = [];
-    const scopeOf = (sel) => {
-      const parts = sel.split(",").map((p) => p.trim());
-      if (parts.some((p) => p === ":root" || p === "html")) return "";
-      for (const p of parts) {
-        const m = p.match(/^(?:html|:root)?\[data-theme=["']?([\w-]+)["']?\]$/);
-        if (m) return m[1];
-      }
-      return null;
-    };
-    const used = /* @__PURE__ */ new Set();
-    const scanText = (t) => {
-      for (const m of t.matchAll(/var\(\s*(--[\w-]+)/g)) used.add(m[1]);
-    };
-    const walk = (rules, sheetName) => {
-      for (const rule of Array.from(rules)) {
-        if (rule instanceof CSSStyleRule) {
-          const theme = scopeOf(rule.selectorText);
-          if (theme !== null) {
-            for (const prop of Array.from(rule.style)) {
-              if (!prop.startsWith("--")) continue;
-              const v = rule.style.getPropertyValue(prop).trim();
-              if (/^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\()/i.test(v)) rootColors.push({ name: prop, value: v, sheet: sheetName, theme });
-            }
-          }
-          scanText(rule.cssText);
-        } else if ("cssRules" in rule && rule.cssRules) {
-          walk(rule.cssRules, sheetName);
-        }
-      }
-    };
-    for (const sheet of Array.from(document.styleSheets)) {
-      const name = sheet.href ? sheet.href.split("/").pop().split("?")[0] : "inline <style>";
-      try {
-        walk(sheet.cssRules, name);
-      } catch {
-      }
-    }
-    for (const el of Array.from(document.querySelectorAll("[style]"))) scanText(el.getAttribute("style") || "");
-    const accents = /* @__PURE__ */ new Map();
-    const grounds = /* @__PURE__ */ new Map();
-    const borders = /* @__PURE__ */ new Map();
-    const bump = (m, k, by) => {
-      if (k) m.set(k, (m.get(k) || 0) + by);
-    };
-    const all = Array.from(document.querySelectorAll("body, body *")).slice(0, 2500);
-    for (const el of all) {
-      const r = el.getBoundingClientRect();
-      if (r.width < 8 || r.height < 8) continue;
-      const cs = getComputedStyle(el);
-      const bg = toHex(cs.backgroundColor);
-      const isBtn = el.tagName === "BUTTON" || el.tagName === "A" && (/btn|cta|button/i.test(String(el.className)) || bg !== null && r.height >= 32);
-      if (isBtn) {
-        bump(accents, bg, 120);
-        bump(accents, toHex(cs.color), 20);
-      } else if (bg && r.width * r.height > 6e4) {
-        bump(grounds, bg, Math.min(r.width * r.height / 1e4, 200));
-      }
-      if (/^H[1-3]$/.test(el.tagName)) bump(accents, toHex(cs.color), 25);
-      if (el.tagName === "A" && !isBtn) bump(accents, toHex(cs.color), 4);
-      const bw = parseFloat(cs.borderTopWidth) || parseFloat(cs.borderBottomWidth) || 0;
-      if (bw > 0 && cs.borderTopStyle !== "none") bump(borders, toHex(cs.borderTopColor) || toHex(cs.borderBottomColor), 1);
-    }
-    const inlineIcons = [];
-    for (const svg of Array.from(document.querySelectorAll("svg"))) {
-      const r = svg.getBoundingClientRect();
-      if (r.width < 8 || r.width > 72 || r.height > 72) continue;
-      const own = svg.getAttribute("aria-label") || svg.querySelector("title")?.textContent || "";
-      const host = svg.closest('a,button,nav,header,footer,[role="button"]');
-      if (!own && !host) continue;
-      const clean2 = (t) => t.replace(/\s+/g, " ").trim().slice(0, 28);
-      const href = svg.closest("a")?.getAttribute("href") || "";
-      const job = href.match(/instagram|facebook|linkedin|youtube|tiktok|whatsapp|twitter|x\.com|maps\.|mailto:|tel:/i)?.[0];
-      const label = (job ? job.replace(/[.:]$/, "").replace("x.com", "x").replace("maps.", "map").replace("mailto", "mail").replace("tel", "phone").toLowerCase() : "") || clean2(own) || clean2(host?.getAttribute("aria-label") || "") || clean2(svg.closest("a,button")?.textContent || "") || String(svg.getAttribute("class") || "").split(/\s+/)[0] || "icon";
-      inlineIcons.push({ name: label, svg: svg.outerHTML });
-    }
-    const iconUrls = [];
-    for (const img of Array.from(document.querySelectorAll("img"))) {
-      const src = img.currentSrc || img.getAttribute("src") || "";
-      if (!/\.svg(\?|$)/i.test(src)) continue;
-      const r = img.getBoundingClientRect();
-      if (r.width < 8 || r.width > 96 || r.height > 96) continue;
-      iconUrls.push({ name: (img.alt || src.split("/").pop().replace(/\.svg.*$/i, "")).replace(/\s+/g, " ").trim().slice(0, 28), url: new URL(src, location.href).href });
-    }
-    const ranked = (m) => Array.from(m.entries()).map(([hex, score]) => ({ hex, score })).sort((a, b) => b.score - a.score);
-    return { rootColors, usedVars: Array.from(used), accents: ranked(accents), grounds: ranked(grounds), borders: ranked(borders), inlineIcons, iconUrls };
-  });
-  return { page: pageName, ...raw };
-}
 function parseColorWithAlpha(v) {
   const s = v.trim();
   const h8 = s.match(/^#([0-9a-f]{8})$/i);
@@ -3344,240 +3155,36 @@ async function runGenerate(job) {
   const t0 = Date.now();
   const design = (0, import_node_module.createRequire)((0, import_node_path3.join)(process.cwd(), "package.json"))("./scripts/craft/craft_design.js");
   const sidecar = readSidecar(job.sessionDir, job.sourcePage);
-  let executablePath = findBinary("chromium");
-  if (!(0, import_node_fs3.existsSync)(executablePath)) executablePath = await import_puppeteer.default.executablePath();
-  const browser = await import_puppeteer.default.launch({
-    headless: true,
-    executablePath,
-    env: { ...process.env, LD_LIBRARY_PATH: [(0, import_node_path3.join)((0, import_node_os.homedir)(), "lib"), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") },
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check"]
-  });
-  let domDesktop;
-  let tabletH1 = 44;
-  let tabletH2 = 30;
-  let tabletBody = 16;
-  let mobileH1 = 36;
-  let mobileH2 = 26;
-  let mobileBody = 15;
-  const signals = [];
-  try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-    await page.goto(job.url, { waitUntil: "networkidle2", timeout: 6e4 });
-    await page.evaluate(async () => {
-      const h = document.documentElement.scrollHeight;
-      for (let y = 0; y < h; y += 600) {
-        window.scrollTo(0, y);
-        await new Promise((r) => setTimeout(r, 80));
-      }
-      window.scrollTo(0, 0);
-      await document.fonts.ready;
-      await new Promise((r) => setTimeout(r, 600));
-    });
-    domDesktop = await page.evaluate(() => {
-      const cleanFont = (f) => (f || "").split(",")[0].replace(/['"]/g, "").trim();
-      const bodyCs = getComputedStyle(document.body);
-      const rootCs = getComputedStyle(document.documentElement);
-      const cssVars = {};
-      const fontFaces = [];
-      const crossOriginSheets = [];
-      for (const sheet of Array.from(document.styleSheets)) {
-        try {
-          for (const rule of Array.from(sheet.cssRules || [])) {
-            if (rule instanceof CSSStyleRule && rule.selectorText === ":root") {
-              for (const prop of Array.from(rule.style)) {
-                if (prop.startsWith("--")) cssVars[prop] = rule.style.getPropertyValue(prop).trim();
-              }
-            } else if (rule instanceof CSSFontFaceRule) {
-              const s = rule.style;
-              fontFaces.push({
-                family: s.getPropertyValue("font-family").replace(/['"]/g, "").trim(),
-                weight: s.getPropertyValue("font-weight") || "400",
-                style: s.getPropertyValue("font-style") || "normal",
-                stretch: s.getPropertyValue("font-stretch") || "normal",
-                src: s.getPropertyValue("src") || "",
-                sheet: sheet.href || location.href
-              });
-            }
-          }
-        } catch {
-          if (sheet.href) crossOriginSheets.push(sheet.href);
-        }
-      }
-      const h1 = document.querySelector("h1");
-      const h2 = document.querySelector("h2");
-      const h3 = document.querySelector("h3");
-      const charsByFont = /* @__PURE__ */ new Map();
-      for (const el of Array.from(document.querySelectorAll("p"))) {
-        const len = (el.textContent || "").trim().length;
-        if (len < 40) continue;
-        const fam = getComputedStyle(el).fontFamily;
-        const cur = charsByFont.get(fam) || { n: 0, el };
-        cur.n += len;
-        charsByFont.set(fam, cur);
-      }
-      const pEl = Array.from(charsByFont.values()).sort((a, b) => b.n - a.n)[0]?.el || document.querySelector("main p, section p, p");
-      const codeEl = Array.from(document.querySelectorAll("body *")).slice(0, 3e3).find((el) => /mono|code|courier|consol/i.test(getComputedStyle(el).fontFamily) && (el.textContent || "").trim().length > 2) || document.querySelector('code, pre, [class*="mono"], [class*="eyebrow"], [class*="label"]');
-      const h1Cs = h1 ? getComputedStyle(h1) : bodyCs;
-      const h2Cs = h2 ? getComputedStyle(h2) : h1Cs;
-      const h3Cs = h3 ? getComputedStyle(h3) : h2Cs;
-      const pCs = pEl ? getComputedStyle(pEl) : bodyCs;
-      const accentMap = /* @__PURE__ */ new Map();
-      const surfaceMap = /* @__PURE__ */ new Map();
-      const radii = [];
-      const toHex = (raw) => {
-        const m = raw.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:\s*[,/]\s*([\d.]+))?/);
-        if (!m) return null;
-        if (m[4] !== void 0 && parseFloat(m[4]) < 0.2) return null;
-        return "#" + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, "0")).join("").toUpperCase();
-      };
-      for (const el of Array.from(document.querySelectorAll("a, button, section, article, div, header, footer, blockquote")).slice(0, 300)) {
-        const r = el.getBoundingClientRect();
-        if (r.width < 12 || r.height < 12) continue;
-        const cs = getComputedStyle(el);
-        const bg = toHex(cs.backgroundColor);
-        const fg = toHex(cs.color);
-        const rad = parseFloat(cs.borderTopLeftRadius) || 0;
-        if (rad > 0 && rad < 200) radii.push(Math.round(rad));
-        const isBtn = el.tagName === "BUTTON" || el.tagName === "A" && (r.height >= 32 || /btn|cta|button/i.test(el.className));
-        if (bg) {
-          if (isBtn) {
-            const cur = accentMap.get(bg) || { score: 0, role: "button" };
-            cur.score += 120;
-            accentMap.set(bg, cur);
-          } else if (r.width * r.height > 2e4) {
-            surfaceMap.set(bg, (surfaceMap.get(bg) || 0) + Math.min(r.width * r.height / 1e4, 80));
-          }
-        }
-        if (fg && (el.tagName === "H1" || el.tagName === "H2" || isBtn)) {
-          const cur = accentMap.get(fg) || { score: 0, role: "text" };
-          cur.score += 30;
-          accentMap.set(fg, cur);
-        }
-      }
-      const images = Array.from(document.querySelectorAll("img")).map((img) => {
-        const r = img.getBoundingClientRect();
-        return { src: img.currentSrc || img.getAttribute("src") || "", alt: img.alt || "", w: Math.round(r.width), h: Math.round(r.height) };
-      }).filter((im) => im.src && im.w >= 120 && im.h >= 80).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 6);
-      const txt = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
-      const btns = Array.from(document.querySelectorAll("a, button")).filter((el) => {
-        const t = txt(el);
-        const r = el.getBoundingClientRect();
-        return t.length >= 3 && t.length <= 28 && r.height >= 28 && (el.tagName === "BUTTON" || /btn|cta|button/i.test(el.className));
-      }).map(txt);
-      const navItems = Array.from(document.querySelectorAll("nav a, header a")).map(txt).filter((t) => t.length >= 2 && t.length <= 20).slice(0, 5);
-      const quoteEl = document.querySelector('blockquote, [class*="quote"]');
-      const cards = Array.from(document.querySelectorAll('article, [class*="card"], [class*="resident"], [class*="menu-item"]'));
-      const firstCard = cards[0] || null;
-      const cardHeading = firstCard?.querySelector("h3, h4, h2, strong") || h3 || h2;
-      const cardPara = firstCard?.querySelector("p") || pEl;
-      const eyebrowCandidate = document.querySelector('[class*="eyebrow"], [class*="kicker"], [class*="tag"], [class*="badge"], small');
-      const footerEl = document.querySelector("footer");
-      return {
-        title: document.title || "",
-        bodyBg: toHex(bodyCs.backgroundColor) || toHex(rootCs.backgroundColor) || "#FFFFFF",
-        bodyColor: toHex(bodyCs.color) || "#1A1A1A",
-        bodyFont: cleanFont(pCs.fontFamily || bodyCs.fontFamily) || "Inter",
-        bodySize: Math.round(parseFloat(pCs.fontSize) || 16),
-        headingFont: cleanFont(h1Cs.fontFamily || h2Cs.fontFamily) || cleanFont(bodyCs.fontFamily) || "Inter",
-        headingWeight: parseInt(h1Cs.fontWeight, 10) || 700,
-        h1Size: Math.round(parseFloat(h1Cs.fontSize) || 56),
-        h2Size: Math.round(parseFloat(h2Cs.fontSize) || 36),
-        h3Size: Math.round(parseFloat(h3Cs.fontSize) || 24),
-        monoFont: codeEl ? cleanFont(getComputedStyle(codeEl).fontFamily) : null,
-        cssVars,
-        accentCandidates: Array.from(accentMap.entries()).map(([hex, v]) => ({ hex, ...v })).sort((a, b) => b.score - a.score),
-        surfaceCandidates: Array.from(surfaceMap.entries()).map(([hex, score]) => ({ hex, score })).sort((a, b) => b.score - a.score),
-        radii,
-        images,
-        fontFaces,
-        crossOriginSheets,
-        copy: {
-          heroEyebrow: txt(eyebrowCandidate).slice(0, 40) || "Signature Experience",
-          heroHeadline: txt(h1).slice(0, 90) || document.title || "Crafted With Intention",
-          heroSubhead: txt(pEl).slice(0, 180) || "Every color, type role, surface, and component unified into one reusable design system.",
-          primaryCta: btns[0] || "Reserve Now",
-          secondaryCta: btns[1] || "Explore More",
-          navItems: navItems.length >= 2 ? navItems : ["Overview", "Menu", "Story", "Visit"],
-          pullQuote: txt(quoteEl).slice(0, 180) || txt(pEl).slice(0, 160) || "Design is how a brand speaks before anyone reads the fine print.",
-          quoteAuthor: document.title.split(/[—|·]/)[0].trim() || "Brand Voice",
-          cardEyebrow: "Featured",
-          cardTitle: txt(cardHeading).slice(0, 44) || "Signature Card",
-          cardBody: txt(cardPara).slice(0, 140) || "Reusable card surface bound directly to Material 3 surface-container and outline tokens.",
-          cardMeta: "Bound to sys/color & sys/shape",
-          stats: [
-            { label: "Color Roles", value: "30+" },
-            { label: "Type Scale", value: "5\xD73" },
-            { label: "Contrast", value: "AA+" }
-          ],
-          footerNote: txt(footerEl).slice(0, 110) || "Powered by OskarOS Material 3 Design System \xB7 tokens.css"
-        }
-      };
-    });
-    signals.push(await collectPageSignals(page, job.sourcePage));
-    await page.setViewport({ width: 768, height: 1024, deviceScaleFactor: 1 });
-    await new Promise((r) => setTimeout(r, 220));
-    const tab = await page.evaluate(() => {
-      const h1 = document.querySelector("h1");
-      const h2 = document.querySelector("h2");
-      const p = document.querySelector("main p, section p, p");
-      return {
-        h1: h1 ? Math.round(parseFloat(getComputedStyle(h1).fontSize) || 44) : 44,
-        h2: h2 ? Math.round(parseFloat(getComputedStyle(h2).fontSize) || 30) : 30,
-        body: p ? Math.round(parseFloat(getComputedStyle(p).fontSize) || 16) : 16
-      };
-    });
-    tabletH1 = tab.h1;
-    tabletH2 = tab.h2;
-    tabletBody = tab.body;
-    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
-    await new Promise((r) => setTimeout(r, 250));
-    const mob = await page.evaluate(() => {
-      const h1 = document.querySelector("h1");
-      const h2 = document.querySelector("h2");
-      const p = document.querySelector("main p, section p, p");
-      return {
-        h1: h1 ? Math.round(parseFloat(getComputedStyle(h1).fontSize) || 36) : 36,
-        h2: h2 ? Math.round(parseFloat(getComputedStyle(h2).fontSize) || 26) : 26,
-        body: p ? Math.round(parseFloat(getComputedStyle(p).fontSize) || 15) : 15
-      };
-    });
-    mobileH1 = mob.h1;
-    mobileH2 = mob.h2;
-    mobileBody = mob.body;
-    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-    for (const other of (job.pages || []).filter((p) => p.page !== job.sourcePage)) {
-      try {
-        await page.goto(other.url, { waitUntil: "networkidle2", timeout: 6e4 });
-        await page.evaluate(() => document.fonts.ready);
-        signals.push(await collectPageSignals(page, other.page));
-      } catch (e) {
-        process.stderr.write(`ds-worker: could not measure ${other.page}: ${e instanceof Error ? e.message : String(e)}
-`);
-      }
-    }
-    await page.close();
-  } finally {
-    await browser.close().catch(() => {
-    });
-  }
+  const measures = job.measures.map((p) => JSON.parse((0, import_node_fs3.readFileSync)(p, "utf8")));
+  const source = measures[0];
+  if (!source) throw new Error("no measurement of the source page");
+  const domDesktop = source.desktop;
+  const signals = measures.map((m) => ({ page: m.page, ...m.signals }));
+  const tab = source.widths.filter((m) => Math.abs(m.innerWidth - 768) <= 200).sort((x, y) => Math.abs(x.innerWidth - 768) - Math.abs(y.innerWidth - 768))[0]?.type;
+  const mob = source.widths.find((m) => m.innerWidth < 600)?.type;
+  const tabletH1 = tab?.h1 ?? 44;
+  const tabletH2 = tab?.h2 ?? 30;
+  const tabletBody = tab?.body ?? 16;
+  const mobileH1 = mob?.h1 ?? 36;
+  const mobileH2 = mob?.h2 ?? 26;
+  const mobileBody = mob?.body ?? 15;
   const brandName = readBrandName(job.sessionDir, job.sessionId, domDesktop.title);
   const sourceVibeName = job.productionName ? `${job.productionName} \xB7 ${(job.pages || []).length} production pages` : sidecar.name || (0, import_node_path3.basename)(job.sourcePage, (0, import_node_path3.extname)(job.sourcePage));
   const isDarkFirst = !isLightHex(domDesktop.bodyBg);
   const refColors = [];
   const usedVars = new Set(signals.flatMap((sg) => sg.usedVars));
-  const addRef = (rawName, value, source) => {
+  const addRef = (rawName, value, source2) => {
     const c = parseColorWithAlpha(value);
     if (!c) return;
     const dup = refColors.find((r) => r.hex === c.hex && Math.abs(r.alpha - c.alpha) < 0.02);
     if (dup) {
-      if (!dup.source.includes(source)) dup.source += ` \xB7 ${source}`;
+      if (!dup.source.includes(source2)) dup.source += ` \xB7 ${source2}`;
       return;
     }
     let id = slugColorName(rawName);
     while (refColors.some((r) => r.id === id)) id += "-2";
     const name = id.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-    refColors.push({ id, name, hex: c.hex, alpha: Math.round(c.alpha * 100) / 100, source, origin: "defined" });
+    refColors.push({ id, name, hex: c.hex, alpha: Math.round(c.alpha * 100) / 100, source: source2, origin: "defined" });
   };
   for (const sg of signals) {
     for (const rc of sg.rootColors) {
@@ -3668,14 +3275,6 @@ async function runGenerate(job) {
       } catch {
       }
     }
-    for (const p of systemFontFiles(clean2)) {
-      try {
-        const bytes = (0, import_node_fs3.readFileSync)(p);
-        const loaded = JSON.parse(design.load_font(new Uint8Array(bytes)));
-        if (loaded.length) return loaded[0];
-      } catch {
-      }
-    }
     return clean2;
   };
   const displayFam = await ensureFontLoaded(domDesktop.headingFont, domDesktop.headingWeight || 700);
@@ -3739,7 +3338,7 @@ async function runGenerate(job) {
   const imgCandidates = [];
   const seenNames = /* @__PURE__ */ new Set();
   const pushUrlCand = (src, label) => {
-    const abs = new URL(src, job.url).href;
+    const abs = new URL(src, source.url).href;
     const fname = (0, import_node_path3.basename)(new URL(abs).pathname).toLowerCase();
     if (imgCandidates.some((c) => c.src === abs) || fname && seenNames.has(fname)) return;
     if (fname) seenNames.add(fname);
@@ -3747,7 +3346,7 @@ async function runGenerate(job) {
   };
   if (sidecar.heroRaw) pushUrlCand(sidecar.heroRaw, "Hero");
   for (const im of domDesktop.images) {
-    pushUrlCand(im.src, im.alt || (0, import_node_path3.basename)(new URL(im.src, job.url).pathname) || "Brand Visual");
+    pushUrlCand(im.src, im.alt || (0, import_node_path3.basename)(new URL(im.src, source.url).pathname) || "Brand Visual");
   }
   for (const dirRel of ["", "images"]) {
     const dirAbs = dirRel ? (0, import_node_path3.join)(job.sessionDir, dirRel) : job.sessionDir;
@@ -3759,7 +3358,7 @@ async function runGenerate(job) {
         if (seenNames.has(low)) continue;
         seenNames.add(low);
         const relUrl = dirRel ? `/${job.sessionId}/${dirRel}/${f}` : `/${job.sessionId}/${f}`;
-        imgCandidates.push({ src: new URL(relUrl, job.url).href, localPath: (0, import_node_path3.join)(dirAbs, f), label: f });
+        imgCandidates.push({ src: new URL(relUrl, source.url).href, localPath: (0, import_node_path3.join)(dirAbs, f), label: f });
       }
     } catch {
     }
@@ -3796,7 +3395,7 @@ async function runGenerate(job) {
     seeds,
     refColors,
     roles,
-    sourcePages: (job.pages || []).map((p) => p.page),
+    sourcePages: job.pages || [],
     icons,
     fonts: {
       display: { family: displayFam, style: "Bold", fallback: isSerifDisplay ? "Georgia, serif" : "system-ui, sans-serif" },

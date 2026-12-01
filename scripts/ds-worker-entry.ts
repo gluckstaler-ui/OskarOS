@@ -3,16 +3,18 @@
 // generation (Material Design 3), Design System publish (→ tokens.css +
 // DESIGN-SYSTEM.md), and Canvas-to-HTML diffing (dev.compare + anchors).
 //
-// Runs in a fresh Node process (like canvas-worker.cjs) so puppeteer never
-// loads inside Next.js and craft_design's WebAssembly heap returns to the OS
-// on exit. Bundled via `npm run build:ds-worker` → `scripts/ds-worker.cjs`.
+// Runs in a fresh Node process (like canvas-worker.cjs) so craft_design's
+// WebAssembly heap returns to the OS on exit. No browser: the pages measured
+// themselves in Ralph's browser (public/__canvas__/measure.js, the reads in
+// lib/canvas/ds-signals.ts) and `generate` gets those measurements as files
+// (WP "Remove headless Chrome from the hub", 1 Dec 2026).
+// Bundled via `npm run build:ds-worker` → `scripts/ds-worker.cjs`.
 // ============================================================================
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
-import puppeteer from 'puppeteer'
-import { findBinary } from '../lib/cli-paths'
+import type { ExtractedDomData, PageSignals } from '../lib/canvas/ds-signals'
+import type { PageMeasure } from '../lib/canvas/measure-types'
 import { faceFile, matchFace, parseFontFaces, type FontFace } from '../lib/canvas/font-match'
 import {
   buildRolesFromDefinedColors,
@@ -50,9 +52,10 @@ export type DsWorkerJob =
       sessionDir: string
       publicRoot: string
       sourcePage: string
-      url: string
+      /** each page's measurement from the browser (lib/canvas/measure-jobs.ts), the source page first */
+      measures: string[]
       /** Production session: every production page (index first). The system is measured across all of them. */
-      pages?: { page: string; url: string }[]
+      pages?: string[]
       /** production label, e.g. `barbazza.wine` — names the system instead of a vibe */
       productionName?: string
       resultPath: string
@@ -72,40 +75,11 @@ export type DsWorkerJob =
       resultPath: string
     }
 
-const SYSTEM_FONT_DIRS = [
-  '/System/Library/Fonts',
-  '/System/Library/Fonts/Supplemental',
-  '/Library/Fonts',
-  join(homedir(), 'Library/Fonts'),
-  '/usr/share/fonts',
-  join(homedir(), '.fonts'),
-]
-const STYLE_WORDS = /^(regular|roman|bold|italic|oblique|light|medium|semibold|demibold|black|heavy|thin|ultralight|condensed|book|mt|std|pro)*$/
-
 function atomicWrite(target: string, data: string | Buffer | Uint8Array) {
   mkdirSync(dirname(target), { recursive: true })
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`
   writeFileSync(tmp, data)
   renameSync(tmp, target)
-}
-
-function systemFontFiles(family: string): string[] {
-  const want = family.toLowerCase().replace(/[^a-z0-9]/g, '')
-  const out: string[] = []
-  for (const dir of SYSTEM_FONT_DIRS) {
-    let names: string[] = []
-    try {
-      names = readdirSync(dir)
-    } catch {
-      continue
-    }
-    for (const f of names) {
-      if (!/\.(ttf|otf|ttc|otc)$/i.test(f)) continue
-      const n = basename(f, extname(f)).toLowerCase().replace(/[^a-z0-9]/g, '')
-      if (n === want || (n.startsWith(want) && STYLE_WORDS.test(n.slice(want.length)))) out.push(join(dir, f))
-    }
-  }
-  return out
 }
 
 async function fetchBytes(url: string): Promise<Buffer> {
@@ -207,171 +181,6 @@ function friendlyHueName(hex: string): string {
   return `${light}Burgundy`
 }
 
-interface ExtractedDomData {
-  title: string
-  bodyBg: string
-  bodyColor: string
-  bodyFont: string
-  bodySize: number
-  headingFont: string
-  headingWeight: number
-  h1Size: number
-  h2Size: number
-  h3Size: number
-  monoFont: string | null
-  cssVars: Record<string, string>
-  accentCandidates: { hex: string; score: number; role: string }[]
-  surfaceCandidates: { hex: string; score: number }[]
-  radii: number[]
-  images: { src: string; alt: string; w: number; h: number }[]
-  fontFaces: FontFace[]
-  crossOriginSheets: string[]
-  copy: {
-    heroEyebrow: string
-    heroHeadline: string
-    heroSubhead: string
-    primaryCta: string
-    secondaryCta: string
-    navItems: string[]
-    pullQuote: string
-    quoteAuthor: string
-    cardEyebrow: string
-    cardTitle: string
-    cardBody: string
-    cardMeta: string
-    stats: { label: string; value: string }[]
-    footerNote: string
-  }
-}
-
-/** What every production page contributes to the system: its defined palette, how it uses it, its icons. */
-interface PageSignals {
-  page: string
-  /** `:root` custom properties whose value is a literal color: name, raw value, stylesheet basename */
-  rootColors: { name: string; value: string; sheet: string; theme: string }[]
-  /** custom-property names referenced through var(--x) anywhere in the page's CSS or inline styles */
-  usedVars: string[]
-  /** measured, strongest first (hex) */
-  accents: { hex: string; score: number }[]
-  grounds: { hex: string; score: number }[]
-  borders: { hex: string; score: number }[]
-  /** small inline <svg> markup and small <img *.svg> sources found on the page */
-  inlineIcons: { name: string; svg: string }[]
-  iconUrls: { name: string; url: string }[]
-}
-
-async function collectPageSignals(page: import('puppeteer').Page, pageName: string): Promise<PageSignals> {
-  const raw = await page.evaluate(() => {
-    const toHex = (rawCol: string): string | null => {
-      const m = rawCol.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:\s*[,/]\s*([\d.]+))?/)
-      if (!m) return null
-      if (m[4] !== undefined && parseFloat(m[4]) < 0.2) return null
-      return '#' + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('').toUpperCase()
-    }
-    const rootColors: { name: string; value: string; sheet: string; theme: string }[] = []
-    // a palette block: `:root` / `html`, or a theme scope `[data-theme="polar"]` (theme name kept).
-    // `[data-theme="onyx"], :root` is the DEFAULT theme — it carries :root.
-    const scopeOf = (sel: string): string | null => {
-      const parts = sel.split(',').map((p) => p.trim())
-      if (parts.some((p) => p === ':root' || p === 'html')) return ''
-      for (const p of parts) {
-        const m = p.match(/^(?:html|:root)?\[data-theme=["']?([\w-]+)["']?\]$/)
-        if (m) return m[1]
-      }
-      return null
-    }
-    const used = new Set<string>()
-    const scanText = (t: string) => {
-      for (const m of t.matchAll(/var\(\s*(--[\w-]+)/g)) used.add(m[1])
-    }
-    const walk = (rules: CSSRuleList, sheetName: string) => {
-      for (const rule of Array.from(rules)) {
-        if (rule instanceof CSSStyleRule) {
-          const theme = scopeOf(rule.selectorText)
-          if (theme !== null) {
-            for (const prop of Array.from(rule.style)) {
-              if (!prop.startsWith('--')) continue
-              const v = rule.style.getPropertyValue(prop).trim()
-              if (/^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\()/i.test(v)) rootColors.push({ name: prop, value: v, sheet: sheetName, theme })
-            }
-          }
-          scanText(rule.cssText)
-        } else if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) {
-          walk((rule as CSSGroupingRule).cssRules, sheetName)
-        }
-      }
-    }
-    for (const sheet of Array.from(document.styleSheets)) {
-      const name = sheet.href ? sheet.href.split('/').pop()!.split('?')[0] : 'inline <style>'
-      try {
-        walk(sheet.cssRules, name)
-      } catch {
-        /* cross-origin sheet: cannot be read — its vars are not the brand's */
-      }
-    }
-    for (const el of Array.from(document.querySelectorAll('[style]'))) scanText(el.getAttribute('style') || '')
-
-    const accents = new Map<string, number>()
-    const grounds = new Map<string, number>()
-    const borders = new Map<string, number>()
-    const bump = (m: Map<string, number>, k: string | null, by: number) => {
-      if (k) m.set(k, (m.get(k) || 0) + by)
-    }
-    const all = Array.from(document.querySelectorAll('body, body *')).slice(0, 2500)
-    for (const el of all) {
-      const r = el.getBoundingClientRect()
-      if (r.width < 8 || r.height < 8) continue
-      const cs = getComputedStyle(el)
-      const bg = toHex(cs.backgroundColor)
-      const isBtn = el.tagName === 'BUTTON' || (el.tagName === 'A' && (/btn|cta|button/i.test(String(el.className)) || (bg !== null && r.height >= 32)))
-      if (isBtn) {
-        bump(accents, bg, 120)
-        bump(accents, toHex(cs.color), 20)
-      } else if (bg && r.width * r.height > 60_000) {
-        bump(grounds, bg, Math.min((r.width * r.height) / 10_000, 200))
-      }
-      if (/^H[1-3]$/.test(el.tagName)) bump(accents, toHex(cs.color), 25)
-      if (el.tagName === 'A' && !isBtn) bump(accents, toHex(cs.color), 4)
-      const bw = parseFloat(cs.borderTopWidth) || parseFloat(cs.borderBottomWidth) || 0
-      if (bw > 0 && cs.borderTopStyle !== 'none') bump(borders, toHex(cs.borderTopColor) || toHex(cs.borderBottomColor), 1)
-    }
-
-    const inlineIcons: { name: string; svg: string }[] = []
-    for (const svg of Array.from(document.querySelectorAll('svg'))) {
-      const r = svg.getBoundingClientRect()
-      if (r.width < 8 || r.width > 72 || r.height > 72) continue
-      // an icon does a job: it sits in a link/button/nav/header/footer or carries its own label —
-      // unlabelled pieces of a diagram or illustration are not icons
-      const own = svg.getAttribute('aria-label') || svg.querySelector('title')?.textContent || ''
-      const host = svg.closest('a,button,nav,header,footer,[role="button"]')
-      if (!own && !host) continue
-      const clean = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 28)
-      const href = svg.closest('a')?.getAttribute('href') || ''
-      const job = href.match(/instagram|facebook|linkedin|youtube|tiktok|whatsapp|twitter|x\.com|maps\.|mailto:|tel:/i)?.[0]
-      // what the icon DOES names it first (a link to instagram is "instagram"), then its own label
-      const label =
-        (job ? job.replace(/[.:]$/, '').replace('x.com', 'x').replace('maps.', 'map').replace('mailto', 'mail').replace('tel', 'phone').toLowerCase() : '') ||
-        clean(own) ||
-        clean(host?.getAttribute('aria-label') || '') ||
-        clean(svg.closest('a,button')?.textContent || '') ||
-        String(svg.getAttribute('class') || '').split(/\s+/)[0] ||
-        'icon'
-      inlineIcons.push({ name: label, svg: svg.outerHTML })
-    }
-    const iconUrls: { name: string; url: string }[] = []
-    for (const img of Array.from(document.querySelectorAll('img'))) {
-      const src = img.currentSrc || img.getAttribute('src') || ''
-      if (!/\.svg(\?|$)/i.test(src)) continue
-      const r = img.getBoundingClientRect()
-      if (r.width < 8 || r.width > 96 || r.height > 96) continue
-      iconUrls.push({ name: (img.alt || src.split('/').pop()!.replace(/\.svg.*$/i, '')).replace(/\s+/g, ' ').trim().slice(0, 28), url: new URL(src, location.href).href })
-    }
-    const ranked = (m: Map<string, number>) => Array.from(m.entries()).map(([hex, score]) => ({ hex, score })).sort((a, b) => b.score - a.score)
-    return { rootColors, usedVars: Array.from(used), accents: ranked(accents), grounds: ranked(grounds), borders: ranked(borders), inlineIcons, iconUrls }
-  })
-  return { page: pageName, ...raw }
-}
-
 /** Parse a CSS color literal into hex + alpha (keeps translucent rules/hairlines). */
 function parseColorWithAlpha(v: string): { hex: string; alpha: number } | null {
   const s = v.trim()
@@ -391,266 +200,21 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
   const design = createRequire(join(process.cwd(), 'package.json'))('./scripts/craft/craft_design.js')
   const sidecar = readSidecar(job.sessionDir, job.sourcePage)
 
-  let executablePath = findBinary('chromium')
-  if (!existsSync(executablePath)) executablePath = await puppeteer.executablePath()
-  const browser = await puppeteer.launch({
-    headless: true,
-    executablePath,
-    env: { ...process.env, LD_LIBRARY_PATH: [join(homedir(), 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') },
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check'],
-  })
-
-  let domDesktop!: ExtractedDomData
-  let tabletH1 = 44
-  let tabletH2 = 30
-  let tabletBody = 16
-  let mobileH1 = 36
-  let mobileH2 = 26
-  let mobileBody = 15
-  const signals: PageSignals[] = []
-
-  try {
-    const page = await browser.newPage()
-    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
-    await page.goto(job.url, { waitUntil: 'networkidle2', timeout: 60_000 })
-    await page.evaluate(async () => {
-      const h = document.documentElement.scrollHeight
-      for (let y = 0; y < h; y += 600) {
-        window.scrollTo(0, y)
-        await new Promise((r) => setTimeout(r, 80))
-      }
-      window.scrollTo(0, 0)
-      await document.fonts.ready
-      await new Promise((r) => setTimeout(r, 600))
-    })
-
-    domDesktop = await page.evaluate(() => {
-      const cleanFont = (f: string) =>
-        (f || '')
-          .split(',')[0]
-          .replace(/['"]/g, '')
-          .trim()
-
-      const bodyCs = getComputedStyle(document.body)
-      const rootCs = getComputedStyle(document.documentElement)
-      const cssVars: Record<string, string> = {}
-      const fontFaces: { family: string; weight: string; style: string; stretch: string; src: string; sheet: string }[] = []
-      const crossOriginSheets: string[] = []
-
-      for (const sheet of Array.from(document.styleSheets)) {
-        try {
-          for (const rule of Array.from(sheet.cssRules || [])) {
-            if (rule instanceof CSSStyleRule && rule.selectorText === ':root') {
-              for (const prop of Array.from(rule.style)) {
-                if (prop.startsWith('--')) cssVars[prop] = rule.style.getPropertyValue(prop).trim()
-              }
-            } else if (rule instanceof CSSFontFaceRule) {
-              const s = rule.style
-              fontFaces.push({
-                family: s.getPropertyValue('font-family').replace(/['"]/g, '').trim(),
-                weight: s.getPropertyValue('font-weight') || '400',
-                style: s.getPropertyValue('font-style') || 'normal',
-                stretch: s.getPropertyValue('font-stretch') || 'normal',
-                src: s.getPropertyValue('src') || '',
-                sheet: sheet.href || location.href,
-              })
-            }
-          }
-        } catch {
-          if (sheet.href) crossOriginSheets.push(sheet.href)
-        }
-      }
-
-      const h1 = document.querySelector('h1')
-      const h2 = document.querySelector('h2')
-      const h3 = document.querySelector('h3')
-      // body = the paragraph font that carries the MOST text (the first <p> is often a mono caption)
-      const charsByFont = new Map<string, { n: number; el: Element }>()
-      for (const el of Array.from(document.querySelectorAll('p'))) {
-        const len = (el.textContent || '').trim().length
-        if (len < 40) continue
-        const fam = getComputedStyle(el).fontFamily
-        const cur = charsByFont.get(fam) || { n: 0, el }
-        cur.n += len
-        charsByFont.set(fam, cur)
-      }
-      const pEl = Array.from(charsByFont.values()).sort((a, b) => b.n - a.n)[0]?.el || document.querySelector('main p, section p, p')
-      const codeEl =
-        Array.from(document.querySelectorAll('body *'))
-          .slice(0, 3000)
-          .find((el) => /mono|code|courier|consol/i.test(getComputedStyle(el).fontFamily) && (el.textContent || '').trim().length > 2) ||
-        document.querySelector('code, pre, [class*="mono"], [class*="eyebrow"], [class*="label"]')
-      const h1Cs = h1 ? getComputedStyle(h1) : bodyCs
-      const h2Cs = h2 ? getComputedStyle(h2) : h1Cs
-      const h3Cs = h3 ? getComputedStyle(h3) : h2Cs
-      const pCs = pEl ? getComputedStyle(pEl) : bodyCs
-
-      const accentMap = new Map<string, { score: number; role: string }>()
-      const surfaceMap = new Map<string, number>()
-      const radii: number[] = []
-
-      const toHex = (raw: string): string | null => {
-        const m = raw.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:\s*[,/]\s*([\d.]+))?/)
-        if (!m) return null
-        if (m[4] !== undefined && parseFloat(m[4]) < 0.2) return null
-        return '#' + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('').toUpperCase()
-      }
-
-      for (const el of Array.from(document.querySelectorAll('a, button, section, article, div, header, footer, blockquote')).slice(0, 300)) {
-        const r = el.getBoundingClientRect()
-        if (r.width < 12 || r.height < 12) continue
-        const cs = getComputedStyle(el)
-        const bg = toHex(cs.backgroundColor)
-        const fg = toHex(cs.color)
-        const rad = parseFloat(cs.borderTopLeftRadius) || 0
-        if (rad > 0 && rad < 200) radii.push(Math.round(rad))
-
-        const isBtn = el.tagName === 'BUTTON' || (el.tagName === 'A' && (r.height >= 32 || /btn|cta|button/i.test(el.className)))
-        if (bg) {
-          if (isBtn) {
-            const cur = accentMap.get(bg) || { score: 0, role: 'button' }
-            cur.score += 120
-            accentMap.set(bg, cur)
-          } else if (r.width * r.height > 20_000) {
-            surfaceMap.set(bg, (surfaceMap.get(bg) || 0) + Math.min(r.width * r.height / 10_000, 80))
-          }
-        }
-        if (fg && (el.tagName === 'H1' || el.tagName === 'H2' || isBtn)) {
-          const cur = accentMap.get(fg) || { score: 0, role: 'text' }
-          cur.score += 30
-          accentMap.set(fg, cur)
-        }
-      }
-
-      const images = Array.from(document.querySelectorAll('img'))
-        .map((img) => {
-          const r = img.getBoundingClientRect()
-          return { src: img.currentSrc || img.getAttribute('src') || '', alt: img.alt || '', w: Math.round(r.width), h: Math.round(r.height) }
-        })
-        .filter((im) => im.src && im.w >= 120 && im.h >= 80)
-        .sort((a, b) => b.w * b.h - a.w * a.h)
-        .slice(0, 6)
-
-      // Extract real brand copy samples from the vibe
-      const txt = (el: Element | null) => (el?.textContent || '').replace(/\s+/g, ' ').trim()
-      const btns = Array.from(document.querySelectorAll('a, button'))
-        .filter((el) => {
-          const t = txt(el)
-          const r = el.getBoundingClientRect()
-          return t.length >= 3 && t.length <= 28 && r.height >= 28 && (el.tagName === 'BUTTON' || /btn|cta|button/i.test(el.className))
-        })
-        .map(txt)
-      const navItems = Array.from(document.querySelectorAll('nav a, header a'))
-        .map(txt)
-        .filter((t) => t.length >= 2 && t.length <= 20)
-        .slice(0, 5)
-      const quoteEl = document.querySelector('blockquote, [class*="quote"]')
-      const cards = Array.from(document.querySelectorAll('article, [class*="card"], [class*="resident"], [class*="menu-item"]'))
-      const firstCard = cards[0] || null
-      const cardHeading = firstCard?.querySelector('h3, h4, h2, strong') || h3 || h2
-      const cardPara = firstCard?.querySelector('p') || pEl
-
-      const eyebrowCandidate = document.querySelector('[class*="eyebrow"], [class*="kicker"], [class*="tag"], [class*="badge"], small')
-      const footerEl = document.querySelector('footer')
-
-      return {
-        title: document.title || '',
-        bodyBg: toHex(bodyCs.backgroundColor) || toHex(rootCs.backgroundColor) || '#FFFFFF',
-        bodyColor: toHex(bodyCs.color) || '#1A1A1A',
-        bodyFont: cleanFont(pCs.fontFamily || bodyCs.fontFamily) || 'Inter',
-        bodySize: Math.round(parseFloat(pCs.fontSize) || 16),
-        headingFont: cleanFont(h1Cs.fontFamily || h2Cs.fontFamily) || cleanFont(bodyCs.fontFamily) || 'Inter',
-        headingWeight: parseInt(h1Cs.fontWeight, 10) || 700,
-        h1Size: Math.round(parseFloat(h1Cs.fontSize) || 56),
-        h2Size: Math.round(parseFloat(h2Cs.fontSize) || 36),
-        h3Size: Math.round(parseFloat(h3Cs.fontSize) || 24),
-        monoFont: codeEl ? cleanFont(getComputedStyle(codeEl).fontFamily) : null,
-        cssVars,
-        accentCandidates: Array.from(accentMap.entries())
-          .map(([hex, v]) => ({ hex, ...v }))
-          .sort((a, b) => b.score - a.score),
-        surfaceCandidates: Array.from(surfaceMap.entries())
-          .map(([hex, score]) => ({ hex, score }))
-          .sort((a, b) => b.score - a.score),
-        radii,
-        images,
-        fontFaces,
-        crossOriginSheets,
-        copy: {
-          heroEyebrow: txt(eyebrowCandidate).slice(0, 40) || 'Signature Experience',
-          heroHeadline: txt(h1).slice(0, 90) || document.title || 'Crafted With Intention',
-          heroSubhead: txt(pEl).slice(0, 180) || 'Every color, type role, surface, and component unified into one reusable design system.',
-          primaryCta: btns[0] || 'Reserve Now',
-          secondaryCta: btns[1] || 'Explore More',
-          navItems: navItems.length >= 2 ? navItems : ['Overview', 'Menu', 'Story', 'Visit'],
-          pullQuote: txt(quoteEl).slice(0, 180) || txt(pEl).slice(0, 160) || 'Design is how a brand speaks before anyone reads the fine print.',
-          quoteAuthor: document.title.split(/[—|·]/)[0].trim() || 'Brand Voice',
-          cardEyebrow: 'Featured',
-          cardTitle: txt(cardHeading).slice(0, 44) || 'Signature Card',
-          cardBody: txt(cardPara).slice(0, 140) || 'Reusable card surface bound directly to Material 3 surface-container and outline tokens.',
-          cardMeta: 'Bound to sys/color & sys/shape',
-          stats: [
-            { label: 'Color Roles', value: '30+' },
-            { label: 'Type Scale', value: '5×3' },
-            { label: 'Contrast', value: 'AA+' },
-          ],
-          footerNote: txt(footerEl).slice(0, 110) || 'Powered by OskarOS Material 3 Design System · tokens.css',
-        },
-      }
-    })
-
-    // The brand's palette, usage and icons — measured at 1440 on the source page…
-    signals.push(await collectPageSignals(page, job.sourcePage))
-
-    // Measure tablet typography at 768px
-    await page.setViewport({ width: 768, height: 1024, deviceScaleFactor: 1 })
-    await new Promise((r) => setTimeout(r, 220))
-    const tab = await page.evaluate(() => {
-      const h1 = document.querySelector('h1')
-      const h2 = document.querySelector('h2')
-      const p = document.querySelector('main p, section p, p')
-      return {
-        h1: h1 ? Math.round(parseFloat(getComputedStyle(h1).fontSize) || 44) : 44,
-        h2: h2 ? Math.round(parseFloat(getComputedStyle(h2).fontSize) || 30) : 30,
-        body: p ? Math.round(parseFloat(getComputedStyle(p).fontSize) || 16) : 16,
-      }
-    })
-    tabletH1 = tab.h1
-    tabletH2 = tab.h2
-    tabletBody = tab.body
-
-    // Measure mobile typography at 390px
-    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 })
-    await new Promise((r) => setTimeout(r, 250))
-    const mob = await page.evaluate(() => {
-      const h1 = document.querySelector('h1')
-      const h2 = document.querySelector('h2')
-      const p = document.querySelector('main p, section p, p')
-      return {
-        h1: h1 ? Math.round(parseFloat(getComputedStyle(h1).fontSize) || 36) : 36,
-        h2: h2 ? Math.round(parseFloat(getComputedStyle(h2).fontSize) || 26) : 26,
-        body: p ? Math.round(parseFloat(getComputedStyle(p).fontSize) || 15) : 15,
-      }
-    })
-    mobileH1 = mob.h1
-    mobileH2 = mob.h2
-    mobileBody = mob.body
-
-    // …and on every other production page (a production system is the SITE, not one page)
-    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
-    for (const other of (job.pages || []).filter((p) => p.page !== job.sourcePage)) {
-      try {
-        await page.goto(other.url, { waitUntil: 'networkidle2', timeout: 60_000 })
-        await page.evaluate(() => document.fonts.ready)
-        signals.push(await collectPageSignals(page, other.page))
-      } catch (e) {
-        process.stderr.write(`ds-worker: could not measure ${other.page}: ${e instanceof Error ? e.message : String(e)}\n`)
-      }
-    }
-    await page.close()
-  } finally {
-    await browser.close().catch(() => {})
-  }
+  // ── 1. The pages as Ralph's browser measured them (the source page first) ─────
+  const measures = job.measures.map((p) => JSON.parse(readFileSync(p, 'utf8')) as PageMeasure)
+  const source = measures[0]
+  if (!source) throw new Error('no measurement of the source page')
+  const domDesktop: ExtractedDomData = source.desktop
+  const signals: PageSignals[] = measures.map((m) => ({ page: m.page, ...m.signals }))
+  // type sizes at the tablet and mobile widths the window reached (a width it didn't reach keeps the defaults)
+  const tab = source.widths.filter((m) => Math.abs(m.innerWidth - 768) <= 200).sort((x, y) => Math.abs(x.innerWidth - 768) - Math.abs(y.innerWidth - 768))[0]?.type
+  const mob = source.widths.find((m) => m.innerWidth < 600)?.type
+  const tabletH1 = tab?.h1 ?? 44
+  const tabletH2 = tab?.h2 ?? 30
+  const tabletBody = tab?.body ?? 16
+  const mobileH1 = mob?.h1 ?? 36
+  const mobileH2 = mob?.h2 ?? 26
+  const mobileBody = mob?.body ?? 15
 
   // ── 2. Reference tier = the brand's DEFINED colors; system roles alias onto them ─
   // No tonal ramps, no invented hues (Ralph 2026-12-01). Source of truth, in order:
@@ -778,16 +342,8 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
         /* fallback to system font */
       }
     }
-    // 2. Check installed Mac system fonts
-    for (const p of systemFontFiles(clean)) {
-      try {
-        const bytes = readFileSync(p)
-        const loaded = JSON.parse(design.load_font(new Uint8Array(bytes))) as string[]
-        if (loaded.length) return loaded[0]
-      } catch {
-        /* try next */
-      }
-    }
+    // 2. No @font-face file: a font installed on the computer — no font folder of any machine is read;
+    //    the editor asks the browser for the family (Local Font Access)
     return clean
   }
 
@@ -876,7 +432,7 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
   const imgCandidates: { src: string; localPath?: string; label: string }[] = []
   const seenNames = new Set<string>()
   const pushUrlCand = (src: string, label: string) => {
-    const abs = new URL(src, job.url).href
+    const abs = new URL(src, source.url).href
     const fname = basename(new URL(abs).pathname).toLowerCase()
     if (imgCandidates.some((c) => c.src === abs) || (fname && seenNames.has(fname))) return
     if (fname) seenNames.add(fname)
@@ -884,7 +440,7 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
   }
   if (sidecar.heroRaw) pushUrlCand(sidecar.heroRaw, 'Hero')
   for (const im of domDesktop.images) {
-    pushUrlCand(im.src, im.alt || basename(new URL(im.src, job.url).pathname) || 'Brand Visual')
+    pushUrlCand(im.src, im.alt || basename(new URL(im.src, source.url).pathname) || 'Brand Visual')
   }
   // Also include local raster images from the session folder (+ /images) so Page 04 shows real session assets
   for (const dirRel of ['', 'images']) {
@@ -897,7 +453,7 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
         if (seenNames.has(low)) continue
         seenNames.add(low)
         const relUrl = dirRel ? `/${job.sessionId}/${dirRel}/${f}` : `/${job.sessionId}/${f}`
-        imgCandidates.push({ src: new URL(relUrl, job.url).href, localPath: join(dirAbs, f), label: f })
+        imgCandidates.push({ src: new URL(relUrl, source.url).href, localPath: join(dirAbs, f), label: f })
       }
     } catch {
       /* ignore unreadable dir */
@@ -940,7 +496,7 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
     seeds,
     refColors,
     roles,
-    sourcePages: (job.pages || []).map((p) => p.page),
+    sourcePages: job.pages || [],
     icons,
     fonts: {
       display: { family: displayFam, style: 'Bold', fallback: isSerifDisplay ? 'Georgia, serif' : 'system-ui, sans-serif' },

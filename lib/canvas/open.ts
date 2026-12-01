@@ -4,9 +4,10 @@
 // The working copy is kept between edits (D1, Ralph 29 Nov): opening a page that already has one
 // returns it as it is — as long as its stamp (lib/canvas/stamp.ts) still matches the page. A page that
 // changed underneath its copy (WebDev rewrote it after an exit, someone edited it, a new engine) gets a
-// new walk; the old copy stays as <page>.prev.figcraft (F3.5). Walks run in scripts/canvas-worker.cjs,
-// a child process (puppeteer can't load in the Next server; the design module's memory goes back when
-// the worker exits). Two opens of the same page at once share one walk.
+// new walk; the old copy stays as <page>.prev.figcraft (F3.5). The page measures itself in Ralph's
+// browser (lib/canvas/measure-jobs.ts, public/__canvas__/measure.js — no Chrome on any server since
+// 1 Dec 2026); scripts/canvas-worker.cjs builds the copy from that measurement in a child process (the
+// design module's memory goes back when it exits). Two opens of the same page at once share one build.
 // ============================================================================
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync } from 'node:fs'
@@ -16,11 +17,11 @@ import type { CanvasResult } from '../../scripts/canvas-worker-entry'
 import { frameMark, installedFonts, readCopy, sitePages } from './copy'
 import { pageStamp } from './stamp'
 import { readSessionConfig } from '@/lib/session-config'
-import { withChromeLock } from '@/lib/chrome-lock'
+import { measurePages, servedUrl, type MeasureOutcome } from './measure-jobs'
+import type { MeasureRequest } from './measure-types'
 
 export type { CanvasResult, CanvasFont } from '../../scripts/canvas-worker-entry'
 
-export const CANVAS_WIDTHS = [1440, 768, 390]
 const WORKER = join(process.cwd(), 'scripts', 'canvas-worker.cjs')
 const inFlight = new Map<string, Promise<CanvasResult>>()
 
@@ -43,11 +44,10 @@ export function workingCopyPath(sessionDir: string, pageFile: string): string {
   return join(sessionDir, 'figma', basename(pageFile, extname(pageFile)) + '.figcraft')
 }
 
-/** Page (`index.html` or app route `/crm`) → the URL the worker renders. */
-function servedUrl(sessionId: string, page: string): string {
-  const base = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
-  return page.startsWith('/') ? `${base}${page}` : `${base}/${encodeURIComponent(sessionId)}/${page.split('/').map(encodeURIComponent).join('/')}`
-}
+/** How an open reaches the browser that measures: a click in Studio gets the request back and opens the
+ *  window itself, then asks again with the jobId; a server job (an agent) waits for the session's tabs. */
+export interface MeasureVia { initiator: 'click' | 'server'; jobId?: string; base?: string }
+const baseOf = (via: MeasureVia) => via.base || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
 
 /**
  * Open (or make) a production session's site file. It stays as it is while every page's stamp matches
@@ -55,7 +55,7 @@ function servedUrl(sessionId: string, page: string): string {
  * Other .figcraft files in figma/ are moved to figma/archive/: a production session has ONE figma file
  * (+ the design system).
  */
-export async function openSiteCopy(sessionId: string, sessionDir: string, page?: string): Promise<OpenResult & { page?: string }> {
+export async function openSiteCopy(sessionId: string, sessionDir: string, page: string | undefined, via: MeasureVia): Promise<(OpenResult & { page?: string }) | { measure: MeasureRequest }> {
   const prod = productionOf(sessionDir)
   if (!prod) throw new Error('not a production session')
   const out = siteCopyPath(sessionDir)
@@ -70,6 +70,7 @@ export async function openSiteCopy(sessionId: string, sessionDir: string, page?:
     }
   }
   let note: string | undefined
+  let stale = false
   if (existsSync(out) && !inFlight.has(out)) {
     const doc = readCopy(out)
     const have = sitePages(doc)
@@ -77,13 +78,16 @@ export async function openSiteCopy(sessionId: string, sessionDir: string, page?:
       prod.pages.every((p) => have.some((h) => h.page === p)) &&
       prod.pages.every((p) => p.startsWith('/') || frameMark(doc, 'stamp', p) === pageStamp(join(sessionDir, p), publicRoot))
     if (fresh) return { file, created: false, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(doc), page }
-    renameSync(out, out.replace(/\.figcraft$/, '.prev.figcraft'))
+    stale = true
     note = 'A production page changed since the site file was made, so the site was opened afresh. The earlier file, with any edits not handed over, is kept as figma/site.prev.figcraft.'
   }
   let job = inFlight.get(out)
   if (!job) {
-    const pages = prod.pages.map((p) => ({ page: p, url: servedUrl(sessionId, p), ...(p.startsWith('/') ? {} : { pageFile: join(sessionDir, p) }) }))
-    job = runWorker<CanvasResult>({ url: pages[0].url, widths: CANVAS_WIDTHS, out, publicRoot, pages }, 120_000 + pages.length * 150_000).finally(() => inFlight.delete(out))
+    const pages = prod.pages.map((p) => ({ page: p, pageFile: p.startsWith('/') ? null : join(sessionDir, p) }))
+    const got = await measurePages({ sessionId, base: baseOf(via), pages, label: `Opening ${prod.name} on the canvas`, initiator: via.initiator, jobId: via.jobId })
+    if ('measure' in got) return got // the old file stays until the new one is built from the measurement
+    if (stale && existsSync(out)) renameSync(out, out.replace(/\.figcraft$/, '.prev.figcraft'))
+    job = build(sessionId, sessionDir, out, publicRoot, got, true).finally(() => inFlight.delete(out))
     inFlight.set(out, job)
   }
   const walked = await job
@@ -108,45 +112,48 @@ function sessionFonts(sessionId: string, sessionDir: string): string[] {
   } catch { return [] }
 }
 
-export async function openWorkingCopy(sessionId: string, sessionDir: string, pageFile: string): Promise<OpenResult> {
+export async function openWorkingCopy(sessionId: string, sessionDir: string, pageFile: string, via: MeasureVia): Promise<OpenResult | { measure: MeasureRequest }> {
   const prod = productionOf(sessionDir)
   const rel = relative(sessionDir, pageFile).split('\\').join('/')
-  if (prod && prod.pages.includes(rel)) return openSiteCopy(sessionId, sessionDir, rel)
+  if (prod && prod.pages.includes(rel)) return openSiteCopy(sessionId, sessionDir, rel, via)
   const out = workingCopyPath(sessionDir, pageFile)
   const file = '/' + sessionId + '/' + relative(sessionDir, out).split('\\').join('/')
   const publicRoot = join(process.cwd(), 'public')
   let note: string | undefined
+  const prev = out.replace(/\.figcraft$/, '.prev.figcraft')
+  let stale = false
   if (existsSync(out) && !inFlight.has(out)) {
     const doc = readCopy(out)
     if (frameMark(doc, 'stamp') === pageStamp(pageFile, publicRoot)) return { file, created: false, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(doc) }
-    const prev = out.replace(/\.figcraft$/, '.prev.figcraft')
-    renameSync(out, prev)
+    stale = true
     note = `The page changed since its working copy was made, so it was opened afresh. The earlier copy, with any edits not handed over, is kept as figma/${basename(prev)}.`
   }
   let job = inFlight.get(out)
   if (!job) {
-    const base = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
-    const rel = relative(sessionDir, pageFile).split('\\').join('/')
-    const url = `${base}/${encodeURIComponent(sessionId)}/${rel.split('/').map(encodeURIComponent).join('/')}`
-    job = walk({ url, widths: CANVAS_WIDTHS, out, publicRoot, pageFile }).finally(() => inFlight.delete(out))
+    const got = await measurePages({ sessionId, base: baseOf(via), pages: [{ page: rel, pageFile }], label: `Opening ${rel} on the canvas`, initiator: via.initiator, jobId: via.jobId })
+    if ('measure' in got) return got // the old copy stays until the new one is built from the measurement
+    if (stale && existsSync(out)) renameSync(out, prev)
+    job = build(sessionId, sessionDir, out, publicRoot, got, false).finally(() => inFlight.delete(out))
     inFlight.set(out, job)
   }
   const walked = await job
   return { file, created: true, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(readCopy(out)), walk: walked, note }
 }
 
-function walk(job: { url: string; widths: number[]; out: string; publicRoot: string; pageFile: string }): Promise<CanvasResult> {
-  return runWorker<CanvasResult>(job)
+/** The copy from the pages' measurements (no browser: the worker reads the files). */
+function build(sessionId: string, sessionDir: string, out: string, publicRoot: string, got: Extract<MeasureOutcome, { measured: unknown }>, multi: boolean): Promise<CanvasResult> {
+  const base = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+  const pages = got.measured.map((m) => ({
+    page: m.page,
+    url: servedUrl(base, sessionId, m.page), // the worker resolves images against the URL the page was measured at
+    measure: m.path,
+    ...(m.page.startsWith('/') ? {} : { pageFile: join(sessionDir, m.page) }),
+  }))
+  return runWorker<CanvasResult>({ out, publicRoot, pages, multi }, 120_000 + pages.length * 60_000)
 }
 
-/** One job in the canvas worker (a walk, or a read of a working copy for the agents). A job with a `url`
- *  (a walk, a compare) starts Chrome, so it waits for the machine's one Chrome (lib/chrome-lock.ts). */
+/** One job in the canvas worker: a build from measurements, or a read of a working copy for the agents. */
 export function runWorker<T>(job: object, timeout = 180_000): Promise<T> {
-  const run = () => runWorkerNow<T>(job, timeout)
-  return (job as { url?: string }).url ? withChromeLock(run) : run()
-}
-
-function runWorkerNow<T>(job: object, timeout: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const resultPath = join(tmpdir(), `canvas-walk-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
     const env = { ...process.env, LD_LIBRARY_PATH: [join(process.env.HOME || '', 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') }

@@ -1,0 +1,96 @@
+// ============================================================================
+// lib/canvas/measure-entry.ts → public/__canvas__/measure.js — the page measures itself.
+//
+// WP "Remove headless Chrome from the hub" (Ralph, 1 Dec 2026): our own pages measure their layout in
+// Ralph's browser, in a top-level window of their own (no iframe, no Chrome on the server), so
+// breakpoints, font loading and line breaks are exactly what a visitor gets.
+//
+// The opener (lib/canvas/measure-client.ts) opens the page at `?measure=<jobId>`, sets
+// window.__oskarMeasure = { jobId, index, widths } and adds this script — a live page never loads it.
+// It waits for fonts and images, brings scroll-revealed parts in, measures (lib/canvas/walk.ts, plus
+// what the design system reads: lib/canvas/ds-signals.ts), resizes the window to each next width and
+// measures again, POSTs everything to /api/canvas/measure and tells the opener. Every width is the one
+// the window really reached (innerWidth), never the one it asked for.
+//
+// Built by `npm run build:measure` (esbuild, IIFE). Same-origin only.
+// ============================================================================
+import { walkPage } from './walk'
+import { extractDesktop, pageSignals, typeSizes } from './ds-signals'
+import type { MeasuredWidth } from './measure-types'
+
+declare global {
+  interface Window {
+    __oskarMeasure?: { jobId: string; index: number; widths: number[] }
+    __oskarMeasureStarted?: boolean
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const twoFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+
+/** Fonts loaded, every image the page started either loaded or failed (8 s at most), a frame drawn. */
+async function settle() {
+  await document.fonts.ready
+  const pending = Array.from(document.images).filter((i) => !i.complete)
+  await Promise.race([
+    Promise.all(pending.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }) }))),
+    sleep(8000),
+  ])
+  await twoFrames()
+}
+
+/** Scroll-revealed parts into their shown state, then back to the top (as the walk always did). */
+async function reveal() {
+  const h = document.documentElement.scrollHeight
+  for (let y = 0; y < h; y += 500) { window.scrollTo(0, y); await sleep(120) }
+  window.scrollTo(0, 0)
+  await document.fonts.ready
+  await sleep(1500)
+}
+
+/** The window's content to `width` (outer size = content + the window's own frame). */
+async function resizeContent(width: number) {
+  if (Math.abs(window.innerWidth - width) < 2) return
+  const frame = window.outerWidth - window.innerWidth
+  const resized = new Promise((r) => { window.addEventListener('resize', r, { once: true }); setTimeout(r, 1500) })
+  window.resizeTo(width + frame, window.outerHeight)
+  await resized
+  await sleep(400)
+  await twoFrames()
+}
+
+async function main() {
+  const job = window.__oskarMeasure
+  if (!job || window.__oskarMeasureStarted) return
+  window.__oskarMeasureStarted = true
+  const tell = (msg: Record<string, unknown>) => window.opener?.postMessage({ oskarMeasure: job.jobId, index: job.index, ...msg }, location.origin)
+  try {
+    await settle()
+    await reveal()
+    const desktop = extractDesktop()
+    const signals = pageSignals()
+    const widths: MeasuredWidth[] = []
+    for (const w of job.widths) {
+      if (widths.length) await resizeContent(w)
+      const innerWidth = window.innerWidth
+      if (widths.some((m) => Math.abs(m.innerWidth - innerWidth) < 8)) continue // the window couldn't get there
+      await settle()
+      const walk = await walkPage({ level: 2, viewport: innerWidth })
+      widths.push({ innerWidth, walk, type: typeSizes({ h1: 44, h2: 30, body: 16 }) })
+      tell({ progress: `${widths.length} width${widths.length > 1 ? 's' : ''} measured (${innerWidth})` })
+    }
+    const loadedFonts = Array.from(document.fonts)
+      .filter((f) => f.status === 'loaded')
+      .map((f) => ({ family: f.family.replace(/^['"]|['"]$/g, ''), weight: f.weight, style: f.style, stretch: f.stretch }))
+    const r = await fetch('/api/canvas/measure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: job.jobId, index: job.index, href: location.href, title: document.title, widths, desktop, signals, loadedFonts }),
+    })
+    tell(r.ok ? { done: true } : { error: `the server refused the measurement (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}` })
+  } catch (e) {
+    tell({ error: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+void main()

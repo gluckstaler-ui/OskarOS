@@ -276,10 +276,11 @@ page; the 8 phases below are for building a page and don't apply here.
    names, the structure around the change. A layer that moved because its neighbour grew moves by
    itself in the browser — change the cause, not each position.
 3. `build_progress({stage: "verify", milestone: "Comparing the page with the canvas"})`, then
-   `design_compare(page)`. It renders the page at the three widths against the canvas, section by
-   section, with what the walk itself leaves already subtracted, and checks every canvas text at its
-   element. Fix what it lists — `textMismatches` first, then `newDifferences` (position and size, then
-   colour) — and run it again, until it answers `clean: true`. Three rounds; whatever remains after the
+   `design_compare(page)`. The page measures itself in Ralph's browser and every anchored canvas layer
+   is set against its element — position and size, what the walk itself leaves already subtracted — and
+   every canvas text is checked at its element. Fix what it lists — `textMismatches` first, then
+   `newDifferences` (`size`, `position`, `missing`: the selector no longer finds an element) — and run it
+   again, until it answers `clean: true`. Three rounds; whatever remains after the
    third goes into BUILD.md and your summary by selector, with what you tried.
 4. BUILD.md: a `canvas sync` entry — the changes in plain words, `design_compare`'s last answer, the date.
 

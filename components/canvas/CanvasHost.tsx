@@ -26,6 +26,9 @@ import { ChatToggleGroup } from '@/components/advanced/ImageChatPanel'
 import { CanvasDocSwitcher } from '@/components/canvas/CanvasDocSwitcher'
 import { StudioAssetsPanel, type StudioAssetItem } from '@/components/canvas/StudioAssetsPanel'
 import { uploadChatImages } from '@/lib/chat-image-upload'
+import { subscribeApiEvents } from '@/lib/api-events-bus'
+import { postMeasured } from '@/lib/canvas/measure-client'
+import { MeasureRequests } from '@/components/canvas/MeasureRequests'
 import { parseConversationLog } from '@/lib/session-conversation'
 import { bareModelId, DEFAULT_BRAIN, switchFromConfig, type ModelSwitch } from '@/lib/models'
 import type { BuildCardRow, ConversationMessage, LayoutMode } from '@/lib/types'
@@ -870,11 +873,8 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
       setBusyAction(`Opening ${targetPage.replace(/\.html?$/i, '')}…`)
       setStatus({ kind: 'walking', text: `Opening ${targetPage} on the canvas…` })
       try {
-        const r = await fetch('/api/canvas/open', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId, page: targetPage }),
-        })
+        // a page with no current copy measures itself in its own window first (lib/canvas/measure-client.ts)
+        const r = await postMeasured('/api/canvas/open', { sessionId, page: targetPage }, (text) => setStatus({ kind: 'walking', text }))
         const res = await r.json()
         if (!r.ok) throw new Error(res.error || `open ${r.status}`)
         if (res.note) setNotice({ text: res.note })
@@ -984,11 +984,7 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
       setBusyAction('Building M3 Design System…')
       setStatus({ kind: 'walking', text: `Extracting tokens & building 7-page Material 3 Design System from ${sourcePage}…` })
       try {
-        const r = await fetch('/api/canvas/design-system', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId, sourcePage }),
-        })
+        const r = await postMeasured('/api/canvas/design-system', { sessionId, sourcePage }, (text) => setStatus({ kind: 'walking', text }))
         const data = await r.json()
         if (!r.ok) throw new Error(data.error || `generate ${r.status}`)
         await loadFonts((data.fonts as string[]) || [])
@@ -1199,8 +1195,8 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
 
   // ── Live SSE subscription: full Brief-parity cards + Canvas sync ─────────
   useEffect(() => {
-    const es = new EventSource(`/api/events?session=${encodeURIComponent(sessionId)}`)
-    es.onmessage = (ev) => {
+    // the tab's one /api/events socket (lib/api-events-bus.ts), shared with MeasureRequests
+    return subscribeApiEvents(sessionId, (ev) => {
       let payload: Record<string, unknown>
       try {
         payload = JSON.parse(ev.data)
@@ -1558,8 +1554,7 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
       } else if (type === 'cd_snackbar' && typeof payload.message === 'string') {
         setNotice({ text: payload.message })
       }
-    }
-    return () => es.close()
+    })
   }, [sessionId, refreshStatus, refreshSessionAssets, openVibeInPlace, openDesignSystemInPlace])
 
   // ── Host action dispatcher (from FigCraft's Assets panel, Libraries view, and File ▸ Save As) ──
@@ -2585,6 +2580,7 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
           </div>
         </div>
       </div>
+      <MeasureRequests sessionId={sessionId} />
     </div>
   )
 }

@@ -50,6 +50,10 @@ public/*
 !public/Order66.mp3
 !public/favicons/
 !public/favicons/*.svg
+# the page's own measuring script (lib/canvas/measure-entry.ts → npm run build:measure): Oskar's pages
+# measure themselves in the browser; the deploy ships tracked public/ subfolders
+!public/__canvas__/
+!public/__canvas__/measure.js
 
 # Build artifacts
 *.tsbuildinfo

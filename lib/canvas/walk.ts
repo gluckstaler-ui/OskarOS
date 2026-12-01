@@ -2,8 +2,9 @@
 // lib/canvas/walk.ts — the walk of a live vibe page into Figma's file JSON, which FigCraft's reader
 // (rest::try_import_with, patched to keep pluginData) turns into a working copy.
 //
-// Runs INSIDE the page (puppeteer page.evaluate), so walkPage must stay self-contained: no imports,
-// no references to module scope. It records every element's box and computed style, each text's runs
+// Runs INSIDE the page, in the page's own browser window (public/__canvas__/measure.js, bundled from
+// lib/canvas/measure-entry.ts; until 1 Dec 2026 a headless Chrome on the server ran it through
+// page.evaluate). Keep it self-contained: no imports, no references to module scope. It records every element's box and computed style, each text's runs
 // and line breaks, images, gradients, shadows and radii. Level 2 (the default) hands containers over
 // as auto layout so FigCraft's own layout places the boxes: flex → auto layout, grid → FigCraft grid,
 // block flow → vertical stacks (gaps from the measured boxes), absolute children keep their place,
@@ -25,7 +26,7 @@ export interface WalkResult {
   runFonts: Record<string, { selector: string; family: string; weight: number; italic: boolean }>
   images: Record<string, string>
   svgs: Record<string, { src?: string; markup?: string }>
-  shots: string[]
+  placeholders: { selector: string; tag: string; width: number; height: number }[] // elements with no source file
   texts: unknown[]
   fontFaces: { family: string; weight: string; style: string; stretch: string; src: string; sheet: string }[]
   crossOriginSheets: string[]
@@ -44,7 +45,7 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
   const images = {};
   const svgs = {}; // key → { src } for an <img> of an SVG, { markup } for inline <svg>
   const natural = {}; // background image URL → [width, height]
-  const shots = [];
+  const placeholders = [];
   const texts = [];
   const sx = window.scrollX, sy = window.scrollY;
   const px = v => parseFloat(v) || 0;
@@ -570,15 +571,20 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
       }
       const node = { id: id(), name, type: 'RECTANGLE', visible: true, absoluteBoundingBox: box, _z: zrank(cs), _abs: cs.position === 'absolute' || cs.position === 'fixed', _grow: px(cs.flexGrow), pluginData: anchor(el, tag) };
       paint(node, cs, r.width, r.height, el);
-      if (tag === 'img' && el.currentSrc) {
-        const k = key(el.currentSrc); images[k] = el.currentSrc; stats.images++;
-        const p = imagePaint(k, cs.objectFit, cs.objectPosition, r.width, r.height, el.naturalWidth, el.naturalHeight);
+      const src = tag === 'img' ? el.currentSrc : tag === 'video' ? el.poster : '';
+      if (src) {
+        // the ORIGINAL file (a <video> by its poster), with its crop and position
+        const k = key(src); images[k] = src; stats.images++;
+        const iw = tag === 'img' ? el.naturalWidth : 0, ih = tag === 'img' ? el.naturalHeight : 0;
+        const p = imagePaint(k, cs.objectFit, cs.objectPosition, r.width, r.height, iw, ih);
         node.fills.push(p);
         if (cs.filter && cs.filter !== 'none') imageFilter(cs.filter, node, p);
       } else {
-        const k = 'shot' + shots.length; el.setAttribute('data-fcw', k); shots.push(k);
-        if (tag === 'svg') stats.svg++; else stats.images++;
-        node.fills.push({ type: 'IMAGE', visible: true, opacity: 1, blendMode: 'NORMAL', scaleMode: 'FILL', imageRef: k });
+        // no source file to take (a <canvas>, a video without poster): a flagged placeholder, listed
+        stats.images++;
+        node.fills.push({ type: 'SOLID', visible: true, opacity: 1, blendMode: 'NORMAL', color: { r: 0.85, g: 0.85, b: 0.85, a: 1 } });
+        node.pluginData.oskar.placeholder = tag;
+        placeholders.push({ selector: node.pluginData.oskar.selector, tag, width: Math.round(r.width), height: Math.round(r.height) });
       }
       return node;
     }
@@ -721,5 +727,5 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     if (sh) readSheet(sh, link.href);
     else if (link.href) addCrossOrigin(link.href);
   }
-  return { file, stats, fonts, runFonts, images, svgs, shots, texts, fontFaces, crossOriginSheets, W, H };
+  return { file, stats, fonts, runFonts, images, svgs, placeholders, texts, fontFaces, crossOriginSheets, W, H };
 }

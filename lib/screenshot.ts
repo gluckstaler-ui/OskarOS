@@ -490,29 +490,6 @@ export async function fetchRenderedHtml(rawUrl: string, hardTimeoutMs = 20_000):
 }
 
 /**
- * A vibe page's thumbnail: Oskar's OWN page (no SSRF guard — it is served by this server), 1280×720,
- * PNG to `out`. Runs in the capture worker (lib/capture-spawn.ts thumbnailPage); until 1 Dec 2026 it ran
- * in the Next server (lib/thumbnail-generator.ts) and every thumbnail on awesome-ux.ch failed with
- * "Failed to load external module puppeteer … open EEXIST". Throws on failure.
- */
-export async function thumbnailPage(pageUrl: string, out: string): Promise<void> {
-  let browser: Browser | null = null
-  try {
-    browser = await spawnBrowser()
-    const page = await browser.newPage()
-    await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 })
-    await page.goto(pageUrl, { waitUntil: 'networkidle0', timeout: 30_000 })
-    await new Promise((r) => setTimeout(r, 500)) // animations, fonts
-    await page.screenshot({ path: out as `${string}.png`, type: 'png', clip: { x: 0, y: 0, width: 1280, height: 720 } })
-  } finally {
-    if (browser) {
-      try { await Promise.race([browser.close(), new Promise<void>((res) => setTimeout(res, 3000))]) } catch { /* dead */ }
-      try { const cp = browser.process(); if (cp && !cp.killed && cp.exitCode === null) cp.kill('SIGKILL') } catch { /* none */ }
-    }
-  }
-}
-
-/**
  * Visit a real external URL and capture a full-page screenshot. Returns a
  * typed result; NEVER throws.
  *

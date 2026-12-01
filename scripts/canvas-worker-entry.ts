@@ -1,54 +1,52 @@
 // ============================================================================
-// scripts/canvas-worker-entry.ts — a vibe page into a FigCraft working copy (F2).
+// scripts/canvas-worker-entry.ts — a page's own measurement into a FigCraft working copy (F2).
 //
-// Runs in a FRESH node process, like the capture worker: the Next server can't load puppeteer, and the
-// design module peaks at several hundred MB on a big page (craft/F0-RESULTS.md, F0.5) — a worker per
-// job gives that memory back when it exits.
+// No browser here (WP "Remove headless Chrome from the hub", Ralph 1 Dec 2026): the page measured
+// itself in Ralph's browser (public/__canvas__/measure.js → lib/canvas/measure-jobs.ts) and this worker
+// gets that measurement as a file. It runs in a fresh node process because the design module peaks at
+// several hundred MB on a big page (craft/F0-RESULTS.md, F0.5) — a worker per job gives that back.
 //
-// One job: open the vibe in Chrome at each width, walk it (lib/canvas/walk.ts, level two), find the
-// font FILE every text uses (Chrome's own report for the node, then the page's @font-face rules), load
-// those files into the design module so FigCraft measures text with the faces the browser used, set
-// the three walked pages side by side as three frames, and write `<session>/figma/<name>.figcraft`.
+// One job: per page and per width the page reached, the walk (lib/canvas/walk.ts, level two); every
+// image layer takes the ORIGINAL file (same-origin from public/ on disk, else downloaded) with its crop
+// and position; an element with no source file is a flagged placeholder (listed in the result); the
+// @font-face file each text asks for goes into the design module so FigCraft measures with the face
+// the browser used (a family with no @font-face is a font installed on the computer: the editor asks
+// the browser for it); the walked widths side by side as frames; `<session>/figma/<name>.figcraft`
+// and its cover `<name>.thumb.png`, drawn by FigCraft.
 //
-// esbuild-bundled → scripts/canvas-worker.cjs (puppeteer EXTERNAL). The design module
+// esbuild-bundled → scripts/canvas-worker.cjs (sharp EXTERNAL). The design module
 // (scripts/craft/craft_design.js + .wasm, built by craft/build.sh on the MacBook) is required at run
-// time from the working directory. Invoked with one JSON arg (CanvasJob); writes a CanvasResult to
+// time from the working directory. Invoked with one JSON arg (CanvasJob | ReadJob); writes its result to
 // job.resultPath; exits non-zero with the error on stderr if it throws.
 // ============================================================================
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, dirname, extname, basename } from 'node:path'
-import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
-import puppeteer, { type Page } from 'puppeteer'
-import { walkPage } from '../lib/canvas/walk'
 import { matchFace, faceFiles, parseCssImports, parseFontFaces, type FontFace } from '../lib/canvas/font-match'
-import { findBinary } from '../lib/cli-paths'
-import { pageStamp } from '../lib/canvas/stamp'
-import { parseCopy, sections, topFrames } from '../lib/canvas/copy'
+import { parseCopy, topFrames, type CopyDoc, type CopyNode } from '../lib/canvas/copy'
+import type { PageMeasure } from '../lib/canvas/measure-types'
 import sharp from 'sharp'
 
 export interface CanvasJob {
-  url: string // the vibe page, served (fonts and images resolve against it)
-  widths: number[] // e.g. [1440, 768, 390]
   out: string // <session>/figma/<name>.figcraft
-  publicRoot: string // public/ — a same-origin font's OTF/TTF twin is looked up on disk
+  publicRoot: string // public/ — same-origin images and fonts are read from disk
   resultPath: string
-  shotsDir?: string // tests only: the browser's full-page PNG per width
-  pageFile?: string // the page on disk: its stamp goes on the copy (F3.5)
-  /** A production SITE file (Ralph 2026-12-01): every production page walked into ONE document,
-   *  one canvas page each. `page` = the session path (`index.html`) or app route (`/crm`); every frame
-   *  is marked `oskar.page` with it, and stamped with its own page's stamp. */
-  pages?: { url: string; page: string; pageFile?: string }[]
+  /** Every page walked into this file, each with its measurement (a PageMeasure JSON from the browser).
+   *  One page for a page's working copy; every production page for a production SITE file (Ralph
+   *  2026-12-01), one canvas page each, every frame marked `oskar.page` and stamped with its own page. */
+  pages: { page: string; url: string; pageFile?: string; measure: string }[]
+  multi: boolean
 }
 
 export interface CanvasFont {
   key: string // family stack|weight|style|stretch, as the page asks for it
   file: string | null // the file loaded (a path; a font from another origin is its copy in <session>/figma/fonts)
   source?: string // where a cached copy came from
-  postscript: string | null // Chrome's name for the face it used
+  postscript: string | null // (kept for the result's shape: no browser reports it any more)
   face: { family: string; style: string } | null // FigCraft's name for that face
   missing?: string // why no file was loaded
+  installed?: boolean // no @font-face: a font installed on the computer, asked from the browser by the editor
 }
 
 export interface CanvasResult {
@@ -59,67 +57,12 @@ export interface CanvasResult {
   fonts: CanvasFont[]
   families: Record<string, { faces: number; loaded: number }> // per web family: the faces the page declares, and how many have a file FigCraft reads
   stamp?: string
-  baseline: { frame: string; sections: number; entries: number; ms: number }[]
-}
-
-const SYSTEM_FONT_DIRS = ['/System/Library/Fonts', '/System/Library/Fonts/Supplemental', '/Library/Fonts', join(homedir(), 'Library/Fonts'), '/usr/share/fonts', join(homedir(), '.fonts')]
-const STYLE_WORDS = /^(regular|roman|normal|bold|italic|oblique|ital|light|extralight|ultralight|hairline|medium|semibold|demibold|extrabold|ultrabold|black|heavy|thin|condensed|compressed|narrow|wide|expanded|extended|book|mt|std|pro|display|text|variablefont|variable|vf|slnt|wght|opsz|wdth)*$/
-
-/** macOS / CSS generic & system-UI font names whose files on disk don't share the CSS name. */
-const SYSTEM_FONT_ALIASES: Record<string, string[]> = {
-  'applesystem': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'blinkmacsystemfont': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'systemui': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'uisansserif': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'sfns': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'sfnstext': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'sfnsdisplay': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'sfpro': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'sfprotext': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'sfprodisplay': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'applesystemuifont': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'systemfont': ['/System/Library/Fonts/SFNS.ttf', '/System/Library/Fonts/SFNSItalic.ttf'],
-  'sfnsmono': ['/System/Library/Fonts/SFNSMono.ttf', '/System/Library/Fonts/SFNSMonoItalic.ttf', '/System/Library/Fonts/Menlo.ttc'],
-  'sfmono': ['/System/Library/Fonts/SFNSMono.ttf', '/System/Library/Fonts/SFNSMonoItalic.ttf', '/System/Library/Fonts/Menlo.ttc'],
-  'applesystemuifontmonospaced': ['/System/Library/Fonts/SFNSMono.ttf', '/System/Library/Fonts/SFNSMonoItalic.ttf', '/System/Library/Fonts/Menlo.ttc'],
-  'uimonospace': ['/System/Library/Fonts/SFNSMono.ttf', '/System/Library/Fonts/SFNSMonoItalic.ttf', '/System/Library/Fonts/Menlo.ttc'],
-  'sfnsrounded': ['/System/Library/Fonts/SFNSRounded.ttf'],
-  'uirounded': ['/System/Library/Fonts/SFNSRounded.ttf'],
-  'uiserif': ['/System/Library/Fonts/NewYork.ttf', '/System/Library/Fonts/NewYorkItalic.ttf', '/System/Library/Fonts/Times.ttc'],
-  'newyork': ['/System/Library/Fonts/NewYork.ttf', '/System/Library/Fonts/NewYorkItalic.ttf'],
-  'sansserif': ['/System/Library/Fonts/HelveticaNeue.ttc', '/System/Library/Fonts/Helvetica.ttc', '/System/Library/Fonts/Supplemental/Arial.ttf'],
-  'serif': ['/System/Library/Fonts/Times.ttc', '/System/Library/Fonts/Supplemental/Georgia.ttf'],
-  'monospace': ['/System/Library/Fonts/Menlo.ttc', '/System/Library/Fonts/SFNSMono.ttf'],
+  baseline: { frame: string; anchors: number; entries: number }[]
+  placeholders: { page: string; width: number; selector: string; tag: string; width_px: number; height_px: number }[]
 }
 
 type Node = Record<string, any>
 const walkTree = (n: Node, f: (n: Node) => void) => { f(n); for (const c of n.children || []) walkTree(c, f) }
-
-/** A font installed on this computer, by family: `Palatino` → Palatino.ttc, `-apple-system` → SFNS.ttf,
- *  `Inter` → Inter-VariableFont_slnt,wght.ttf. Only files matching the family (plus style/axis words)
- *  or an explicit OS alias count; load_font then confirms the family is inside it. */
-function systemFontFiles(family: string): string[] {
-  const want = family.toLowerCase().replace(/[^a-z0-9]/g, '')
-  if (!want) return []
-  const out: string[] = []
-  const seen = new Set<string>()
-  const push = (p: string) => { if (!seen.has(p) && existsSync(p)) { seen.add(p); out.push(p) } }
-  const aliased = SYSTEM_FONT_ALIASES[want]
-  if (aliased) {
-    for (const p of aliased) push(p)
-    if (out.length) return out
-  }
-  for (const dir of SYSTEM_FONT_DIRS) {
-    let names: string[] = []
-    try { names = readdirSync(dir) } catch { continue }
-    for (const f of names) {
-      if (!/\.(ttf|otf|ttc|otc)$/i.test(f)) continue
-      const n = basename(f, extname(f)).toLowerCase().replace(/[^a-z0-9]/g, '')
-      if (n === want || (n.startsWith(want) && STYLE_WORDS.test(n.slice(want.length)))) push(join(dir, f))
-    }
-  }
-  return out
-}
 
 /** The OTF/TTF a web face loads, or why there is none. WOFF and WOFF2 can't be read by FigCraft:
  *  a same-origin file's twin on disk (public/fonts/families keeps every face in both formats). */
@@ -185,41 +128,15 @@ async function cachedFont(source: string, read: () => Promise<Buffer> | Buffer, 
   return p
 }
 
-async function reveal(page: Page) {
-  // bring scroll-revealed parts into their shown state, then back to the top
-  await page.evaluate(async () => {
-    const h = document.documentElement.scrollHeight
-    for (let y = 0; y < h; y += 500) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 120)) }
-    window.scrollTo(0, 0)
-    await document.fonts.ready
-    await new Promise(r => setTimeout(r, 1500))
-  })
-}
-
-/** Chrome's own report: the face that drew most of each element's text. */
-async function platformFonts(page: Page, selectors: Map<string, string>): Promise<Map<string, { family: string; postscript: string; custom: boolean }>> {
-  const cdp = await page.createCDPSession()
-  await cdp.send('DOM.enable'); await cdp.send('CSS.enable')
-  const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
-  const out = new Map<string, { family: string; postscript: string; custom: boolean }>()
-  for (const [key, selector] of selectors) {
-    try {
-      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector })
-      if (!nodeId) continue
-      // Asked about an element, Chrome counts the text of the tags inside it too (two levels down):
-      // a bold headline that is mostly an italic <em> came back as Bold Italic. The element's own
-      // text is asked about; an element with none of its own (its text sits in one inline child) as a whole.
-      let ask = nodeId
-      const { object } = await cdp.send('DOM.resolveNode', { nodeId })
-      const own = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId!, functionDeclaration: 'function () { for (const c of this.childNodes) if (c.nodeType === 3 && c.textContent.trim()) return c; return null }' })
-      if (own.result.objectId) ask = (await cdp.send('DOM.requestNode', { objectId: own.result.objectId })).nodeId || nodeId
-      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId: ask })
-      const top = [...fonts].sort((a, b) => b.glyphCount - a.glyphCount)[0]
-      if (top) out.set(key, { family: top.familyName, postscript: top.postScriptName, custom: top.isCustomFont })
-    } catch { /* an element the walk saw but CDP can't find: CSS matching decides */ }
+/** An image's bytes: the ORIGINAL file — same-origin from public/ on disk, else downloaded. */
+async function readSrc(src: string, pageUrl: string, publicRoot: string): Promise<Buffer> {
+  if (src.startsWith('data:')) return fetchBytes(src)
+  const u = new URL(src, pageUrl)
+  if (u.origin === new URL(pageUrl).origin) {
+    const onDisk = join(publicRoot, decodeURIComponent(u.pathname))
+    if (onDisk.startsWith(publicRoot + '/') && existsSync(onDisk)) return readFileSync(onDisk)
   }
-  await cdp.detach()
-  return out
+  return fetchBytes(u.href)
 }
 
 /** The variables as they are, as one hash: the exit compares it with the one taken at open. */
@@ -229,12 +146,96 @@ function variablesHash(tokens: string): string {
 
 const frameName = (w: number) => (w >= 1024 ? 'Desktop' : w >= 600 ? 'Tablet' : 'Mobile') + ' ' + w
 
+// ---- the page against its canvas copy, by measurement (the exit compare and its baseline) ----
+//
+// Every anchored layer (oskar.selector) of a frame against the element the page measured at that
+// width: position and size in the frame's own coordinates, 4 px tolerance. The walk records what it
+// leaves itself (FigCraft lays text and auto layout out a little differently from the browser) as the
+// frame's oskar.baseline; the compare subtracts it. Until 1 Dec 2026 both were pixel compares against a
+// headless Chrome's screenshot.
+
+type Box = { x: number; y: number; w: number; h: number }
+export interface Diff { key: string; selector: string; kind: 'position' | 'size' | 'missing'; delta: number }
+
+/** Anchored boxes of a walked page width, relative to its root, keyed type|selector#occurrence. */
+function pageAnchors(root: Node): Map<string, Box & { selector: string }> {
+  const out = new Map<string, Box & { selector: string }>()
+  const count = new Map<string, number>()
+  const r0 = root.absoluteBoundingBox
+  walkTree(root, (n) => {
+    const sel = n.pluginData?.oskar?.selector
+    const b = n.absoluteBoundingBox
+    if (!sel || !b || n === root) return
+    const base = `${String(n.type).toLowerCase()}|${sel}`
+    const i = count.get(base) || 0
+    count.set(base, i + 1)
+    out.set(`${base}#${i}`, { selector: sel, x: b.x - r0.x, y: b.y - r0.y, w: b.width, h: b.height })
+  })
+  return out
+}
+
+/** Anchored layers of a canvas frame, in the frame's coordinates, keyed like pageAnchors. */
+function canvasAnchors(doc: CopyDoc, frame: CopyNode): Map<string, Box & { selector: string; id: number }> {
+  const out = new Map<string, Box & { selector: string; id: number }>()
+  const count = new Map<string, number>()
+  const visit = (id: number, ox: number, oy: number) => {
+    const n = doc.nodes[String(id)] as CopyNode & { transform?: number[]; width?: number; height?: number }
+    if (!n) return
+    const x = ox + (n.transform?.[4] || 0), y = oy + (n.transform?.[5] || 0)
+    const sel = n.plugin_data?.['oskar.selector']
+    if (sel) {
+      const base = `${String(n.type).toLowerCase()}|${sel}`
+      const i = count.get(base) || 0
+      count.set(base, i + 1)
+      out.set(`${base}#${i}`, { selector: sel, id: n.id, x, y, w: n.width || 0, h: n.height || 0 })
+    }
+    for (const c of n.children || []) visit(c, x, y)
+  }
+  for (const c of frame.children || []) visit(c, 0, 0)
+  return out
+}
+
+function structuralDiff(doc: CopyDoc, frame: CopyNode, root: Node): Diff[] {
+  const page = pageAnchors(root)
+  const diffs: Diff[] = []
+  for (const [key, c] of canvasAnchors(doc, frame)) {
+    const p = page.get(key)
+    if (!p) { diffs.push({ key, selector: c.selector, kind: 'missing', delta: 0 }); continue }
+    const dPos = Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y))
+    const dSize = Math.max(Math.abs(c.w - p.w), Math.abs(c.h - p.h))
+    if (dPos > 4) diffs.push({ key, selector: c.selector, kind: 'position', delta: Math.round(dPos) })
+    if (dSize > 4) diffs.push({ key, selector: c.selector, kind: 'size', delta: Math.round(dSize) })
+  }
+  return diffs
+}
+
+/** Every text of a walked page width, by the selector of each element that holds it. */
+function pageTexts(root: Node): Map<string, string> {
+  const out = new Map<string, string>()
+  const visit = (n: Node, holders: string[]) => {
+    const sel = n.pluginData?.oskar?.selector
+    const here = sel && sel !== holders[holders.length - 1] ? [...holders, sel] : holders
+    if (n.type === 'TEXT' && n.characters) for (const s of here) out.set(s, `${out.get(s) || ''} ${n.characters}`)
+    for (const c of n.children || []) visit(c, here)
+  }
+  visit(root, [])
+  for (const [k, v] of out) out.set(k, v.replace(/\s+/g, ' ').trim())
+  return out
+}
+
+/** The measured width closest to a frame's (a frame of 1440 against what the window reached). */
+function nearestWidth(m: PageMeasure, width: number) {
+  return [...m.widths].sort((a, b) => Math.abs(a.innerWidth - width) - Math.abs(b.innerWidth - width))[0]
+}
+
+// ---- reading a working copy for the agents (F3.4: design_context, design_compare, design_audit) ----
+
 // ---- reading a working copy for the agents (F3.4: design_context, design_compare, design_audit) ----
 
 export type ReadJob =
   | { mode: 'context'; copy: string; resultPath: string; ids?: number[]; selectors?: string[] }
   | { mode: 'audit'; copy: string; resultPath: string }
-  | { mode: 'compare'; copy: string; resultPath: string; url: string }
+  | { mode: 'compare'; copy: string; resultPath: string; measure: string; page?: string } // measure: the page as the browser measured it NOW (lib/canvas/measure-jobs.ts)
   | { mode: 'inspect_assets'; copy: string; resultPath: string }
   | {
       mode: 'edit'
@@ -275,11 +276,13 @@ export interface CompareResult {
   frames: {
     name: string
     width: number
-    sections: number
-    // differences the walk didn't leave (the baseline): what the page and the canvas disagree on now
-    newDifferences: { section: string; id: number; kind: string; percent: number | null; selector: string | null }[]
-    // a text on the canvas that the page doesn't show at its element (the pixel compare can miss these, F0.9)
+    measuredWidth: number // the width the page was measured at for this frame
+    anchors: number
+    // what differs now that the walk didn't leave (its baseline subtracted), by page selector
+    newDifferences: { selector: string; id: number | null; kind: string; delta: number; percent: null }[]
+    // a text on the canvas that the page doesn't show at its element
     textMismatches: { selector: string; canvas: string; page: string }[]
+    note?: string
   }[]
   ms: number
 }
@@ -428,54 +431,45 @@ async function read(job: ReadJob, design: any) {
       if (!ids.size) for (const f of topFrames(doc)) ids.add(f.id)
       out = JSON.parse(design.context(h, JSON.stringify([...ids])))
     } else {
-      // the page as the browser draws it now, against the canvas copy, section by section at each width
-      let executablePath = findBinary('chromium')
-      if (!existsSync(executablePath)) executablePath = await puppeteer.executablePath()
-      const browser = await puppeteer.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] })
+      // the page as Ralph's browser measured it NOW, against the canvas copy, frame by frame
+      const m = JSON.parse(readFileSync(job.measure, 'utf8')) as PageMeasure
       const frames: CompareResult['frames'] = []
-      try {
-        for (const frame of topFrames(doc)) {
-          // only the widths Ralph changed on the canvas: a frame he left alone still shows the page as it was
-          // walked, and the page has since taken edits made in another frame (one DOM, three frames)
-          const edits = JSON.parse(design.changes(h, BigInt(frame.id)))
-          if (!((edits.added || 0) + (edits.modified || 0) + (edits.removed || 0))) continue
-          const width = Number(frame.plugin_data?.['oskar.viewport']) || 1440
-          const page = await browser.newPage()
-          await page.setViewport({ width, height: 900, deviceScaleFactor: 1 })
-          await page.goto(job.url, { waitUntil: 'networkidle2', timeout: 60_000 })
-          await reveal(page)
-          const shot = Buffer.from(await page.screenshot({ fullPage: true }))
-          const meta = await sharp(shot).metadata()
-          const newDifferences: CompareResult['frames'][number]['newDifferences'] = []
-          const secs = sections(doc, frame)
-          for (const s of secs) {
-            const left = Math.max(0, Math.round(s.x)), top = Math.max(0, Math.round(s.y))
-            const w = Math.min(Math.round(s.width), (meta.width || 0) - left), hh = Math.min(Math.round(s.height), (meta.height || 0) - top)
-            if (w < 1 || hh < 1) continue
-            const crop = await sharp(shot).extract({ left, top, width: w, height: hh }).png().toBuffer()
-            const now = (JSON.parse(design.compare(h, BigInt(s.node.id), new Uint8Array(crop), 1.0)).differences || []) as { id: number; kind: string; percent?: number }[]
-            const base = JSON.parse(s.node.plugin_data?.['oskar.baseline'] || '[]') as { id: number; kind: string; percent: number | null }[]
-            for (const d of now) {
-              const was = base.find(b => b.id === d.id && b.kind === d.kind)
-              if (was && !((d.percent ?? 0) - (was.percent ?? 0) > 10)) continue // the walk left this one: not WebDev's
-              newDifferences.push({ section: s.node.name, id: d.id, kind: d.kind, percent: d.percent ?? null, selector: selectorOf(doc, d.id) })
-            }
-          }
-          // every text on the canvas, at its element on the page (whitespace aside; the element may hold more)
-          const texts = Object.values(doc.nodes).filter(n => n.type === 'text' && n.plugin_data?.['oskar.selector'] && (n as any).characters && isIn(doc, n.id, frame.id))
-          const pageTexts: Record<string, string> = await page.evaluate((sels: string[]) => Object.fromEntries(sels.map(s => [s, ((document.querySelector(s) as HTMLElement | null)?.innerText || '').replace(/\s+/g, ' ').trim()])), [...new Set(texts.map(n => n.plugin_data!['oskar.selector']))])
-          const textMismatches: CompareResult['frames'][number]['textMismatches'] = []
-          for (const n of texts) {
-            const sel = n.plugin_data!['oskar.selector'], canvas = String((n as any).characters).replace(/\s+/g, ' ').trim()
-            if (canvas && !(pageTexts[sel] || '').toLowerCase().includes(canvas.toLowerCase())) textMismatches.push({ selector: sel, canvas, page: (pageTexts[sel] || '').slice(0, 200) })
-          }
-          frames.push({ name: frame.name, width, sections: secs.length, newDifferences, textMismatches })
-          await page.close()
+      const site = job.page && Object.values(doc.nodes).some((n) => n.plugin_data?.['oskar.page']) ? job.page : undefined
+      for (const frame of topFrames(doc, site)) {
+        // only the widths Ralph changed on the canvas: a frame he left alone still shows the page as it was
+        // walked, and the page has since taken edits made in another frame (one DOM, several frames)
+        const edits = JSON.parse(design.changes(h, BigInt(frame.id)))
+        if (!((edits.added || 0) + (edits.modified || 0) + (edits.removed || 0))) continue
+        const width = Number(frame.plugin_data?.['oskar.viewport']) || 1440
+        const mw = nearestWidth(m, width)
+        const root: Node = (mw.walk.file as Node).document.children[0].children[0]
+        const anchors = canvasAnchors(doc, frame)
+        const ids = new Map([...anchors].map(([k, a]) => [k, a.id]))
+        const raw = frame.plugin_data?.['oskar.baseline'] || ''
+        const base = (raw.startsWith('[') ? JSON.parse(raw) : []) as Diff[]
+        const baselineKnown = !!raw && Array.isArray(base) && (base.length === 0 || 'key' in base[0])
+        const newDifferences: CompareResult['frames'][number]['newDifferences'] = []
+        for (const d of structuralDiff(doc, frame, root)) {
+          const was = baselineKnown ? base.find((b) => b.key === d.key && b.kind === d.kind) : undefined
+          if (was && !(d.delta - was.delta > 8)) continue // the walk left this one: not WebDev's
+          newDifferences.push({ selector: d.selector, id: ids.get(d.key) ?? null, kind: d.kind, delta: d.delta, percent: null })
         }
-      } finally {
-        await browser.close().catch(() => {})
+        const texts = pageTexts(root)
+        const textMismatches: CompareResult['frames'][number]['textMismatches'] = []
+        for (const n of Object.values(doc.nodes)) {
+          const sel = n.plugin_data?.['oskar.selector']
+          if (n.type !== 'text' || !sel || !n.characters || !isIn(doc, n.id, frame.id)) continue
+          const canvas = String(n.characters).replace(/\s+/g, ' ').trim()
+          const pageText = texts.get(sel) || ''
+          if (canvas && !pageText.toLowerCase().includes(canvas.toLowerCase())) textMismatches.push({ selector: sel, canvas, page: pageText.slice(0, 200) })
+        }
+        const notes = [
+          Math.abs(mw.innerWidth - width) > 16 ? `the browser window reached ${mw.innerWidth}, not ${width}: compared at ${mw.innerWidth}` : '',
+          baselineKnown ? '' : 'this copy was made before the measured baseline: every difference is listed, including what the walk left',
+        ].filter(Boolean).join('; ')
+        frames.push({ name: frame.name, width, measuredWidth: mw.innerWidth, anchors: anchors.size, newDifferences, textMismatches, ...(notes ? { note: notes } : {}) })
       }
-      out = { clean: frames.every(f => !f.newDifferences.length && !f.textMismatches.length), frames, ms: Date.now() - t0 } satisfies CompareResult
+      out = { clean: frames.every((f) => !f.newDifferences.length && !f.textMismatches.length), frames, ms: Date.now() - t0 } satisfies CompareResult
     }
   } finally {
     design.close(h)
@@ -497,92 +491,69 @@ async function main() {
   if ('mode' in payload) return read(payload, design)
   const job = payload as CanvasJob
   const t0 = Date.now()
-
-  let executablePath = findBinary('chromium')
-  if (!existsSync(executablePath)) executablePath = await puppeteer.executablePath()
-  const browser = await puppeteer.launch({
-    headless: true, executablePath,
-    env: { ...process.env, LD_LIBRARY_PATH: [join(homedir(), 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') },
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check'],
-  })
+  const multi = job.multi
+  const fontDir = join(dirname(job.out), 'fonts')
 
   const roots: Node[] = []
-  const shots: Buffer[] = [] // full-page screenshots, one per width (per page, in order)
-  // one entry per walked page: a single page's working copy, or every page of a production site
-  const pageJobs = job.pages?.length ? job.pages : [{ url: job.url, page: '', pageFile: job.pageFile }]
-  const multi = !!job.pages?.length
-  if (!job.url) job.url = pageJobs[0].url
-  const walked: { page: string; pageFile?: string; title: string; roots: Node[]; shots: Buffer[] }[] = []
+  const walked: { page: string; pageFile?: string; stamp?: string; title: string; roots: Node[] }[] = []
   const images: Record<string, Uint8Array> = {}
   const widths: CanvasResult['widths'] = []
+  const placeholders: CanvasResult['placeholders'] = []
   const faces: FontFace[] = []
   const sheetsRead = new Set<string>()
   const keyInfo = new Map<string, { selector: string; family: string; weight: number; italic: boolean }>()
-  const chrome = new Map<string, { family: string; postscript: string; custom: boolean }>()
   let title = 'Vibe'
+  let seq = 0
 
-  try {
-   for (const [pi, pj] of pageJobs.entries()) {
-    const entry = { page: pj.page, pageFile: pj.pageFile, title: '', roots: [] as Node[], shots: [] as Buffer[] }
+  for (const [pi, pj] of job.pages.entries()) {
+    const m = JSON.parse(readFileSync(pj.measure, 'utf8')) as PageMeasure
+    const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || '', roots: [] as Node[] }
+    const pageUrl = m.url || pj.url // what the browser loaded: its image addresses resolve against it
     walked.push(entry)
-    for (const [i, width] of job.widths.entries()) {
-      const page = await browser.newPage()
-      await page.setViewport({ width, height: 900, deviceScaleFactor: 1 })
-      await page.goto(pj.url, { waitUntil: 'networkidle2', timeout: 60_000 })
-      await reveal(page)
-      const res = await page.evaluate(walkPage, { level: 2, viewport: width }) as any
+    for (const mw of m.widths) {
+      const res = mw.walk as any
+      const width = mw.innerWidth
       title = res.file.name || title
       entry.title = res.file.name || entry.title
       const root: Node = res.file.document.children[0].children[0]
-      // the page as the browser draws it at this width: the baseline's reference (and the tests')
-      const shot = Buffer.from(await page.screenshot({ fullPage: true }))
-      shots.push(shot)
-      entry.shots.push(shot)
-      if (job.shotsDir) { mkdirSync(job.shotsDir, { recursive: true }); writeFileSync(join(job.shotsDir, `${multi ? `p${pi}-` : ''}w${width}.png`), shot) }
 
-      // ids and element shots restart per page: make them unique per width (and per page in a site file)
-      const prefix = `${pi * job.widths.length + i + 1}:`
-      const shotKey = (k: string) => `${multi ? `p${pi}-` : ''}w${width}-${k}`
+      // ids restart per page width: make them unique across the file; SVG keys likewise
+      const prefix = `${++seq}:`
+      const svgKey = (k: string) => `${multi ? `p${pi}-` : ''}w${width}-${k}`
       const svgBox = new Map<string, { width: number; height: number }>()
       walkTree(root, n => {
         if (typeof n.id === 'string') n.id = prefix + n.id.slice(n.id.indexOf(':') + 1)
-        for (const f of n.fills || []) if (f.imageRef && res.shots.includes(f.imageRef)) f.imageRef = shotKey(f.imageRef)
         const o = n.pluginData?.oskar
-        if (o?.svg) { o.svg = shotKey(o.svg); svgBox.set(o.svg, n.absoluteBoundingBox) }
+        if (o?.svg) { o.svg = svgKey(o.svg); svgBox.set(o.svg, n.absoluteBoundingBox) }
       })
       let got = 0, failed = 0
       for (const [k, src] of Object.entries(res.images as Record<string, string>)) {
         if (images[k]) { got++; continue }
-        try { images[k] = new Uint8Array(await fetchBytes(new URL(src, pj.url).href)); got++ } catch { failed++ }
+        try { images[k] = new Uint8Array(await readSrc(src, pageUrl, job.publicRoot)); got++ } catch { failed++ }
       }
       for (const [k, s] of Object.entries(res.svgs as Record<string, { src?: string; markup?: string }>)) {
         try {
-          const box = svgBox.get(shotKey(k))!
-          const text = s.markup ?? sizeSvg((await fetchBytes(new URL(s.src!, pj.url).href)).toString('utf8'), box.width, box.height)
-          images[shotKey(k)] = new Uint8Array(Buffer.from(text, 'utf8')); got++
+          const box = svgBox.get(svgKey(k))!
+          const text = s.markup ?? sizeSvg((await readSrc(s.src!, pageUrl, job.publicRoot)).toString('utf8'), box.width, box.height)
+          images[svgKey(k)] = new Uint8Array(Buffer.from(text, 'utf8')); got++
         } catch { failed++ }
       }
-      for (const k of res.shots as string[]) {
-        try { const h = await page.$(`[data-fcw="${k}"]`); images[shotKey(k)] = new Uint8Array(await h!.screenshot()); got++ } catch { failed++ }
+      for (const p of (res.placeholders || []) as { selector: string; tag: string; width: number; height: number }[]) {
+        placeholders.push({ page: pj.page, width, selector: p.selector, tag: p.tag, width_px: p.width, height_px: p.height })
       }
 
-      // the font each text asks for, and the element Chrome can tell us about
-      const fresh = new Map<string, string>()
+      // the font each text asks for…
       walkTree(root, n => {
         const o = n.pluginData?.oskar
         if (n.type !== 'TEXT' || !o?.font || keyInfo.has(o.font)) return
         keyInfo.set(o.font, { selector: o.selector, family: n.style.fontFamily, weight: n.style.fontWeight, italic: !!n.style.italic })
-        fresh.set(o.font, o.selector)
       })
       // …and the font of every run set in another face than its text (an <em>, a <strong>)
       for (const [k, v] of Object.entries((res.runFonts || {}) as Record<string, { selector: string; family: string; weight: number; italic: boolean }>)) {
-        if (keyInfo.has(k)) continue
-        keyInfo.set(k, v)
-        fresh.set(k, v.selector)
+        if (!keyInfo.has(k)) keyInfo.set(k, v)
       }
-      for (const [k, v] of await platformFonts(page, fresh)) chrome.set(k, v)
       for (const f of res.fontFaces as FontFace[]) faces.push(f)
-      // Recursively fetch cross-origin stylesheets (including @import rules such as Google Fonts inside styles.css)
+      // cross-origin stylesheets the page couldn't read (Google Fonts…), and their @imports
       const sheetQueue: Array<{ href: string; depth: number }> = (res.crossOriginSheets as string[]).map(href => ({ href, depth: 0 }))
       while (sheetQueue.length) {
         const { href, depth } = sheetQueue.shift()!
@@ -592,9 +563,7 @@ async function main() {
           // a plain agent gets Google's full TTF per weight instead of WOFF2 cut per script
           const cssText = await (await fetch(href, { headers: { 'user-agent': 'node' } })).text()
           faces.push(...parseFontFaces(cssText, href))
-          for (const nested of parseCssImports(cssText, href)) {
-            if (!sheetsRead.has(nested)) sheetQueue.push({ href: nested, depth: depth + 1 })
-          }
+          for (const nested of parseCssImports(cssText, href)) if (!sheetsRead.has(nested)) sheetQueue.push({ href: nested, depth: depth + 1 })
         } catch { /* unreadable sheet: its faces stay unresolved */ }
       }
 
@@ -602,37 +571,19 @@ async function main() {
       widths.push({ width, height: res.H, frameName: multi ? `${pj.page} · ${root.name}` : root.name, stats: res.stats, images: { got, failed } })
       roots.push(root)
       entry.roots.push(root)
-      await page.close()
     }
-   }
-  } finally {
-    await browser.close().catch(() => {})
   }
 
-  // ---- fonts: the file per face, loaded once, then FigCraft's name for the face
+  // ---- fonts: the @font-face file per face, loaded once, then FigCraft's name for the face
   const loaded = new Map<string, string[]>() // file → families
   const load = async (file: string, read: () => Promise<Buffer> | Buffer) => {
     if (!loaded.has(file)) loaded.set(file, JSON.parse(design.load_font(new Uint8Array(await read()))))
     return loaded.get(file)!
   }
-  const tryLoadSystemFamily = async (famName: string, weight: string): Promise<{ file: string; source: string; families: string[] } | null> => {
-    let lastFile: string | null = null
-    let lastSource: string | null = null
-    let lastFamilies: string[] = []
-    for (const p of systemFontFiles(famName)) {
-      const fams = await load(p, () => readFileSync(p))
-      if (!fams.length) continue
-      lastFile = await cachedFont(p, () => readFileSync(p), join(dirname(job.out), 'fonts'), famName, weight)
-      lastSource = p
-      lastFamilies = fams
-    }
-    return lastFile && lastSource ? { file: lastFile, source: lastSource, families: lastFamilies } : null
-  }
   // The whole family, not only the faces this page happens to draw with (Ralph, 1 Dec): the canvas
   // is where a word gets made bold or italic, and FigCraft can only set it in a face it has. Every
   // @font-face the page declares under the family goes into figma/fonts/ (the canvas's font list:
-  // the editor and the agents' reads load that folder) and into this module. An installed family
-  // already comes whole (tryLoadSystemFamily takes every file of it).
+  // the editor and the agents' reads load that folder) and into this module.
   const families = new Map<string, { faces: number; loaded: number }>()
   const familyName = (s: string) => s.trim().replace(/^['"]|['"]$/g, '').toLowerCase()
   const loadFamily = async (cssFamily: string) => {
@@ -646,11 +597,11 @@ async function main() {
       done.add(face.src)
       tally.faces++
       for (const url of faceFiles(face)) {
-        const src = faceSource(url, job.url, job.publicRoot)
+        const src = faceSource(url, job.pages[0].url, job.publicRoot)
         const from = src.path || src.url
         if (!from) continue
         try {
-          const p = await cachedFont(from, () => (src.path ? readFileSync(src.path) : fetchBytes(src.url!)), join(dirname(job.out), 'fonts'), cssFamily, face.weight)
+          const p = await cachedFont(from, () => (src.path ? readFileSync(src.path) : fetchBytes(src.url!)), fontDir, cssFamily, face.weight)
           await load(p, () => readFileSync(p))
           tally.loaded++
           break
@@ -658,7 +609,7 @@ async function main() {
       }
     }
   }
-  const styleLabelFor =(weightStr: string, styleStr: string): string => {
+  const styleLabelFor = (weightStr: string, styleStr: string): string => {
     const w = parseInt(weightStr, 10) || 400
     const italic = /italic|oblique/i.test(styleStr)
     const base =
@@ -675,82 +626,54 @@ async function main() {
   const fonts: CanvasFont[] = []
   for (const [key, info] of keyInfo) {
     const [family, weight, style, stretch] = key.split('|')
-    const seen = chrome.get(key)
-    const f: CanvasFont = { key, file: null, postscript: seen?.postscript || null, face: null }
+    const f: CanvasFont = { key, file: null, postscript: null, face: null }
     let loadedFamilies: string[] = []
     try {
-      const stackFamilies = family.split(',').map(s => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean)
-      const trySystemStack = async (extraFirst?: string) => {
-        const candidates = extraFirst ? [extraFirst, ...stackFamilies] : stackFamilies
-        for (const cand of candidates) {
-          const hit = await tryLoadSystemFamily(cand, weight)
-          if (hit) {
-            f.file = hit.file
-            f.source = hit.source
-            loadedFamilies = hit.families
-            delete f.missing
-            return true
-          }
-        }
-        return false
-      }
-      if (seen && !seen.custom) {
-        // A font installed on this Mac: its file goes into the session's figma/fonts/ like a web font's,
-        // so the editor measures with the very file the walk measured with — no browser permission (the
-        // built-in pane refuses Local Font Access, Safari has none), no text re-measured in a fallback
-        // face (one edit re-lays out the page: 10 phantom changes on QAHWA, 29 Nov). figma/ is never
-        // synced or deployed: the copy stays on this computer.
-        if (!(await trySystemStack(seen.family))) {
-          f.missing = `installed font "${seen.family}" not on this computer`
-        }
+      const { face } = matchFace({ family, weight, style, stretch }, faces)
+      const urls = face ? faceFiles(face) : []
+      if (!urls.length) {
+        // no @font-face: the browser drew it with a font installed on the computer. No font folder of
+        // any machine is read (Ralph's WP): the editor asks the browser for the family (Local Font Access).
+        f.missing = 'no @font-face: a font installed on the computer, asked from the browser by the editor'
+        f.installed = true
       } else {
-        const { face } = matchFace({ family, weight, style, stretch }, faces)
-        const urls = face ? faceFiles(face) : []
-        if (!urls.length) {
-          f.missing = 'no @font-face for it'
-        } else {
-          let lastMissing = 'no @font-face for it'
-          for (const url of urls) {
-            const src = faceSource(url, job.url, job.publicRoot)
-            const from = src.path || src.url
-            if (from) {
-              const p = await cachedFont(from, () => (src.path ? readFileSync(src.path) : fetchBytes(src.url!)), join(dirname(job.out), 'fonts'), family, weight)
-              loadedFamilies = await load(p, () => readFileSync(p))
-              f.file = p
-              f.source = src.path ? src.path.replace(job.publicRoot, '') : src.url
-              delete f.missing
-              break
-            } else if (src.missing) {
-              lastMissing = src.missing
-            }
+        let lastMissing = 'no @font-face for it'
+        for (const url of urls) {
+          const src = faceSource(url, job.pages[0].url, job.publicRoot)
+          const from = src.path || src.url
+          if (from) {
+            const p = await cachedFont(from, () => (src.path ? readFileSync(src.path) : fetchBytes(src.url!)), fontDir, family, weight)
+            loadedFamilies = await load(p, () => readFileSync(p))
+            f.file = p
+            f.source = src.path ? src.path.replace(job.publicRoot, '') : src.url
+            delete f.missing
+            break
+          } else if (src.missing) {
+            lastMissing = src.missing
           }
-          if (!f.file) f.missing = lastMissing
-          if (face) await loadFamily(face.family)
         }
-        if (!f.file) {
-          // No readable web face: fall back to the installed/system font Chrome actually uses across the CSS stack.
-          await trySystemStack(seen?.family || info.family)
-        }
+        if (!f.file) f.missing = lastMissing
+        if (face) await loadFamily(face.family)
       }
     } catch (e) { f.missing = 'load failed: ' + (e as Error).message.slice(0, 120) }
-    if (f.postscript) f.face = JSON.parse(design.face(f.postscript))
-    if (!f.face && f.file && loadedFamilies.length && !loadedFamilies.includes(info.family)) {
+    if (f.file && loadedFamilies.length && !loadedFamilies.includes(info.family)) {
       f.face = { family: loadedFamilies[0], style: styleLabelFor(weight, style) }
     }
     fonts.push(f)
   }
 
-  // name every text by the face FigCraft loaded; record the file on the layer
+  // name every text by the face FigCraft loaded; record the file (or the installed family) on the layer
   const byKey = new Map(fonts.map(f => [f.key, f]))
   const rename = new Map<string, string>() // the walk's family → FigCraft's, where they differ
   for (const f of fonts) if (f.face) { const from = keyInfo.get(f.key)!.family; if (from !== f.face.family) rename.set(from, f.face.family) }
-  // A run is named by its own face: the walk's family, weight and slant → the face Chrome drew it with.
+  // A run is named by its own face: the walk's family, weight and slant → the face loaded for it.
   const faceOf = new Map<string, { family: string; style: string }>()
   for (const f of fonts) if (f.face) { const i = keyInfo.get(f.key)!; faceOf.set(`${i.family}|${i.weight}|${!!i.italic}`, f.face) }
   for (const root of roots) walkTree(root, n => {
     if (n.type !== 'TEXT') return
     const f = byKey.get(n.pluginData?.oskar?.font)
-    if (f?.file) n.pluginData.oskar.fontFile = f.file.startsWith('/') && !f.file.startsWith(job.publicRoot) ? 'local:' + f.file : f.file.replace(job.publicRoot, '')
+    if (f?.file) n.pluginData.oskar.fontFile = f.file.replace(job.publicRoot, '')
+    else if (f?.installed) n.pluginData.oskar.fontFile = 'local:' + n.style.fontFamily
     if (f?.face) { n.style.fontFamily = f.face.family; n.style.fontStyle = f.face.style }
     for (const o of Object.values(n.styleOverrideTable || {}) as Node[]) {
       const own = o.fontFamily && faceOf.get(`${o.fontFamily}|${o.fontWeight}|${!!o.italic}`)
@@ -759,7 +682,7 @@ async function main() {
     }
   })
 
-  // ---- three frames side by side, 160 px apart (per canvas page)
+  // ---- the widths side by side, 160 px apart (per canvas page)
   for (const w of walked) {
     let x = 0
     for (const root of w.roots) {
@@ -776,58 +699,52 @@ async function main() {
 
   const imported: Uint8Array = design.import_page(JSON.stringify(file), images)
 
-  // ---- what the copy was made from, and what it looks like next to the page (F3.5)
+  // ---- what the copy was made from, and what the walk itself leaves (F3.5)
   // Every frame is marked ready for dev (FigCraft then lists what's edited since: design_changes) and
-  // stamped. The baseline is each section compared with its own crop of the page as the browser drew
-  // it: the differences the walk itself leaves, which the exit check subtracts (by layer id and kind).
+  // stamped with its page's stamp AS MEASURED (lib/canvas/measure-jobs.ts). The baseline is every
+  // anchored layer against the element the page measured: the differences the walk leaves, which the
+  // exit compare subtracts.
   const h = design.open(imported)
   // every canvas page's top frames (design.frames lists only the current page; a site file has many)
   const pagesInfo = (JSON.parse(design.inspect_assets(h)).pages || []) as { id: number; topFrames: { id: number; name: string }[] }[]
   const frameGroups = walked.map((w, pi) => ({ w, frames: (pagesInfo[pi]?.topFrames || []) as { id: number; name: string }[] }))
   const frames = frameGroups.flatMap(g => g.frames)
-  const stamp = job.pageFile ? pageStamp(job.pageFile, job.publicRoot) : undefined
+  const stamp = multi ? undefined : walked[0]?.stamp
   const atOpen = { 'oskar.framesAtOpen': JSON.stringify(frames.map(f => f.id)), 'oskar.variablesAtOpen': variablesHash(design.tokens(h)) }
   for (const g of frameGroups) {
-    const pageStampHere = multi ? (g.w.pageFile ? pageStamp(g.w.pageFile, job.publicRoot) : undefined) : stamp
     for (const f of g.frames) {
       design.ready(h, BigInt(f.id))
-      design.mark(h, BigInt(f.id), JSON.stringify({ ...(pageStampHere ? { 'oskar.stamp': pageStampHere } : {}), ...(multi ? { 'oskar.page': g.w.page } : {}), ...atOpen }))
+      design.mark(h, BigInt(f.id), JSON.stringify({ ...(g.w.stamp ? { 'oskar.stamp': g.w.stamp } : {}), ...(multi ? { 'oskar.page': g.w.page } : {}), ...atOpen }))
     }
   }
   const doc = parseCopy(Buffer.from(design.save(h)))
   const baseline: CanvasResult['baseline'] = []
-  const frameShots = walked.flatMap((w) => topFrames(doc, multi ? w.page : undefined).map((frame, i) => ({ frame, shot: w.shots[i] })))
-  for (const { frame, shot } of frameShots) {
-    if (!shot) continue
-    const t1 = Date.now()
-    const meta = await sharp(shot).metadata()
-    let entries = 0
-    const secs = sections(doc, frame)
-    for (const s of secs) {
-      const left = Math.max(0, Math.round(s.x)), top = Math.max(0, Math.round(s.y))
-      const width = Math.min(Math.round(s.width), (meta.width || 0) - left), height = Math.min(Math.round(s.height), (meta.height || 0) - top)
-      if (width < 1 || height < 1) continue
-      const crop = await sharp(shot).extract({ left, top, width, height }).png().toBuffer()
-      const r = JSON.parse(design.compare(h, BigInt(s.node.id), new Uint8Array(crop), 1.0))
-      const list = ((r.differences || []) as { id: number; kind: string; percent?: number }[]).map(d => ({ id: d.id, kind: d.kind, percent: d.percent ?? null }))
-      entries += list.length
-      design.mark(h, BigInt(s.node.id), JSON.stringify({ 'oskar.baseline': JSON.stringify(list) }))
-    }
-    baseline.push({ frame: frame.name, sections: secs.length, entries, ms: Date.now() - t1 })
+  for (const w of walked) {
+    topFrames(doc, multi ? w.page : undefined).forEach((frame, i) => {
+      const root = w.roots[i]
+      if (!root) return
+      const diffs = structuralDiff(doc, frame, root)
+      design.mark(h, BigInt(frame.id), JSON.stringify({ 'oskar.baseline': JSON.stringify(diffs) }))
+      baseline.push({ frame: multi ? `${w.page} · ${frame.name}` : frame.name, anchors: canvasAnchors(doc, frame).size, entries: diffs.length })
+    })
   }
   // The copy equals the page as of now: the status pill reads "Synced" until the editor saves it later
   // (lib/canvas/status.ts compares the copy's mtime with this mark).
   const syncedAt = new Date().toISOString()
   for (const f of frames) design.mark(h, BigInt(f.id), JSON.stringify({ 'oskar.syncedAt': syncedAt }))
-  // a site file gets a cover image for the Assets panel (its first page's desktop frame, top crop)
-  if (multi && frames[0]) {
+  // the cover: FigCraft draws the first frame (no browser, no screenshot) → <name>.thumb.png beside the
+  // copy; Studio's cards and the admin's vibe thumbnails read it (/api/admin/thumbnail)
+  const cover = async (frameId: number, path: string) => {
     try {
-      const png: Uint8Array = design.render(h, BigInt(frames[0].id), 0.25)
+      const png: Uint8Array = design.render(h, BigInt(frameId), 0.25)
       const thumb = await sharp(Buffer.from(png)).resize({ width: 480, height: 270, fit: 'cover', position: 'top' }).png().toBuffer()
-      mkdirSync(dirname(job.out), { recursive: true })
-      writeFileSync(job.out.replace(/\.figcraft$/, '.thumb.png'), thumb)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, thumb)
     } catch { /* cover optional */ }
   }
+  if (frames[0]) await cover(frames[0].id, job.out.replace(/\.figcraft$/, '.thumb.png'))
+  // a site file: each page's own cover too (figma/<page>.thumb.png — what /api/admin/thumbnail reads)
+  if (multi) for (const g of frameGroups) if (g.frames[0]) await cover(g.frames[0].id, join(dirname(job.out), `${basename(g.w.page.replace(/^\//, '') || 'index', extname(g.w.page)) || 'page'}.thumb.png`))
   const bytes: Uint8Array = design.save(h)
   design.close(h)
   mkdirSync(dirname(job.out), { recursive: true })
@@ -835,7 +752,7 @@ async function main() {
   writeFileSync(tmp, bytes)
   renameSync(tmp, job.out)
 
-  const result: CanvasResult = { out: job.out, bytes: bytes.length, ms: Date.now() - t0, widths, fonts, families: Object.fromEntries(families), stamp, baseline }
+  const result: CanvasResult = { out: job.out, bytes: bytes.length, ms: Date.now() - t0, widths, fonts, families: Object.fromEntries(families), stamp, baseline, placeholders }
   writeFileSync(job.resultPath, JSON.stringify(result))
 }
 
