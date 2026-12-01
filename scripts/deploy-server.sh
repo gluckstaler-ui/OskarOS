@@ -181,11 +181,28 @@ fi
 # merge go-live (crm-snapshot / crm-fingerprint / crm-apply-merge) and the
 # sync key (sync-token.mjs). The hub has no tsx; these need only node.
 "${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts $REMOTE_ROOT/ops" 2>/dev/null || true
-for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/sync-token.mjs ops/nightly-audit.sh; do
+for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/sync-token.mjs ops/nightly-audit.sh ops/hub-chrome-check.sh; do
   [ -f "$WT/$f" ] || continue
   < "$WT/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/$f"
   echo "shipped $f"
 done
+
+# Chrome's two missing system libraries (ops/hub-lib/README.md): the hub has no at-spi2 and a user can't
+# install it. Until 1 Dec 2026 a hand copy in ~/lib, undocumented. Every deploy now puts them there when
+# missing or different, sets the sonames, and checks that the Chrome puppeteer uses (Scout's captures)
+# finds every library and starts. A failure is printed in capitals; Oskar itself still deploys.
+say "Chrome's libraries in ~/lib (Scout's captures)"
+"${SSH[@]}" "$HOST" "mkdir -p ~/lib" </dev/null
+for f in libatk-bridge-2.0.so.0.0.0 libatspi.so.0.0.1; do
+  want="$(shasum -a 256 < "$MAIN/ops/hub-lib/$f" | cut -c1-64)"
+  have="$("${SSH[@]}" "$HOST" "sha256sum ~/lib/$f 2>/dev/null | cut -c1-64" </dev/null || true)"
+  if [ "$want" != "$have" ]; then
+    < "$MAIN/ops/hub-lib/$f" "${SSH[@]}" "$HOST" "cat > ~/lib/$f && chmod 755 ~/lib/$f"
+    echo "  shipped ~/lib/$f"
+  fi
+done
+"${SSH[@]}" "$HOST" "cd ~/lib && ln -sfn libatk-bridge-2.0.so.0.0.0 libatk-bridge-2.0.so.0 && ln -sfn libatspi.so.0.0.1 libatspi.so.0" </dev/null
+"${SSH[@]}" "$HOST" "bash ~/$REMOTE_ROOT/ops/hub-chrome-check.sh" </dev/null | sed 's/^/  /' || true
 
 # ship the top-level public/ static assets (admin-topbar.js, crm.html, admin.html,
 # _shell.{js,css}, overlays, source maps, etc.). Until 2026-06-25 the deploy only
