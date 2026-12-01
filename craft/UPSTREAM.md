@@ -17,6 +17,18 @@ Rules:
   in two versions here, and that rule is what makes one workspace possible.
 - Toolchain: `rust-toolchain.toml` (1.100.0 + wasm32). `wasm-bindgen-cli` must equal the lockfile's
   `wasm-bindgen` exactly: FigCraft's lock has 0.2.129 (trunk fetches its own), ours resolves 0.2.130.
+- Every machine builds its own (Ralph, 1 Dec 2026; the Consular's nightly audit). Tools: rustup with
+  wasm32, `wasm-bindgen` 0.2.130, `wasm-opt` 133, `trunk` 0.22.2 (the hub: `~/.cargo/bin`). A machine's
+  build settings are `CARGO_BUILD_JOBS` / `CARGO_PROFILE_*` lines in its own `.env.local`; `build.sh`
+  reads them at every run. Peak memory of the largest process, one job, measured on the MacBook 1 Dec 2026
+  (the hub's account has 2 GB for everything, Oskar's server ≈ 0.25 GB of it):
+
+  | build | setting | largest step | peak |
+  |---|---|---|---|
+  | design module | ours (`codegen-units = 1`, thin LTO) | rustc figcraft_engine | 2.1 GB |
+  | design module | `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16` | rustc figcraft_engine | 1.5 GB |
+  | editor | FigCraft's `web-release` (fat LTO, 1 unit) | rustc figcraft_web | 4.6 GB |
+  | editor | `…WEB_RELEASE_LTO=off`, `…_CODEGEN_UNITS=16` | wasm-bindgen | 2.0 GB (wasm-opt 1.5 GB, wasm 30.5 MB instead of 26.1) |
 
 Taking an update is a work item, started from the Settings card that lists what changed on `main`:
 rebuild, re-apply the patches, run the tests, compare sizes, walk and baseline open working copies

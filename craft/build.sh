@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Oskar's craft modules on the MacBook (Rust exists only here; the hub gets WebAssembly).
+# Builds Oskar's craft modules — on every machine of Oskar, each its own (Ralph, 1 Dec 2026; craft/update.sh).
 #   craft/build.sh design   → scripts/craft/craft_design.js + craft_design_bg.wasm (Node, the canvas worker)
 #   craft/build.sh editor   → public/__figcraft__/ (FigCraft's editor for the canvas page, with .br copies)
 #   craft/build.sh image    → public/__craft_image__/ + scripts/craft-image/ + image/target/release/craft-image
@@ -8,6 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH   # rustup's toolchain, never Homebrew's cargo
+# This machine's build settings, from its own .env.local at every run (no server restart): the hub's account
+# has 2 GB for everything, so it sets CARGO_BUILD_JOBS and CARGO_PROFILE_* lines there (craft/UPSTREAM.md)
+while IFS= read -r line; do export "$line"; done < <(grep -E '^CARGO_(BUILD_JOBS|PROFILE_[A-Z_]+)=[A-Za-z0-9_"-]+$' ../.env.local 2>/dev/null || true)
 
 # SHA-1 on macOS (shasum) and Linux (sha1sum): the same VERSION stamps on every machine
 sha1() { if command -v shasum >/dev/null 2>&1; then shasum; else sha1sum; fi; }

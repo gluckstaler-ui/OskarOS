@@ -1,7 +1,7 @@
 #!/bin/bash
 # Takes an upstream update (decision D6). Started by admin › Settings › Upstream › Update, or by hand;
 # runs on every machine of Oskar — the MacBook, the hub, the mini — each updating its own build in its nightly
-# audit under its agent's eye (Ralph, 1 Dec 2026); the tools are listed in craft/TOOLS.md.
+# audit under its agent's eye (Ralph, 1 Dec 2026); the tools and each machine's build settings are in craft/UPSTREAM.md.
 #   craft/update.sh figcraft <sha>    fetch → new pin → rebuild the editor and the design module →
 #                                     craft/design/test/update-check.cjs → keep it, or put the old pin and
 #                                     the old build back
