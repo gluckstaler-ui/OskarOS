@@ -82,7 +82,8 @@ function cached(sessionId: string, page: string, pageFile: string | null): strin
   const path = cachePath(sessionId, page)
   try {
     const m = JSON.parse(readFileSync(path, 'utf8')) as PageMeasure
-    return m.fontsResolved && m.stamp && m.stamp === pageStamp(pageFile, join(process.cwd(), 'public')) ? path : null
+    // measured with its behaviour (WP-INTERACTIVE-PROTOTYPES); an older measurement is measured again
+    return m.fontsResolved && m.stamp && m.widths.every((w) => w.interact) && m.stamp === pageStamp(pageFile, join(process.cwd(), 'public')) ? path : null
   } catch { return null }
 }
 

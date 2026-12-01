@@ -27,6 +27,8 @@ import { createRequire } from 'node:module'
 import { matchFace, faceFiles, parseCssImports, parseFontFaces, type FontFace } from '../lib/canvas/font-match'
 import { parseCopy, topFrames, type CopyDoc, type CopyNode } from '../lib/canvas/copy'
 import type { InstalledFace, PageMeasure } from '../lib/canvas/measure-types'
+import { buildPrototype, PROTO_VERSION } from '../lib/canvas/interact/build'
+import type { CapturedWidth } from '../lib/canvas/interact/capture'
 import sharp from 'sharp'
 
 export interface CanvasJob {
@@ -550,6 +552,9 @@ async function main() {
   const keyInfo = new Map<string, { selector: string; family: string; weight: number; italic: boolean }>()
   let title = 'Vibe'
   let seq = 0
+  // states of the page's behaviour (WP-INTERACTIVE-PROTOTYPES): their walks, and the capture per width
+  const stateRoots: Node[] = []
+  const captured: CapturedWidth[] = []
   // fonts installed on the computer: stack → family, and the family's faces (files in figma/fonts/)
   const installedOf = new Map<string, string>()
   const facesOf = new Map<string, InstalledFace[]>()
@@ -562,40 +567,32 @@ async function main() {
     const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || '', roots: [] as Node[] }
     const pageUrl = m.url || pj.url // what the browser loaded: its image addresses resolve against it
     walked.push(entry)
-    for (const mw of m.widths) {
-      const res = mw.walk as any
-      const width = mw.innerWidth
-      title = res.file.name || title
-      entry.title = res.file.name || entry.title
-      const root: Node = res.file.document.children[0].children[0]
-
-      // ids restart per page width: make them unique across the file; SVG keys likewise
+    // one walk (the page at a width, or one state of an element) into the file's terms: ids unique across
+    // the file, SVG keys likewise, its images read, the fonts its texts ask for noted
+    const takeWalk = async (res: any, tree: Node, label: string) => {
       const prefix = `${++seq}:`
-      const svgKey = (k: string) => `${multi ? `p${pi}-` : ''}w${width}-${k}`
+      const svgKey = (k: string) => `${label}-${k}`
       const svgBox = new Map<string, { width: number; height: number }>()
-      walkTree(root, n => {
+      walkTree(tree, n => {
         if (typeof n.id === 'string') n.id = prefix + n.id.slice(n.id.indexOf(':') + 1)
         const o = n.pluginData?.oskar
         if (o?.svg) { o.svg = svgKey(o.svg); svgBox.set(o.svg, n.absoluteBoundingBox) }
       })
       let got = 0, failed = 0
-      for (const [k, src] of Object.entries(res.images as Record<string, string>)) {
+      for (const [k, src] of Object.entries((res.images || {}) as Record<string, string>)) {
         if (images[k]) { got++; continue }
         try { images[k] = new Uint8Array(await readSrc(src, pageUrl, job.publicRoot)); got++ } catch { failed++ }
       }
-      for (const [k, s] of Object.entries(res.svgs as Record<string, { src?: string; markup?: string }>)) {
+      for (const [k, sv] of Object.entries((res.svgs || {}) as Record<string, { src?: string; markup?: string }>)) {
+        const box = svgBox.get(svgKey(k))
+        if (!box) continue
         try {
-          const box = svgBox.get(svgKey(k))!
-          const text = s.markup ?? sizeSvg((await readSrc(s.src!, pageUrl, job.publicRoot)).toString('utf8'), box.width, box.height)
+          const text = sv.markup ?? sizeSvg((await readSrc(sv.src!, pageUrl, job.publicRoot)).toString('utf8'), box.width, box.height)
           images[svgKey(k)] = new Uint8Array(Buffer.from(text, 'utf8')); got++
         } catch { failed++ }
       }
-      for (const p of (res.placeholders || []) as { selector: string; tag: string; width: number; height: number }[]) {
-        placeholders.push({ page: pj.page, width, selector: p.selector, tag: p.tag, width_px: p.width, height_px: p.height })
-      }
-
       // the font each text asks for…
-      walkTree(root, n => {
+      walkTree(tree, n => {
         const o = n.pluginData?.oskar
         if (n.type !== 'TEXT' || !o?.font || keyInfo.has(o.font)) return
         keyInfo.set(o.font, { selector: o.selector, family: n.style.fontFamily, weight: n.style.fontWeight, italic: !!n.style.italic })
@@ -603,6 +600,18 @@ async function main() {
       // …and the font of every run set in another face than its text (an <em>, a <strong>)
       for (const [k, v] of Object.entries((res.runFonts || {}) as Record<string, { selector: string; family: string; weight: number; italic: boolean }>)) {
         if (!keyInfo.has(k)) keyInfo.set(k, v)
+      }
+      return { got, failed }
+    }
+    for (const mw of m.widths) {
+      const res = mw.walk as any
+      const width = mw.innerWidth
+      title = res.file.name || title
+      entry.title = res.file.name || entry.title
+      const root: Node = res.file.document.children[0].children[0]
+      const { got, failed } = await takeWalk(res, root, `${multi ? `p${pi}-` : ''}w${width}`)
+      for (const p of (res.placeholders || []) as { selector: string; tag: string; width: number; height: number }[]) {
+        placeholders.push({ page: pj.page, width, selector: p.selector, tag: p.tag, width_px: p.width, height_px: p.height })
       }
       for (const f of res.fontFaces as FontFace[]) faces.push(f)
       // cross-origin stylesheets the page couldn't read (Google Fonts…), and their @imports
@@ -617,6 +626,20 @@ async function main() {
           faces.push(...parseFontFaces(cssText, href))
           for (const nested of parseCssImports(cssText, href)) if (!sheetsRead.has(nested)) sheetQueue.push({ href: nested, depth: depth + 1 })
         } catch { /* unreadable sheet: its faces stay unresolved */ }
+      }
+      // what the page does at this width (WP-INTERACTIVE-PROTOTYPES): every state walked, taken the same way
+      if (mw.interact && !multi) {
+        let k = 0
+        const states = [
+          ...mw.interact.animations.flatMap(a => a.snapshots.map(sn => sn.walk)),
+          ...mw.interact.hovers.map(hv => hv.walk),
+          ...mw.interact.clicks.flatMap(c => (c.effect.walk ? [c.effect.walk] : [])),
+        ] as any[]
+        for (const st of states) {
+          await takeWalk(st, st.file.document as Node, `w${width}-s${++k}`)
+          stateRoots.push(st.file.document as Node)
+        }
+        captured.push({ width, base: res.file, ...mw.interact } as CapturedWidth)
       }
 
       root.name = frameName(width)
@@ -735,7 +758,7 @@ async function main() {
   // A run is named by its own face: the walk's family, weight and slant → the face loaded for it.
   const faceOf = new Map<string, { family: string; style: string }>()
   for (const f of fonts) if (f.face) { const i = keyInfo.get(f.key)!; faceOf.set(`${i.family}|${i.weight}|${!!i.italic}`, f.face) }
-  for (const root of roots) walkTree(root, n => {
+  for (const root of [...roots, ...stateRoots]) walkTree(root, n => {
     if (n.type !== 'TEXT') return
     const f = byKey.get(n.pluginData?.oskar?.font)
     if (f?.file) n.pluginData.oskar.fontFile = f.file.replace(job.publicRoot, '')
@@ -747,8 +770,10 @@ async function main() {
     }
   })
 
-  // ---- the widths side by side, 160 px apart (per canvas page)
-  for (const w of walked) {
+  // ---- a captured page becomes a prototype: each width its own canvas page with its own flow
+  const proto = captured.length > 0
+  // ---- else the widths side by side, 160 px apart (per canvas page)
+  if (!proto) for (const w of walked) {
     let x = 0
     for (const root of w.roots) {
       const dx = x - root.absoluteBoundingBox.x
@@ -760,7 +785,9 @@ async function main() {
   const canvases = multi
     ? walked.map((w, pi) => ({ id: `0:${pi + 1}`, name: `${w.page}${w.title ? ` — ${w.title}` : ''}`, type: 'CANVAS', backgroundColor: canvasBg, children: w.roots }))
     : [{ id: '0:1', name: title, type: 'CANVAS', backgroundColor: canvasBg, children: roots }]
-  const file = { name: multi ? `${title} — site` : title, document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 }
+  const file = proto
+    ? buildPrototype(title, captured)
+    : { name: multi ? `${title} — site` : title, document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 }
 
   const imported: Uint8Array = design.import_page(JSON.stringify(file), images)
 
@@ -772,20 +799,23 @@ async function main() {
   const h = design.open(imported)
   // every canvas page's top frames (design.frames lists only the current page; a site file has many)
   const pagesInfo = (JSON.parse(design.inspect_assets(h)).pages || []) as { id: number; topFrames: { id: number; name: string }[] }[]
-  const frameGroups = walked.map((w, pi) => ({ w, frames: (pagesInfo[pi]?.topFrames || []) as { id: number; name: string }[] }))
+  const frameGroups = proto
+    ? [{ w: walked[0], frames: pagesInfo.map(p => p.topFrames?.[0]).filter(Boolean) as { id: number; name: string }[] }]
+    : walked.map((w, pi) => ({ w, frames: (pagesInfo[pi]?.topFrames || []) as { id: number; name: string }[] }))
   const frames = frameGroups.flatMap(g => g.frames)
   const stamp = multi ? undefined : walked[0]?.stamp
   const atOpen = { 'oskar.framesAtOpen': JSON.stringify(frames.map(f => f.id)), 'oskar.variablesAtOpen': variablesHash(design.tokens(h)) }
   for (const g of frameGroups) {
     for (const f of g.frames) {
       design.ready(h, BigInt(f.id))
-      design.mark(h, BigInt(f.id), JSON.stringify({ ...(g.w.stamp ? { 'oskar.stamp': g.w.stamp } : {}), ...(multi ? { 'oskar.page': g.w.page } : {}), ...atOpen }))
+      design.mark(h, BigInt(f.id), JSON.stringify({ ...(g.w.stamp ? { 'oskar.stamp': g.w.stamp } : {}), ...(multi ? { 'oskar.page': g.w.page } : {}), ...(proto ? { 'oskar.proto': PROTO_VERSION } : {}), ...atOpen }))
     }
   }
   const doc = parseCopy(Buffer.from(design.save(h)))
   const baseline: CanvasResult['baseline'] = []
   for (const w of walked) {
-    topFrames(doc, multi ? w.page : undefined).forEach((frame, i) => {
+    const screens = proto ? doc.pages.map(pid => topFrames({ ...doc, pages: [pid] } as CopyDoc)[0]).filter(Boolean) : topFrames(doc, multi ? w.page : undefined)
+    screens.forEach((frame, i) => {
       const root = w.roots[i]
       if (!root) return
       const diffs = structuralDiff(doc, frame, root)

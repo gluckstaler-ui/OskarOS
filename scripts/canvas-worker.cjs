@@ -191,6 +191,339 @@ function topFrames(doc, sitePage) {
   return framesOf(doc.pages[0]);
 }
 
+// lib/canvas/interact/build.ts
+var PROTO_VERSION = "2";
+var idOf = (n) => n?.pluginData?.oskar?.id;
+function find(n, id) {
+  if (idOf(n) === id) return n;
+  for (const c of n.children || []) {
+    const r = find(c, id);
+    if (r) return r;
+  }
+  return null;
+}
+var clone = (x) => JSON.parse(JSON.stringify(x));
+var each = (n, f) => {
+  f(n);
+  for (const c of n.children || []) each(c, f);
+};
+var shift = (n, dx, dy) => each(n, (k) => {
+  if (k.absoluteBoundingBox) {
+    k.absoluteBoundingBox.x += dx;
+    k.absoluteBoundingBox.y += dy;
+  }
+});
+var look = (n) => JSON.stringify(n, (k, v) => k === "id" ? void 0 : v);
+var CHILD_LAYOUT = ["layoutAlign", "layoutGrow", "layoutPositioning", "layoutSizingHorizontal", "layoutSizingVertical", "constraints"];
+function easingOf(css) {
+  const c = (css || "ease").trim();
+  const named = { ease: [0.25, 0.1, 0.25, 1], "ease-in": [0.42, 0, 1, 1], "ease-out": [0, 0, 0.58, 1], "ease-in-out": [0.42, 0, 0.58, 1] };
+  if (c === "linear") return { type: "LINEAR" };
+  const m = c.match(/^cubic-bezier\(([^)]+)\)$/);
+  const b = m ? m[1].split(",").map(Number) : named[c];
+  if (!b || b.length !== 4 || b.some((x) => !Number.isFinite(x))) return { type: "EASE_OUT" };
+  return { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: b[0], y1: b[1], x2: b[2], y2: b[3] } };
+}
+var smart = (ms, css) => ({ type: "SMART_ANIMATE", duration: Math.max(1, Math.round(ms)), easing: easingOf(css) });
+var changeTo = (dest, transition) => ({ type: "NODE", destinationId: dest, navigation: "CHANGE_TO", transition, preserveScrollPosition: false });
+var afterDelay = (ms) => ({ type: "AFTER_TIMEOUT", timeout: Math.max(1, Math.round(ms)) });
+function buildWidth(cw, opts) {
+  const { uid } = opts;
+  const base = clone(cw.base.document.children[0].children[0]);
+  const W = cw.width;
+  const screenName = `${opts.title} \xB7 ${W}`;
+  base.name = screenName;
+  const by = /* @__PURE__ */ new Map();
+  const of = (t) => by.get(t) || (by.set(t, { target: t, anims: [], clicks: [] }), by.get(t));
+  for (const h of cw.hovers) of(h.target).hover = h;
+  for (const a of cw.animations) of(a.target).anims.push(a);
+  for (const c of cw.clicks) of(c.target).clicks.push(c);
+  const components = {};
+  const componentSets = {};
+  const sets = [];
+  const overlays = [];
+  const restVariant = /* @__PURE__ */ new Map();
+  const startVariant = /* @__PURE__ */ new Map();
+  const overlayFor = /* @__PURE__ */ new Map();
+  const overlay = (kind, message) => {
+    const k = kind + "\0" + message;
+    if (overlayFor.has(k)) return overlayFor.get(k);
+    const f = alertFrame(kind, message, uid);
+    overlays.push(f);
+    overlayFor.set(k, f.id);
+    return f.id;
+  };
+  const clickInteractions = (b) => {
+    const out = [];
+    for (const c of b?.clicks || []) {
+      if (c.effect.alert != null) out.push({ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: overlay("alert", c.effect.alert), navigation: "OVERLAY", transition: null }] });
+      else if (c.effect.confirm != null) out.push({ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: overlay("confirm", c.effect.confirm), navigation: "OVERLAY", transition: null }] });
+      else if (c.effect.open) out.push({ trigger: { type: "ON_CLICK" }, actions: [{ type: "URL", url: c.effect.open, openInNewTab: true }] });
+    }
+    return out;
+  };
+  const targets = [...by.values()].filter((b) => b.hover || b.anims.length).sort((a, b) => b.target.split("/").length - a.target.split("/").length);
+  const componentTargets = new Set(targets.map((b) => b.target));
+  const stateTree = (doc, target) => {
+    const n = find(doc, target);
+    if (!n) return null;
+    const t = clone(n);
+    each(t, (k) => {
+      k.id = uid();
+    });
+    instancesInside(t, true);
+    return t;
+  };
+  const instancesInside = (root, skipRoot) => {
+    const visit = (n, isRoot) => {
+      const kids = n.children || [];
+      for (let i = 0; i < kids.length; i++) {
+        const k = kids[i], kid = idOf(k);
+        if (kid && componentTargets.has(kid) && startVariant.has(kid)) kids[i] = instanceOf(k, kid);
+        else visit(k, false);
+      }
+      const own = idOf(n);
+      if (own && !(isRoot && skipRoot)) {
+        const ix = clickInteractions(by.get(own));
+        if (ix.length && !componentTargets.has(own)) n.interactions = [...n.interactions || [], ...ix];
+      }
+    };
+    visit(root, false);
+  };
+  const instanceOf = (el, target) => {
+    const variantId = startVariant.get(target);
+    const main2 = components[variantId].__node;
+    const inst = { id: uid(), name: el.name, type: "INSTANCE", componentId: variantId, visible: true, children: clone(main2.children), absoluteBoundingBox: clone(el.absoluteBoundingBox), fills: [], strokes: [], effects: [], clipsContent: false, pluginData: el.pluginData };
+    for (const f of CHILD_LAYOUT) if (el[f] !== void 0) inst[f] = el[f];
+    const mb = main2.absoluteBoundingBox;
+    for (const c of inst.children) shift(c, el.absoluteBoundingBox.x - mb.x, el.absoluteBoundingBox.y - mb.y);
+    each(inst, (k) => {
+      if (k !== inst) k.id = `I${inst.id};${k.id}`;
+    });
+    return inst;
+  };
+  let setY = 0;
+  const setX = W + 400;
+  let introMs = 0;
+  const entryTargets = /* @__PURE__ */ new Set();
+  for (const b of targets) {
+    const slot = find(base, b.target);
+    if (!slot) continue;
+    const slotBox = slot.absoluteBoundingBox;
+    const variants = [];
+    const restTree = stateTree(cw.base.document, b.target);
+    if (!restTree) continue;
+    const entry = b.anims.find((a) => a.timing.iterations != null && a.snapshots.length >= 2);
+    const loop = b.anims.find((a) => a.timing.iterations == null && a.snapshots.length >= 2);
+    if (entry) {
+      const from = stateTree(entry.snapshots[0].walk.file.document, b.target) || restTree;
+      const fromV = { props: { Enter: "From", ...b.hover ? { State: "Default" } : {} }, tree: from, interactions: [] };
+      const toV = { props: { Enter: "To", ...b.hover ? { State: "Default" } : {} }, tree: restTree, interactions: [] };
+      variants.push(fromV, toV);
+      entryTargets.add(b.target);
+      introMs = Math.max(introMs, entry.timing.delay + entry.timing.duration);
+      const ease = entry.keyframes[0]?.easing !== "linear" ? entry.keyframes[0]?.easing : entry.timing.easing;
+      fromV.interactions.push({ trigger: afterDelay(entry.timing.delay), actions: [], __to: toV, __transition: smart(entry.timing.duration, ease) });
+      if (b.hover) {
+        const hv = { props: { Enter: "To", State: "Hover" }, tree: stateTree(b.hover.walk.file.document, b.target) || restTree, interactions: [] };
+        variants.push(hv);
+        toV.interactions.push({ trigger: { type: "ON_HOVER" }, actions: [], __to: hv, __transition: b.hover.transition ? smart(b.hover.transition.duration, b.hover.transition.easing) : null });
+      }
+    } else if (loop) {
+      const D = loop.timing.duration;
+      const frames = loop.snapshots.map((s, i) => ({ offset: s.offset, easing: loop.keyframes[i]?.easing || loop.timing.easing, tree: stateTree(s.walk.file.document, b.target) || restTree }));
+      const states = [];
+      const stateOf = (t) => {
+        const l = look(t);
+        let v = states.find((s) => look(s.tree) === l);
+        if (!v) {
+          v = { props: { Frame: String(states.length + 1) }, tree: t, interactions: [] };
+          states.push(v);
+        }
+        return v;
+      };
+      const seq = frames.map((f) => ({ ...f, v: stateOf(f.tree) }));
+      if (states.length >= 2) {
+        let hold = 0;
+        for (let i = 0; i < seq.length; i++) {
+          const a = seq[i], next = seq[(i + 1) % seq.length];
+          const span = i + 1 < seq.length ? (next.offset - a.offset) * D : 0;
+          if (next.v === a.v) {
+            hold += span;
+            continue;
+          }
+          const tr = i + 1 < seq.length ? smart(span, a.easing) : null;
+          a.v.interactions.push({ trigger: afterDelay(hold), actions: [], __to: next.v, __transition: tr });
+          hold = 0;
+        }
+        variants.push(...states);
+      }
+      if (b.hover && variants.length === 0) {
+        variants.push({ props: { State: "Default" }, tree: restTree, interactions: [] });
+      }
+    } else if (b.hover) {
+      const dv = { props: { State: "Default" }, tree: restTree, interactions: [] };
+      const hv = { props: { State: "Hover" }, tree: stateTree(b.hover.walk.file.document, b.target) || restTree, interactions: [] };
+      dv.interactions.push({ trigger: { type: "ON_HOVER" }, actions: [], __to: hv, __transition: b.hover.transition ? smart(b.hover.transition.duration, b.hover.transition.easing) : null });
+      variants.push(dv, hv);
+    }
+    if (variants.length < 2) continue;
+    const setId = uid();
+    const props = [...new Set(variants.flatMap((v) => Object.keys(v.props)))];
+    const gap = 40;
+    let vx = setX;
+    const kids = [];
+    for (const v of variants) {
+      v.id = uid();
+      const name = props.map((p) => `${p}=${v.props[p] ?? ""}`).join(", ");
+      const comp = { id: v.id, name, type: "COMPONENT", visible: true, absoluteBoundingBox: { x: vx, y: setY + gap, width: slotBox.width, height: slotBox.height }, fills: [], strokes: [], effects: [], clipsContent: false, children: [] };
+      const tree = clone(v.tree);
+      shift(tree, vx - slotBox.x, setY + gap - slotBox.y);
+      const ix = clickInteractions(b);
+      if (ix.length) tree.interactions = [...tree.interactions || [], ...ix];
+      comp.children = [tree];
+      kids.push(comp);
+      components[v.id] = { key: v.id, name, description: "", componentSetId: setId, __node: comp };
+      vx += slotBox.width + gap;
+    }
+    for (const v of variants) {
+      const comp = kids.find((k) => k.id === v.id);
+      comp.interactions = v.interactions.map((it) => ({ trigger: it.trigger, actions: [changeTo(it.__to.id, it.__transition)] }));
+    }
+    const setName = (slot.name || b.target.split("/").pop()) + ` \xB7 ${W}`;
+    const set = {
+      id: setId,
+      name: setName,
+      type: "COMPONENT_SET",
+      visible: true,
+      absoluteBoundingBox: { x: setX, y: setY, width: vx - setX, height: slotBox.height + 2 * gap },
+      fills: [],
+      strokes: [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.59, g: 0.28, b: 1, a: 1 } }],
+      strokeWeight: 1,
+      effects: [],
+      clipsContent: false,
+      componentPropertyDefinitions: Object.fromEntries(props.map((p) => [p, { type: "VARIANT", defaultValue: variants[0].props[p] ?? "", variantOptions: [...new Set(variants.map((v) => v.props[p] ?? ""))] }])),
+      children: kids
+    };
+    sets.push(set);
+    componentSets[setId] = { key: setId, name: setName, description: "" };
+    restVariant.set(b.target, variants.find((v) => v.props.Enter !== "From" && v.props.State !== "Hover")?.id || variants[0].id);
+    startVariant.set(b.target, variants[0].id);
+    setY += slotBox.height + 2 * gap + 60;
+  }
+  const intro = introMs > 0 ? clone(base) : null;
+  const screen = base;
+  const atRest = (t) => entryTargets.has(t) ? restVariant.get(t) : startVariant.get(t);
+  const replace = (n, pick) => {
+    const kids = n.children || [];
+    for (let i = 0; i < kids.length; i++) {
+      const kid = idOf(kids[i]);
+      if (kid && startVariant.has(kid)) {
+        const v = pick(kid);
+        const saved = startVariant.get(kid);
+        startVariant.set(kid, v);
+        kids[i] = instanceOf(kids[i], kid);
+        startVariant.set(kid, saved);
+      } else replace(kids[i], pick);
+    }
+    const own = idOf(n);
+    if (own && !startVariant.has(own)) {
+      const ix = clickInteractions(by.get(own));
+      if (ix.length) n.interactions = [...n.interactions || [], ...ix];
+    }
+  };
+  replace(screen, atRest);
+  if (intro) {
+    each(intro, (k) => {
+      k.id = uid();
+    });
+    replace(intro, (t) => startVariant.get(t));
+    intro.name = `${screenName} \xB7 Intro`;
+    shift(intro, -(W + 200), 0);
+    intro.interactions = [{ trigger: afterDelay(introMs + 50), actions: [{ type: "NODE", destinationId: screen.id, navigation: "NAVIGATE", transition: null, preserveScrollPosition: false }] }];
+  }
+  let oy = screen.absoluteBoundingBox.y + screen.absoluteBoundingBox.height + 200;
+  for (const o of overlays) {
+    shift(o, screen.absoluteBoundingBox.x - o.absoluteBoundingBox.x, oy - o.absoluteBoundingBox.y);
+    oy += o.absoluteBoundingBox.height + 80;
+  }
+  for (const c of Object.values(components)) delete c.__node;
+  const deviceH = W >= 1200 ? 900 : W >= 700 ? 1024 : 844;
+  if (screen.absoluteBoundingBox.height > deviceH + 1) screen.overflowDirection = "VERTICAL_SCROLLING";
+  if (intro && intro.absoluteBoundingBox.height > deviceH + 1) intro.overflowDirection = "VERTICAL_SCROLLING";
+  const start = intro || screen;
+  const canvas = {
+    id: opts.pageId,
+    name: `${W}`,
+    type: "CANVAS",
+    backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 },
+    children: [screen, ...intro ? [intro] : [], ...overlays, ...sets],
+    flowStartingPoints: [{ nodeId: start.id, name: screenName }],
+    prototypeStartNodeID: start.id,
+    prototypeDevice: { type: "CUSTOM", size: { width: W, height: deviceH }, rotation: "NONE" }
+  };
+  return { canvas, components, componentSets };
+}
+function alertFrame(kind, message, uid) {
+  const W = 448, pad = 24;
+  const lines = Math.max(1, Math.ceil(message.length / 52));
+  const H = pad + 20 + 12 + lines * 20 + 24 + 32 + pad;
+  const font = { fontFamily: "Inter", fontPostScriptName: null, fontWeight: 400, fontSize: 14, textAlignHorizontal: "LEFT", textAlignVertical: "TOP", letterSpacing: 0, lineHeightPx: 20, lineHeightUnit: "PIXELS" };
+  const ink = { type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.13, g: 0.13, b: 0.13, a: 1 } };
+  const text = (chars, y, h, extra = {}) => ({ id: uid(), name: "Text", type: "TEXT", visible: true, characters: chars, absoluteBoundingBox: { x: pad, y, width: W - 2 * pad, height: h }, style: { ...font, ...extra }, fills: [ink], strokes: [], effects: [], characterStyleOverrides: [], styleOverrideTable: {} });
+  const btnY = H - pad - 32;
+  const button = (label, x, primary, close) => ({
+    id: uid(),
+    name: label,
+    type: "FRAME",
+    visible: true,
+    absoluteBoundingBox: { x, y: btnY, width: 72, height: 32 },
+    cornerRadius: 16,
+    fills: [primary ? { type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.1, g: 0.45, b: 0.91, a: 1 } } : { type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 1, g: 1, b: 1, a: 1 } }],
+    strokes: primary ? [] : [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.85, g: 0.86, b: 0.88, a: 1 } }],
+    strokeWeight: 1,
+    effects: [],
+    clipsContent: false,
+    interactions: close ? [{ trigger: { type: "ON_CLICK" }, actions: [{ type: "CLOSE" }] }] : [],
+    children: [{ id: uid(), name: "Text", type: "TEXT", visible: true, characters: label, absoluteBoundingBox: { x, y: btnY + 6, width: 72, height: 20 }, style: { ...font, fontWeight: 500, textAlignHorizontal: "CENTER" }, fills: [primary ? { ...ink, color: { r: 1, g: 1, b: 1, a: 1 } } : { ...ink, color: { r: 0.1, g: 0.45, b: 0.91, a: 1 } }], strokes: [], effects: [], characterStyleOverrides: [], styleOverrideTable: {} }]
+  });
+  const kids = [
+    text("localhost says", pad, 20, { fontWeight: 600, fontSize: 15 }),
+    text(message, pad + 20 + 12, lines * 20),
+    button("OK", W - pad - 72, true, true),
+    ...kind === "confirm" ? [button("Cancel", W - pad - 72 - 8 - 72, false, true)] : []
+  ];
+  return {
+    id: uid(),
+    name: `${kind === "alert" ? "Alert" : "Confirm"} \xB7 ${message.slice(0, 48)}`,
+    type: "FRAME",
+    visible: true,
+    absoluteBoundingBox: { x: 0, y: 0, width: W, height: H },
+    cornerRadius: 8,
+    clipsContent: true,
+    fills: [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 1, g: 1, b: 1, a: 1 } }],
+    strokes: [],
+    effects: [{ type: "DROP_SHADOW", visible: true, blendMode: "NORMAL", color: { r: 0, g: 0, b: 0, a: 0.3 }, offset: { x: 0, y: 4 }, radius: 16, spread: 0 }],
+    overlayPositionType: "TOP_CENTER",
+    overlayBackgroundInteraction: "NONE",
+    overlayBackground: { type: "NONE" },
+    children: kids
+  };
+}
+function buildPrototype(title, widths) {
+  let n = 0;
+  const uid = () => `9000:${++n}`;
+  const components = {};
+  const componentSets = {};
+  const canvases = widths.map((cw, i) => {
+    const b = buildWidth(cw, { title, uid, pageId: `0:${i + 1}` });
+    Object.assign(components, b.components);
+    Object.assign(componentSets, b.componentSets);
+    return b.canvas;
+  });
+  return { name: title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components, componentSets, styles: {}, schemaVersion: 0 };
+}
+
 // scripts/canvas-worker-entry.ts
 var import_sharp = __toESM(require("sharp"));
 var walkTree = (n, f) => {
@@ -573,6 +906,8 @@ async function main() {
   const keyInfo = /* @__PURE__ */ new Map();
   let title = "Vibe";
   let seq = 0;
+  const stateRoots = [];
+  const captured = [];
   const installedOf = /* @__PURE__ */ new Map();
   const facesOf = /* @__PURE__ */ new Map();
   for (const [pi, pj] of job.pages.entries()) {
@@ -583,16 +918,11 @@ async function main() {
     const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || "", roots: [] };
     const pageUrl = m.url || pj.url;
     walked.push(entry);
-    for (const mw of m.widths) {
-      const res = mw.walk;
-      const width = mw.innerWidth;
-      title = res.file.name || title;
-      entry.title = res.file.name || entry.title;
-      const root = res.file.document.children[0].children[0];
+    const takeWalk = async (res, tree, label) => {
       const prefix = `${++seq}:`;
-      const svgKey = (k) => `${multi ? `p${pi}-` : ""}w${width}-${k}`;
+      const svgKey = (k) => `${label}-${k}`;
       const svgBox = /* @__PURE__ */ new Map();
-      walkTree(root, (n) => {
+      walkTree(tree, (n) => {
         if (typeof n.id === "string") n.id = prefix + n.id.slice(n.id.indexOf(":") + 1);
         const o = n.pluginData?.oskar;
         if (o?.svg) {
@@ -601,7 +931,7 @@ async function main() {
         }
       });
       let got = 0, failed = 0;
-      for (const [k, src] of Object.entries(res.images)) {
+      for (const [k, src] of Object.entries(res.images || {})) {
         if (images[k]) {
           got++;
           continue;
@@ -613,26 +943,36 @@ async function main() {
           failed++;
         }
       }
-      for (const [k, s] of Object.entries(res.svgs)) {
+      for (const [k, sv] of Object.entries(res.svgs || {})) {
+        const box = svgBox.get(svgKey(k));
+        if (!box) continue;
         try {
-          const box = svgBox.get(svgKey(k));
-          const text = s.markup ?? sizeSvg((await readSrc(s.src, pageUrl, job.publicRoot)).toString("utf8"), box.width, box.height);
+          const text = sv.markup ?? sizeSvg((await readSrc(sv.src, pageUrl, job.publicRoot)).toString("utf8"), box.width, box.height);
           images[svgKey(k)] = new Uint8Array(Buffer.from(text, "utf8"));
           got++;
         } catch {
           failed++;
         }
       }
-      for (const p of res.placeholders || []) {
-        placeholders.push({ page: pj.page, width, selector: p.selector, tag: p.tag, width_px: p.width, height_px: p.height });
-      }
-      walkTree(root, (n) => {
+      walkTree(tree, (n) => {
         const o = n.pluginData?.oskar;
         if (n.type !== "TEXT" || !o?.font || keyInfo.has(o.font)) return;
         keyInfo.set(o.font, { selector: o.selector, family: n.style.fontFamily, weight: n.style.fontWeight, italic: !!n.style.italic });
       });
       for (const [k, v] of Object.entries(res.runFonts || {})) {
         if (!keyInfo.has(k)) keyInfo.set(k, v);
+      }
+      return { got, failed };
+    };
+    for (const mw of m.widths) {
+      const res = mw.walk;
+      const width = mw.innerWidth;
+      title = res.file.name || title;
+      entry.title = res.file.name || entry.title;
+      const root = res.file.document.children[0].children[0];
+      const { got, failed } = await takeWalk(res, root, `${multi ? `p${pi}-` : ""}w${width}`);
+      for (const p of res.placeholders || []) {
+        placeholders.push({ page: pj.page, width, selector: p.selector, tag: p.tag, width_px: p.width, height_px: p.height });
       }
       for (const f of res.fontFaces) faces.push(f);
       const sheetQueue = res.crossOriginSheets.map((href) => ({ href, depth: 0 }));
@@ -646,6 +986,19 @@ async function main() {
           for (const nested of parseCssImports(cssText, href)) if (!sheetsRead.has(nested)) sheetQueue.push({ href: nested, depth: depth + 1 });
         } catch {
         }
+      }
+      if (mw.interact && !multi) {
+        let k = 0;
+        const states = [
+          ...mw.interact.animations.flatMap((a) => a.snapshots.map((sn) => sn.walk)),
+          ...mw.interact.hovers.map((hv) => hv.walk),
+          ...mw.interact.clicks.flatMap((c) => c.effect.walk ? [c.effect.walk] : [])
+        ];
+        for (const st of states) {
+          await takeWalk(st, st.file.document, `w${width}-s${++k}`);
+          stateRoots.push(st.file.document);
+        }
+        captured.push({ width, base: res.file, ...mw.interact });
       }
       root.name = frameName(width);
       widths.push({ width, height: res.H, frameName: multi ? `${pj.page} \xB7 ${root.name}` : root.name, stats: res.stats, images: { got, failed } });
@@ -756,7 +1109,7 @@ async function main() {
     const i = keyInfo.get(f.key);
     faceOf.set(`${i.family}|${i.weight}|${!!i.italic}`, f.face);
   }
-  for (const root of roots) walkTree(root, (n) => {
+  for (const root of [...roots, ...stateRoots]) walkTree(root, (n) => {
     if (n.type !== "TEXT") return;
     const f = byKey.get(n.pluginData?.oskar?.font);
     if (f?.file) n.pluginData.oskar.fontFile = f.file.replace(job.publicRoot, "");
@@ -772,7 +1125,8 @@ async function main() {
       } else if (o.fontFamily && rename.has(o.fontFamily)) o.fontFamily = rename.get(o.fontFamily);
     }
   });
-  for (const w of walked) {
+  const proto = captured.length > 0;
+  if (!proto) for (const w of walked) {
     let x = 0;
     for (const root of w.roots) {
       const dx = x - root.absoluteBoundingBox.x;
@@ -784,24 +1138,25 @@ async function main() {
   }
   const canvasBg = { r: 0.9, g: 0.9, b: 0.9, a: 1 };
   const canvases = multi ? walked.map((w, pi) => ({ id: `0:${pi + 1}`, name: `${w.page}${w.title ? ` \u2014 ${w.title}` : ""}`, type: "CANVAS", backgroundColor: canvasBg, children: w.roots })) : [{ id: "0:1", name: title, type: "CANVAS", backgroundColor: canvasBg, children: roots }];
-  const file = { name: multi ? `${title} \u2014 site` : title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 };
+  const file = proto ? buildPrototype(title, captured) : { name: multi ? `${title} \u2014 site` : title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 };
   const imported = design.import_page(JSON.stringify(file), images);
   const h = design.open(imported);
   const pagesInfo = JSON.parse(design.inspect_assets(h)).pages || [];
-  const frameGroups = walked.map((w, pi) => ({ w, frames: pagesInfo[pi]?.topFrames || [] }));
+  const frameGroups = proto ? [{ w: walked[0], frames: pagesInfo.map((p) => p.topFrames?.[0]).filter(Boolean) }] : walked.map((w, pi) => ({ w, frames: pagesInfo[pi]?.topFrames || [] }));
   const frames = frameGroups.flatMap((g) => g.frames);
   const stamp = multi ? void 0 : walked[0]?.stamp;
   const atOpen = { "oskar.framesAtOpen": JSON.stringify(frames.map((f) => f.id)), "oskar.variablesAtOpen": variablesHash(design.tokens(h)) };
   for (const g of frameGroups) {
     for (const f of g.frames) {
       design.ready(h, BigInt(f.id));
-      design.mark(h, BigInt(f.id), JSON.stringify({ ...g.w.stamp ? { "oskar.stamp": g.w.stamp } : {}, ...multi ? { "oskar.page": g.w.page } : {}, ...atOpen }));
+      design.mark(h, BigInt(f.id), JSON.stringify({ ...g.w.stamp ? { "oskar.stamp": g.w.stamp } : {}, ...multi ? { "oskar.page": g.w.page } : {}, ...proto ? { "oskar.proto": PROTO_VERSION } : {}, ...atOpen }));
     }
   }
   const doc = parseCopy(Buffer.from(design.save(h)));
   const baseline = [];
   for (const w of walked) {
-    topFrames(doc, multi ? w.page : void 0).forEach((frame, i) => {
+    const screens = proto ? doc.pages.map((pid) => topFrames({ ...doc, pages: [pid] })[0]).filter(Boolean) : topFrames(doc, multi ? w.page : void 0);
+    screens.forEach((frame, i) => {
       const root = w.roots[i];
       if (!root) return;
       const diffs = structuralDiff(doc, frame, root);

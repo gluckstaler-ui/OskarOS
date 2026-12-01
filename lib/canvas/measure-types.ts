@@ -4,6 +4,7 @@
 // One file per page per job, written by POST /api/canvas/measure (lib/canvas/measure-jobs.ts) and read
 // by the canvas worker (the working copy), the design-system worker (the system) and the exit compare.
 // ============================================================================
+import type { CapturedInteractions } from './interact/capture'
 import type { WalkResult } from './walk'
 import type { ExtractedDomData, PageSignalsRaw } from './ds-signals'
 
@@ -12,6 +13,9 @@ export interface MeasuredWidth {
   innerWidth: number
   walk: WalkResult
   type: { h1: number; h2: number; body: number }
+  /** what the page does at this width (lib/canvas/interact/capture.ts): its animations, hovers and clicks,
+   *  each state walked; the canvas builds a prototype from it (WP-INTERACTIVE-PROTOTYPES) */
+  interact?: CapturedInteractions
 }
 
 export interface PageMeasure {

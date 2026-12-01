@@ -147,7 +147,21 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     return new XMLSerializer().serializeToString(clone);
   }
 
-  function gradient(s, w, h) {
+  // A gradient's tile in the box (CSS background-size and -position: a gradient has no size of its own,
+  // so auto is the box; a percentage position puts that point of the tile on that point of the box).
+  function bgTile(size, pos, w, h) {
+    const sz = (size || 'auto').trim();
+    let tw = w, th = h;
+    if (sz !== 'cover' && sz !== 'contain') {
+      const p = sz.split(/\s+/), len = (v, ref) => (v === 'auto' ? null : v.endsWith('%') ? ref * parseFloat(v) / 100 : parseFloat(v));
+      tw = len(p[0], w) ?? w; th = p.length > 1 ? (len(p[1], h) ?? h) : h;
+    }
+    const pp = (pos || '0% 0%').trim().split(/\s+/), off = (v, box, t) => (v && v.endsWith('%') ? (box - t) * parseFloat(v) / 100 : parseFloat(v) || 0);
+    return { x: off(pp[0], w, tw), y: off(pp[1] || '0%', h, th), w: tw, h: th };
+  }
+
+  function gradient(s, w, h, tile) {
+    const T = tile || { x: 0, y: 0, w, h };
     const m = s.match(/^linear-gradient\((.*)\)$/s);
     if (!m) return null;
     const parts = splitTop(m[1]);
@@ -156,7 +170,8 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     if (/deg$/.test(first)) { ang = parseFloat(first); parts.shift(); }
     else if (/^to /.test(first)) {
       const t = first.slice(3);
-      ang = { top: 0, right: 90, bottom: 180, left: 270, 'top right': Math.atan2(w, h) * 180 / Math.PI, 'right top': Math.atan2(w, h) * 180 / Math.PI, 'bottom right': 180 - Math.atan2(w, h) * 180 / Math.PI, 'right bottom': 180 - Math.atan2(w, h) * 180 / Math.PI, 'bottom left': 180 + Math.atan2(w, h) * 180 / Math.PI, 'left bottom': 180 + Math.atan2(w, h) * 180 / Math.PI, 'top left': 360 - Math.atan2(w, h) * 180 / Math.PI, 'left top': 360 - Math.atan2(w, h) * 180 / Math.PI }[t];
+      const tw = T.w, th = T.h;
+      ang = { top: 0, right: 90, bottom: 180, left: 270, 'top right': Math.atan2(tw, th) * 180 / Math.PI, 'right top': Math.atan2(tw, th) * 180 / Math.PI, 'bottom right': 180 - Math.atan2(tw, th) * 180 / Math.PI, 'right bottom': 180 - Math.atan2(tw, th) * 180 / Math.PI, 'bottom left': 180 + Math.atan2(tw, th) * 180 / Math.PI, 'left bottom': 180 + Math.atan2(tw, th) * 180 / Math.PI, 'top left': 360 - Math.atan2(tw, th) * 180 / Math.PI, 'left top': 360 - Math.atan2(tw, th) * 180 / Math.PI }[t];
       if (ang === undefined) return null;
       parts.shift();
     }
@@ -177,8 +192,9 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
       for (let k = i; k < j; k++) stops[k].pos = a + (b - a) * (k - i + 1) / (j - i + 1);
     }
     const t = ang * Math.PI / 180, dx = Math.sin(t), dy = -Math.cos(t);
-    const L = Math.abs(w * Math.sin(t)) + Math.abs(h * Math.cos(t));
-    const s0 = { x: (w / 2 - dx * L / 2) / w, y: (h / 2 - dy * L / 2) / h }, e0 = { x: (w / 2 + dx * L / 2) / w, y: (h / 2 + dy * L / 2) / h };
+    const L = Math.abs(T.w * Math.sin(t)) + Math.abs(T.h * Math.cos(t));
+    const cx = T.x + T.w / 2, cy = T.y + T.h / 2;
+    const s0 = { x: (cx - dx * L / 2) / w, y: (cy - dy * L / 2) / h }, e0 = { x: (cx + dx * L / 2) / w, y: (cy + dy * L / 2) / h };
     return {
       type: 'GRADIENT_LINEAR', visible: true, opacity: 1, blendMode: 'NORMAL',
       gradientHandlePositions: [s0, e0, { x: s0.x - (e0.y - s0.y) * h / w, y: s0.y + (e0.x - s0.x) * w / h }],
@@ -221,7 +237,7 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
           const fit = bs === 'cover' ? 'cover' : bs === 'contain' ? 'contain' : bs === '100% 100%' ? 'fill' : 'auto';
           fills.push(imagePaint(k, fit, positions[i] || positions[0], w, h, n[0], n[1]));
         } else {
-          const g = gradient(layer, w, h);
+          const g = gradient(layer, w, h, bgTile(sizes[i] || sizes[0], positions[i] || positions[0], w, h));
           if (g) { fills.push(g); stats.gradients++; } else stats.gradientsSkipped++;
         }
       }
@@ -322,8 +338,36 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     }
     return parts.join(' > ');
   }
+  // An element's identity across states (hover, an opened card, a moved kanban card): the path from
+  // <body>, each step its tag plus the React key that keyed it (a lead id), else its place among
+  // same-tag siblings. Smart animate matches layers by name and hierarchy, so a layer's name carries
+  // the same step: never two siblings named alike, never a name that changes with the content.
+  const reactKey = el => {
+    const fk = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
+    for (let f = fk && el[fk]; f; f = f.return) {
+      if (f.key != null) return String(f.key);
+      if (f.return && f.return.stateNode instanceof Element) break; // reached the parent element
+    }
+    return null;
+  };
+  const idMemo = new Map();
+  const stepOf = el => {
+    const tag = el.tagName.toLowerCase();
+    const k = reactKey(el);
+    if (k != null) return { step: tag + '[' + k + ']', key: k, nth: 0 };
+    let nth = 1;
+    for (let p = el.previousElementSibling; p; p = p.previousElementSibling) if (p.tagName === el.tagName && reactKey(p) == null) nth++;
+    return { step: nth > 1 ? tag + ':' + nth : tag, key: null, nth };
+  };
+  const identityOf = el => {
+    if (idMemo.has(el)) return idMemo.get(el);
+    const parent = el.parentElement && el.parentElement !== document.documentElement ? identityOf(el.parentElement) : '';
+    const v = (parent ? parent + '/' : '') + stepOf(el).step;
+    idMemo.set(el, v);
+    return v;
+  };
   const anchor = (el, tag) => {
-    const o = { selector: selectorOf(el), tag };
+    const o = { selector: selectorOf(el), tag, id: identityOf(el) };
     if (tag === 'a' && el.getAttribute('href')) o.href = el.getAttribute('href');
     if (tag === 'img' && el.getAttribute('src')) o.src = el.getAttribute('src');
     return { oskar: o };
@@ -391,7 +435,7 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     }
     stats.texts++; stats.lines += lines;
     const tid = id();
-    const node = { id: tid, name: tid + ' ' + chars.slice(0, 40), type: 'TEXT', visible: true, absoluteBoundingBox: box, characters: chars, style, fills, strokes: [], effects: shadows(cs.textShadow), characterStyleOverrides: oid ? overrides : [], styleOverrideTable: table,
+    const node = { id: tid, name: 'Text', type: 'TEXT', visible: true, absoluteBoundingBox: box, characters: chars, style, fills, strokes: [], effects: shadows(cs.textShadow), characterStyleOverrides: oid ? overrides : [], styleOverrideTable: table,
       pluginData: { oskar: { selector: selectorOf(owner || container), font: fontKey(cs) } } };
     const o = parseFloat(cs.opacity);
     texts.push({ id: node.id, lines, soft: !(lines === 1 || lines === hard), bw: bb.width, chars: chars.length, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height), family: base.fontFamily, size: base.fontSize });
@@ -570,7 +614,8 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     const r = el.getBoundingClientRect();
     const box = abs(r);
     stats.elements++;
-    const name = tag + (el.id ? '#' + el.id : '') + (el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '');
+    const st = stepOf(el);
+    const name = tag + (el.id ? '#' + el.id : '') + (el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '') + (st.key != null ? ' [' + st.key + ']' : st.nth > 1 ? ' ' + st.nth : '');
     if (tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'canvas' || tag === 'picture') {
       if (r.width < 0.5 || r.height < 0.5) return null;
       const svgSrc = tag === 'img' && el.currentSrc && (/\.svg(\?|#|$)/i.test(el.currentSrc) || el.currentSrc.startsWith('data:image/svg'));
@@ -605,6 +650,13 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     }
     const node = { id: id(), name, type: 'FRAME', visible: true, absoluteBoundingBox: box, clipsContent: cs.overflowX !== 'visible' || cs.overflowY !== 'visible', children: [], _z: zrank(cs), _abs: cs.position === 'absolute' || cs.position === 'fixed', _grow: px(cs.flexGrow), pluginData: anchor(el, tag) };
     paint(node, cs, r.width, r.height, el);
+    // a box that scrolls its content (a lead list, a kanban column) scrolls in the prototype; fixed and
+    // sticky elements keep their place while their parent scrolls
+    const scrollsY = /auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1;
+    const scrollsX = /auto|scroll/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
+    if (scrollsX || scrollsY) node.overflowDirection = scrollsX && scrollsY ? 'HORIZONTAL_AND_VERTICAL_SCROLLING' : scrollsX ? 'HORIZONTAL_SCROLLING' : 'VERTICAL_SCROLLING';
+    if (cs.position === 'fixed') node.scrollBehavior = 'FIXED';
+    else if (cs.position === 'sticky') node.scrollBehavior = 'STICKY_SCROLLS';
     const before = pseudo(el, '::before', box);
     if (before) node.children.push(before);
     if (hasText(el) && inlineOnly(el)) {
@@ -679,6 +731,9 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
   const file = { name: document.title, document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: [{ id: '0:1', name: 'Page 1', type: 'CANVAS', backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 }, children: [root] }] }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 };
   const strip = n => { delete n._z; delete n._abs; delete n._grow; (n.children || []).forEach(strip); };
   strip(root);
+  // no two siblings named alike (texts, gaps, the boxes of ::before/::after): smart animate matches by name
+  const unique = n => { const seen = {}; for (const c of n.children || []) { seen[c.name] = (seen[c.name] || 0) + 1; if (seen[c.name] > 1) c.name += ' ' + seen[c.name]; unique(c); } };
+  unique(root);
   root.pluginData = { oskar: { viewport: String(opts && opts.viewport || W) } };
   // The @font-face rules the page declares, in order (the last matching one wins, as in the browser);
   // recursively follows @import (CSSImportRule.styleSheet / .href) as well as @media/@supports/@layer,

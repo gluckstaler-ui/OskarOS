@@ -15,6 +15,7 @@ import { join, basename, extname, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { CanvasResult } from '../../scripts/canvas-worker-entry'
 import { frameMark, installedFonts, readCopy, sitePages } from './copy'
+import { PROTO_VERSION } from './interact/build'
 import { pageStamp } from './stamp'
 import { readSessionConfig } from '@/lib/session-config'
 import { measurePages, servedUrl, type MeasureOutcome } from './measure-jobs'
@@ -42,7 +43,16 @@ export function siteCopyPath(sessionDir: string): string {
 export function workingCopyPath(sessionDir: string, pageFile: string): string {
   const prod = productionOf(sessionDir)
   if (prod && prod.pages.includes(relative(sessionDir, pageFile).split('\\').join('/'))) return siteCopyPath(sessionDir)
-  return join(sessionDir, 'figma', basename(pageFile, extname(pageFile)) + '.figcraft')
+  return join(sessionDir, 'figma', copyStem(sessionDir, pageFile) + '.figcraft')
+}
+
+/** A page's working-copy name: its path in the session without the extension, folders joined by `--`
+ *  (`territoryXfathom/kanban.html` → `territoryXfathom--kanban`), so two folders' `kanban.html` never share a
+ *  copy. A page at the session's top keeps its plain name. */
+export function copyStem(sessionDir: string, pageFile: string): string {
+  const rel = relative(sessionDir, pageFile).split('\\').join('/')
+  if (!rel || rel.startsWith('..')) return basename(pageFile, extname(pageFile))
+  return rel.replace(/\.[^./]+$/, '').split('/').join('--')
 }
 
 /** How an open reaches the browser that measures: a click in Studio gets the request back and opens the
@@ -125,9 +135,12 @@ export async function openWorkingCopy(sessionId: string, sessionDir: string, pag
   let stale = false
   if (existsSync(out) && !inFlight.has(out)) {
     const doc = readCopy(out)
-    if (frameMark(doc, 'stamp') === pageStamp(pageFile, publicRoot)) return { file, created: false, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(doc) }
+    const sameBytes = frameMark(doc, 'stamp') === pageStamp(pageFile, publicRoot)
+    if (sameBytes && frameMark(doc, 'proto') === PROTO_VERSION) return { file, created: false, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(doc) }
     stale = true
-    note = `The page changed since its working copy was made, so it was opened afresh. The earlier copy, with any edits not handed over, is kept as figma/${basename(prev)}.`
+    note = sameBytes
+      ? `The working copy was made before the canvas built prototypes, so it was made again with the page's interactions. The earlier copy, with any edits not handed over, is kept as figma/${basename(prev)}.`
+      : `The page changed since its working copy was made, so it was opened afresh. The earlier copy, with any edits not handed over, is kept as figma/${basename(prev)}.`
   }
   let job = inFlight.get(out)
   if (!job) {

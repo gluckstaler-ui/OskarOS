@@ -1,0 +1,340 @@
+diff --git a/crates/ui-egui/src/present.rs b/crates/ui-egui/src/present.rs
+index 488f2c43..80ebdb82 100644
+--- a/crates/ui-egui/src/present.rs
++++ b/crates/ui-egui/src/present.rs
+@@ -110,6 +110,31 @@ struct FrameTex {
+     bounds: figcraft_geom::Rect,
+ }
+ 
++/// Oskar's patch: a Change to playing on one instance while everything else goes on, as an
++/// interactive component's does (each instance animates on its own: a hover beside an endless loop
++/// beside a staggered entry). Drawn over the screen in the instance's area.
++struct LocalAnim {
++    inst: NodeId,
++    /// The screen as it was when the change began (the instance's layers in it are the start).
++    from_doc: Document,
++    start: f64,
++    dur: f64,
++    easing: Easing,
++}
++
++/// Oskar's patch: a "while hovering / pressing" Change to that reverts only its own instance (the
++/// rest of the prototype keeps what happened meanwhile).
++struct LocalTemp {
++    inst: NodeId,
++    /// The variant the instance showed before.
++    prev: NodeId,
++    rect: Rect,
++    press: bool,
++    transition: Transition,
++    dur: f64,
++    easing: Easing,
++}
++
+ /// A transition in progress from a captured state to the current one.
+ struct Anim {
+     from_doc: Document,
+@@ -290,6 +315,11 @@ pub struct Presenter {
+     scroll_anim: Option<ScrollAnim>,
+     anim: Option<Anim>,
+     anim_tex: Option<egui::TextureHandle>,
++    /// Instances animating their Change to on their own (Oskar's patch) and their textures.
++    locals: Vec<LocalAnim>,
++    local_tex: Vec<egui::TextureHandle>,
++    /// Hovers and presses that changed one instance's variant (Oskar's patch).
++    local_temps: Vec<LocalTemp>,
+     temp: Option<Temp>,
+     textures: HashMap<NodeId, FrameTex>,
+     /// The part of the presented frame in view, drawn at device scale over the (capped) whole-frame
+@@ -382,6 +412,9 @@ impl Presenter {
+             scroll_anim: None,
+             anim: None,
+             anim_tex: None,
++            locals: Vec::new(),
++            local_tex: Vec::new(),
++            local_temps: Vec::new(),
+             temp: None,
+             textures: HashMap::new(),
+             detail: None,
+diff --git a/crates/ui-egui/src/present/actions.rs b/crates/ui-egui/src/present/actions.rs
+index 86824ac0..43d2160f 100644
+--- a/crates/ui-egui/src/present/actions.rs
++++ b/crates/ui-egui/src/present/actions.rs
+@@ -1,6 +1,6 @@
+ use super::{
+-    Action, Document, Easing, FrameTex, NodeId, NodeKind, OverlayAnchor, OverlayPosition, OverlayState, Presenter, Rect, ScrollAnim, Temp,
+-    Transition, Trigger, Waiting,
++    Action, Document, Easing, FrameTex, LocalAnim, LocalTemp, NodeId, NodeKind, OverlayAnchor, OverlayPosition, OverlayState, Presenter, Rect,
++    ScrollAnim, Temp, Transition, Trigger, Waiting,
+ };
+ 
+ #[derive(Clone, Copy)]
+@@ -60,7 +60,25 @@ impl Presenter {
+             Trigger::OnPress => Some(true),
+             _ => None,
+         };
+-        let snap = if temp.is_some() && self.temp.is_none() { self.snapshot() } else { None };
++        // Oskar's patch: a hover or press that only changes variants reverts per instance, so other
++        // instances (an endless loop, another card's entry) keep what they did meanwhile.
++        let variant_only = temp.is_some() && !it.actions.is_empty() && it.actions.iter().all(|a| matches!(a, Action::ChangeTo { .. }));
++        let prevs: Vec<(NodeId, NodeId)> = match (variant_only, self.doc.as_ref()) {
++            (true, Some(doc)) => it
++                .actions
++                .iter()
++                .filter_map(|a| {
++                    let Action::ChangeTo { dest } = a else { return None };
++                    let inst = figcraft_engine::proto_run::change_to_target(doc, node, *dest)?;
++                    match &doc.node(inst)?.kind {
++                        NodeKind::Instance { component, .. } => Some((inst, *component)),
++                        _ => None,
++                    }
++                })
++                .collect(),
++            _ => Vec::new(),
++        };
++        let snap = if temp.is_some() && !variant_only && self.temp.is_none() { self.snapshot() } else { None };
+         let mut did = false;
+         let first_link = self.urls.len();
+         for a in &it.actions {
+@@ -77,9 +95,52 @@ impl Presenter {
+         if did && let (Some(press), Some(snap), Some(rect)) = (temp, snap, rect) {
+             self.temp = Some(Temp { rect, press, snap, transition: it.transition, dur, easing: it.easing });
+         }
++        if did && variant_only && let (Some(press), Some(rect)) = (temp, rect) {
++            for (inst, prev) in prevs {
++                self.local_temps.retain(|t| t.inst != inst);
++                self.local_temps.push(LocalTemp { inst, prev, rect, press, transition: it.transition, dur, easing: it.easing });
++            }
++        }
+         did
+     }
+ 
++    /// Oskar's patch: show variant `dest` on instance `inst`. A Smart animate or Dissolve plays on
++    /// the instance alone while the rest of the prototype goes on; its After delay timers count
++    /// from the end of that transition.
++    pub(super) fn change_variant(&mut self, inst: NodeId, dest: NodeId, tr: Transition, dur: f64, easing: Easing, now: f64) -> bool {
++        let Some(doc) = self.doc.clone() else { return false };
++        if !doc.contains(dest) || !doc.contains(inst) {
++            return false;
++        }
++        let local = matches!(tr, Transition::SmartAnimate | Transition::Dissolve) && dur > 0.0;
++        let from_doc = if local { self.display() } else { None };
++        if !local {
++            self.begin(tr, dur, easing, now);
++        }
++        let Some(d) = self.design.as_mut() else { return false };
++        let before = d.clone();
++        if let Some(n) = d.node_mut(inst)
++            && let NodeKind::Instance { component, .. } = &mut n.kind
++        {
++            *component = dest;
++        }
++        figcraft_engine::components::sync_instance(d, inst);
++        self.settle(&before);
++        // The new variant's After delay interactions are fresh: they count from the end of its change.
++        self.delays_fired.retain(|(id, _)| !doc.is_ancestor(inst, *id));
++        self.swapped.insert(inst, now + if local { dur } else { 0.0 });
++        if let Some(from_doc) = from_doc {
++            self.locals.retain(|a| a.inst != inst);
++            self.locals.push(LocalAnim { inst, from_doc, start: now, dur, easing });
++        }
++        true
++    }
++
++    /// Oskar's patch: a hover or press on one instance ended: back to the variant it showed.
++    pub(super) fn revert_local(&mut self, t: LocalTemp, now: f64) {
++        self.change_variant(t.inst, t.prev, t.transition.reversed(), t.dur, t.easing, now);
++    }
++
+     /// Run the widget clicks the player took: each calls its plugin back on the player's copy (the
+     /// prototype's own state of the widget), as on the canvas but without touching the file.
+     /// Returns what went wrong, for a toast.
+@@ -205,23 +266,7 @@ impl Presenter {
+             }
+             Action::ChangeTo { dest } => {
+                 let Some(inst) = figcraft_engine::proto_run::change_to_target(&doc, node, *dest) else { return false };
+-                if !doc.contains(*dest) {
+-                    return false;
+-                }
+-                self.begin(tr, dur, easing, now);
+-                let Some(d) = self.design.as_mut() else { return false };
+-                let before = d.clone();
+-                if let Some(n) = d.node_mut(inst)
+-                    && let NodeKind::Instance { component, .. } = &mut n.kind
+-                {
+-                    *component = *dest;
+-                }
+-                figcraft_engine::components::sync_instance(d, inst);
+-                self.settle(&before);
+-                // The new variant's After delay interactions are fresh: they count from now.
+-                self.delays_fired.retain(|(id, _)| !doc.is_ancestor(inst, *id));
+-                self.swapped.insert(inst, now);
+-                true
++                self.change_variant(inst, *dest, tr, dur, easing, now)
+             }
+             Action::SetVariable { variable, value, expr } => {
+                 let Some(d) = self.design.as_mut() else { return false };
+diff --git a/crates/ui-egui/src/present/draw.rs b/crates/ui-egui/src/present/draw.rs
+index 952b5181..5ddb915f 100644
+--- a/crates/ui-egui/src/present/draw.rs
++++ b/crates/ui-egui/src/present/draw.rs
+@@ -101,6 +101,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+             on_clip.image(d.tex.id(), l.place.rect(d.bounds), uv, Color32::WHITE);
+         }
+     }
++    // Oskar's patch: instances changing variant on their own, drawn over the screen in their areas.
++    if p.anim.is_none() && !p.locals.is_empty() {
++        draw_locals(p, painter, ctx, l, now, px);
++    }
+     // Overlays (each with its background and opening transition); closing ones run it backwards.
+     let mut ovs: Vec<(f64, OverlayState)> =
+         p.overlays.iter().map(|o| (if o.dur > 0.0 { ((now - o.opened) / o.dur).clamp(0.0, 1.0) } else { 1.0 }, o.clone())).collect();
+@@ -173,3 +177,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
+     const EPS: f64 = 1e-3;
+     (a.x0 - b.x0).abs() < EPS && (a.y0 - b.y0).abs() < EPS && (a.x1 - b.x1).abs() < EPS && (a.y1 - b.y1).abs() < EPS
+ }
++
++/// Oskar's patch: the instances animating a Change to, each on its own clock, drawn over the screen.
++/// The screen with every one of them interpolated (outer instances first, so an inner instance's
++/// own change wins inside it) is rendered in their areas only, which go over the screen's texture.
++fn draw_locals(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Context, l: &Layout, now: f64, px: f64) {
++    p.locals.retain(|a| now - a.start < a.dur);
++    if p.locals.is_empty() {
++        return;
++    }
++    ctx.request_repaint();
++    let mut doc = l.disp.clone();
++    let mut order: Vec<usize> = (0..p.locals.len()).collect();
++    order.sort_by_key(|i| doc.ancestors(p.locals[*i].inst).len());
++    let mut areas: Vec<figcraft_geom::Rect> = Vec::new();
++    for i in order {
++        let a = &p.locals[i];
++        if !doc.contains(a.inst) || !a.from_doc.contains(a.inst) {
++            continue;
++        }
++        let e = a.easing.eval(((now - a.start) / a.dur.max(1e-3)).clamp(0.0, 1.0));
++        doc = smart_interpolate(&a.from_doc, a.inst, &doc, a.inst, e);
++        areas.extend([a.from_doc.world_bounds(a.inst), doc.world_bounds(a.inst)].into_iter().flatten());
++    }
++    // Overlapping areas render once (a hover card and the shimmer inside it).
++    let mut merged: Vec<figcraft_geom::Rect> = Vec::new();
++    for r in areas {
++        let mut r = r.inflate(2.0, 2.0);
++        while let Some(i) = merged.iter().position(|m| m.intersect(r).area() > 0.0) {
++            r = r.union(merged.remove(i));
++        }
++        merged.push(r);
++    }
++    let Some(frame) = doc.world_bounds(p.current) else { return };
++    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
++    let on_clip = painter.with_clip_rect(l.clip);
++    let mut k = 0;
++    for r in merged {
++        let r = r.intersect(frame);
++        if r.area() <= 0.0 {
++            continue;
++        }
++        let Some(pix) = figcraft_render::render_area_at(&doc, &[p.current], r, texture_scale(ctx, r, px), now) else { continue };
++        let img = crate::render_worker::screen_image(&pix, doc.color_profile);
++        k += 1;
++        let k = k - 1;
++        if k < p.local_tex.len() {
++            p.local_tex[k].set(img, egui::TextureOptions::LINEAR);
++        } else {
++            p.local_tex.push(ctx.load_texture(format!("present-local-{k}"), img, egui::TextureOptions::LINEAR));
++        }
++        on_clip.image(p.local_tex[k].id(), l.place.rect(r), uv, Color32::WHITE);
++    }
++}
+diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
+index 793283d7..37e47c2a 100644
+--- a/crates/ui-egui/src/present/input.rs
++++ b/crates/ui-egui/src/present/input.rs
+@@ -231,6 +231,18 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+             return;
+         }
+     }
++    // Oskar's patch: hovers and presses that changed one instance's variant end on their own.
++    let ended: Vec<usize> = p
++        .local_temps
++        .iter()
++        .enumerate()
++        .filter(|(_, t)| if t.press { released || !down } else { pos.is_none_or(|q| !t.rect.contains(q)) })
++        .map(|(i, _)| i)
++        .collect();
++    for i in ended.into_iter().rev() {
++        let t = p.local_temps.remove(i);
++        p.revert_local(t, now);
++    }
+     // The wheel scrolls the innermost frame under the pointer that can still move that way, else
+     // pans a view bigger than the window. When it stops it coasts on, slowing down.
+     if wheel != Vec2::ZERO
+diff --git a/crates/ui-egui/src/present/navigate.rs b/crates/ui-egui/src/present/navigate.rs
+index e748ef2b..e6770c55 100644
+--- a/crates/ui-egui/src/present/navigate.rs
++++ b/crates/ui-egui/src/present/navigate.rs
+@@ -42,6 +42,9 @@ impl Presenter {
+         self.closing.retain(|(_, o)| doc.contains(o.id));
+         // These hold states of the document before the edit.
+         self.temp = None;
++        // Oskar's patch: per-instance changes belong to the screen they ran on
++        self.locals.clear();
++        self.local_temps.clear();
+         // The edit's variants replace the runtime ones: their swap times no longer apply.
+         self.swapped.clear();
+         self.anim = None;
+@@ -194,6 +197,9 @@ impl Presenter {
+         self.stop_scrolling();
+         self.pan = None;
+         self.temp = None;
++        // Oskar's patch: per-instance changes belong to the screen they ran on
++        self.locals.clear();
++        self.local_temps.clear();
+         self.current = frame;
+         self.relayout();
+         if let Some(s) = kept
+@@ -218,6 +224,9 @@ impl Presenter {
+         self.pan = None;
+         self.anim = None;
+         self.temp = None;
++        // Oskar's patch: per-instance changes belong to the screen they ran on
++        self.locals.clear();
++        self.local_temps.clear();
+         self.design = self.original.clone();
+         self.relayout();
+         self.arrive(now);
+diff --git a/crates/ui-egui/src/present/transition.rs b/crates/ui-egui/src/present/transition.rs
+index 09403c1f..a5b1badb 100644
+--- a/crates/ui-egui/src/present/transition.rs
++++ b/crates/ui-egui/src/present/transition.rs
+@@ -87,10 +87,27 @@ pub fn lerp_transform(a: Affine, sa: (f64, f64), b: Affine, sb: (f64, f64), size
+ }
+ 
+ fn lerp_paints(from: &[Paint], to: &mut [Paint], t: f64) {
++    let tc = t.clamp(0.0, 1.0);
+     for (f, p) in from.iter().zip(to.iter_mut()) {
+-        if let (PaintKind::Solid { color: fc }, PaintKind::Solid { color: tc }) = (&f.kind, &mut p.kind) {
+-            *tc = fc.lerp(*tc, t.clamp(0.0, 1.0) as f32);
+-            p.opacity = lerp(f64::from(f.opacity), f64::from(p.opacity), t.clamp(0.0, 1.0)) as f32;
++        match (&f.kind, &mut p.kind) {
++            (PaintKind::Solid { color: fc }, PaintKind::Solid { color: tc2 }) => {
++                *tc2 = fc.lerp(*tc2, tc as f32);
++                p.opacity = lerp(f64::from(f.opacity), f64::from(p.opacity), tc) as f32;
++            }
++            // Oskar's patch: a gradient moves its handles and blends its stops (a shimmer sweeping
++            // across a card), when both have the same kind and number of stops.
++            (PaintKind::Gradient(fg), PaintKind::Gradient(tg)) if fg.kind == tg.kind && fg.stops.len() == tg.stops.len() => {
++                let l2 = |a: (f64, f64), b: (f64, f64)| (lerp(a.0, b.0, t), lerp(a.1, b.1, t));
++                tg.from = l2(fg.from, tg.from);
++                tg.to = l2(fg.to, tg.to);
++                tg.width = l2(fg.width, tg.width);
++                for (fs, ts) in fg.stops.iter().zip(tg.stops.iter_mut()) {
++                    ts.position = lerp(f64::from(fs.position), f64::from(ts.position), tc) as f32;
++                    ts.color = fs.color.lerp(ts.color, tc as f32);
++                }
++                p.opacity = lerp(f64::from(f.opacity), f64::from(p.opacity), tc) as f32;
++            }
++            _ => {}
+         }
+     }
+ }

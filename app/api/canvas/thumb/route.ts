@@ -6,7 +6,7 @@ import { basename, extname, join } from 'node:path'
 import sharp from 'sharp'
 import { resolveInside, resolveSessionDir } from '@/lib/session-paths'
 import { zipEntry } from '@/lib/canvas/copy'
-import { runWorker } from '@/lib/canvas/open'
+import { copyStem, runWorker } from '@/lib/canvas/open'
 import { placeholderSvg } from '@/lib/thumbnail-generator'
 
 export const runtime = 'nodejs'
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
       if (!raw && p && existsSync(p)) raw = await copyCover(p)
     } else {
       const stem = basename(id, extname(id))
-      const copyPath = resolveInside(join(dir, 'figma'), `${stem}.figcraft`)
+      const copyPath = resolveInside(join(dir, 'figma'), `${copyStem(dir, join(dir, id))}.figcraft`)
       if (copyPath) raw = figcraftEmbeddedThumb(copyPath)
       if (!raw && copyPath && existsSync(copyPath)) raw = await copyCover(copyPath)
       if (!raw) raw = findSessionPreview(dir, stem)

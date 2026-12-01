@@ -11,12 +11,12 @@
 import { existsSync, readFileSync } from 'fs'
 import { basename, extname, join } from 'path'
 import { matchField } from './markdown-fields'
+import { copyStem } from './canvas/open'
 
 /** The thumbnail file for a page of a session, or null when there is none yet. */
 export function thumbnailFile(sessionDir: string, publicRoot: string, sessionId: string, vibeFile: string): string | null {
-  const stem = basename(vibeFile, extname(vibeFile))
   for (const p of [
-    join(sessionDir, 'figma', `${stem}.thumb.png`), // the canvas copy's cover (FigCraft)
+    join(sessionDir, 'figma', `${copyStem(sessionDir, join(sessionDir, vibeFile))}.thumb.png`), // the canvas copy's cover (FigCraft)
     join(publicRoot, 'thumbnails', sessionId, vibeFile.replace(/\.html?$/i, '.png')), // made before 1 Dec 2026
   ]) {
     if (existsSync(p)) return p
