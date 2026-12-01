@@ -108,7 +108,7 @@ function safeWaId(id: string | undefined | null): string {
 export type ConnState = 'idle' | 'pairing' | 'connected' | 'error'
 
 export type RuntimeStatusPayload =
-  | { status: 'installed-not-paired' }
+  | { status: 'installed-not-paired'; logs?: string[] }
   | { status: 'pairing'; qr: string }
   | {
       status: 'connected'
@@ -306,8 +306,17 @@ class WaRuntime {
     const forceQr = !!opts.forceQr
 
     if (this.sock && !forceQr) {
-      this.pushLog('debug', 'start(): socket already up — skipping')
-      return
+      if (this.connState === 'connected' || this.connState === 'pairing') {
+        this.pushLog('debug', 'start(): socket already up — skipping')
+        return
+      }
+      // A socket that never opened: its WebSocket died before Baileys could report 'close' ("WebSocket was
+      // closed before the connection was established" — Baileys' end() throws, no close event reaches us),
+      // so this.sock stayed set and every start() — the 5-min loop's too — skipped: WhatsApp stayed down
+      // after a restart until someone pressed Wake (hub, 1 Dec 2026). Drop it and open a fresh one.
+      this.pushLog('warn', 'start(): the previous socket never opened — replacing it')
+      try { (this.sock as unknown as { end?: (e?: Error) => void })?.end?.(undefined) } catch { /* its WebSocket is already gone */ }
+      this.sock = null
     }
     if (this.starting && !forceQr) {
       return this.starting
@@ -477,7 +486,8 @@ class WaRuntime {
       return { status: 'pairing', qr: this.latestQrDataUrl }
     }
 
-    return { status: 'installed-not-paired' }
+    // the runtime's own lines: on the hub its console output goes nowhere, so a stalled link explains itself here
+    return { status: 'installed-not-paired', logs: this.recentLogs.slice(-15) }
   }
 
   isConnected(): boolean {
@@ -615,6 +625,9 @@ class WaRuntime {
   // ─── Socket event wiring (extracted for readability) ──────────────────
   private wireSocketEvents(state: AuthenticationState, saveCreds: () => Promise<void>) {
     if (!this.sock) return
+    // events of a socket that start() has since replaced must not touch the new one
+    const own = this.sock
+    const current = () => this.sock === own
 
     this.sock.ev.on('creds.update', async (update: Record<string, unknown>) => {
       Object.assign(state.creds as object, update)
@@ -629,6 +642,7 @@ class WaRuntime {
       qr?: string
       lastDisconnect?: { error?: { output?: { statusCode?: number }, data?: unknown, message?: string } }
     }) => {
+      if (!current()) return // a replaced socket's late event
       const { connection, qr, lastDisconnect } = update
 
       if (qr) {
