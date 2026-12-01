@@ -104,6 +104,12 @@ interface SaveAsModalState {
   error: string | null
 }
 
+/** A file of `<session>/figma/` through /api/canvas/file, read from disk each time (2026-12-01: on
+ *  awesome-ux.ch the static URL of a working copy walked a second earlier answered 404 — Next serves only
+ *  the public/ files that existed when it started — and the editor opened the 404 page as the file). */
+const figmaFileUrl = (sessionId: string, name: string) =>
+  `/api/canvas/file?sessionId=${encodeURIComponent(sessionId)}&name=${encodeURIComponent(name)}&t=${Date.now()}`
+
 const b64 = (buf: ArrayBuffer) => {
   let s = ''
   const bytes = new Uint8Array(buf)
@@ -723,7 +729,7 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
           const fname = p.slice('session://'.length)
           if (!fname || fname.includes('/') || fname.includes('..')) continue
           try {
-            const resp = await fetch(`/${encodeURIComponent(sessionId)}/figma/${encodeURIComponent(fname)}?t=${Date.now()}`)
+            const resp = await fetch(figmaFileUrl(sessionId, fname))
             if (resp.ok) {
               const data = b64(await resp.arrayBuffer())
               await window.figcraft.execute('library.register', { path: p, data })
@@ -740,7 +746,7 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
       if (opts?.autoEnableDesignSystem && dsExists && activeDocRef.current !== 'design-system') {
         const dsPath = 'session://design-system.figcraft'
         try {
-          const resp = await fetch(`/${encodeURIComponent(sessionId)}/figma/design-system.figcraft?t=${Date.now()}`)
+          const resp = await fetch(figmaFileUrl(sessionId, 'design-system.figcraft'))
           if (resp.ok) {
             const data = b64(await resp.arrayBuffer())
             if (enabledPaths.has(dsPath)) {
@@ -775,7 +781,7 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
             : id.replace(/^figma\//, '')
       setBusyAction('Enabling library…')
       try {
-        const resp = await fetch(`/${encodeURIComponent(sessionId)}/figma/${encodeURIComponent(fname)}?t=${Date.now()}`)
+        const resp = await fetch(figmaFileUrl(sessionId, fname))
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
         const data = b64(await resp.arrayBuffer())
         const raw = await window.figcraft.execute('library.add', { path: virtualPath || `session://${fname}`, data })
@@ -802,7 +808,10 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
       if (closeCurrent && window.figcraft) {
         await window.figcraft.execute('file.close', { force: true }).catch(() => {})
       }
-      const bytes = await (await fetch(`${fileUrl}?t=${Date.now()}`)).arrayBuffer()
+      const m = fileUrl.match(/^\/([^/]+)\/figma\/(.+)$/)
+      const resp = await fetch(m ? figmaFileUrl(decodeURIComponent(m[1]), decodeURIComponent(m[2])) : `${fileUrl}?t=${Date.now()}`)
+      if (!resp.ok) throw new Error(`couldn't load ${displayName} (HTTP ${resp.status})`)
+      const bytes = await resp.arrayBuffer()
       workingNameRef.current = displayName
       canvas.dispatchEvent(new CustomEvent('figcraft:open', { detail: { name: displayName, bytes } }))
       dirtyRef.current = false
