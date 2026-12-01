@@ -187,30 +187,6 @@ for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-
   echo "shipped $f"
 done
 
-# The agents' instructions (agents/*.md, WP-MAIN-REFACTOR-001 item 9): until 1 Dec 2026 no deploy shipped
-# them, so the hub's CD and WebDev worked from May/June texts and its CONSULAR-agent.md was a hand-edited
-# copy. Every tracked agents/*.md now ships — but a hub copy is overwritten only when it is a version the
-# repository once had (merely stale). A copy edited ON the hub (the Consular keeps its own file) is kept
-# and named in capitals: merge it into the repository first, then deploy.
-say "agents/*.md (the agents' instructions)"
-"${SSH[@]}" "$HOST" "mkdir -p ~/$REMOTE_ROOT/agents" </dev/null
-hub_agents="$("${SSH[@]}" "$HOST" "cd ~/$REMOTE_ROOT/agents && sha256sum *.md 2>/dev/null" </dev/null || true)"
-for f in $(cd "$MAIN" && git ls-files agents | grep -E '^agents/[^/]+\.md$'); do
-  name="$(basename "$f")"
-  want="$(shasum -a 256 < "$MAIN/$f" | cut -c1-64)"
-  have="$(printf '%s\n' "$hub_agents" | awk -v n="$name" '$2==n {print $1}')"
-  [ "$want" = "$have" ] && continue
-  if [ -n "$have" ]; then
-    known=""
-    for rev in $(cd "$MAIN" && git rev-list HEAD -- "$f"); do
-      [ "$(cd "$MAIN" && git show "$rev:$f" 2>/dev/null | shasum -a 256 | cut -c1-64)" = "$have" ] && { known=1; break; }
-    done
-    if [ -z "$known" ]; then echo "  AGENT FILE EDITED ON THE HUB: $f — kept there; merge it into the repository, then deploy"; continue; fi
-  fi
-  < "$MAIN/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/$f"
-  echo "  shipped $f"
-done
-
 # Chrome's two missing system libraries (ops/hub-lib/README.md): the hub has no at-spi2 and a user can't
 # install it. Until 1 Dec 2026 a hand copy in ~/lib, undocumented. Every deploy now puts them there when
 # missing or different, sets the sonames, and checks that the Chrome puppeteer uses (Scout's captures)
