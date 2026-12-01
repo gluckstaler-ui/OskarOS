@@ -92,6 +92,8 @@ export async function POST(req: NextRequest) {
         // rustup's cargo, whatever PATH the server process started with
         // (the MacBook's rustup proxies live under Homebrew: craft/rust-toolchain.toml)
         PATH: [join(homedir(), '.cargo', 'bin'), '/opt/homebrew/opt/rustup/bin', process.env.PATH].filter(Boolean).join(':'),
+        // the update check starts Chrome: on the hub it needs the two libraries in ~/lib (ops/hub-lib/README.md)
+        LD_LIBRARY_PATH: [join(homedir(), 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
         // the hub's account has 2 GB and 200 threads for everything: one compile job there (OSKAR_CARGO_JOBS=1)
         ...(process.env.OSKAR_CARGO_JOBS ? { CARGO_BUILD_JOBS: process.env.OSKAR_CARGO_JOBS } : {}),
       },
