@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The MacBook's nightly audit (Ralph, 1 Dec 2026: every machine updates its FigCraft and PhotoCraft to the
+  newest build in its nightly audit, under its agent's eye). The same ops/nightly-audit.sh as the hub's cron:
+  backup, then the Consular's audit with the upstream duty (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT).
+  01:00 local; asleep at 01:00 → launchd runs it as soon as the Mac wakes.
+  Install: cp ops/launchd/ch.oskar.nightly-audit.plist ~/Library/LaunchAgents/ &&
+           launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ch.oskar.nightly-audit.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ch.oskar.nightly-audit</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/ralphlengler/OskarOS/oskar-prototype/ops/nightly-audit.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>OSKAR_APP_DIR</key><string>/Users/ralphlengler/OskarOS/oskar-prototype</string>
+    <key>OSKAR_NODE_BIN</key><string>/opt/homebrew/bin/node</string>
+    <!-- rustup's proxies first (craft/rust-toolchain.toml): Homebrew's own cargo has no WebAssembly target -->
+    <key>PATH</key><string>/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>1</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/Users/ralphlengler/OskarOS/oskar-prototype/logs/nightly-audit.launchd.log</string>
+  <key>StandardErrorPath</key><string>/Users/ralphlengler/OskarOS/oskar-prototype/logs/nightly-audit.launchd.log</string>
+</dict>
+</plist>

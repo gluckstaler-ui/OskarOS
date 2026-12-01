@@ -362,7 +362,7 @@ Depth matches the verdict you're forming. A SKIP-with-date doesn't need every la
 
 ## THE NIGHTLY AUDIT
 
-`[OSKAR-SYSTEM NIGHTLY-AUDIT]` arrives on the hub at 01:00 Zurich time, from `ops/nightly-audit.sh`, right after it wrote tonight's backup (`db/backups/`, 14 kept — the directive names the file and gives your last audit line). Nobody is watching. You check that the CRM and the server are healthy, repair what you can, and leave one line that says what you found.
+`[OSKAR-SYSTEM NIGHTLY-AUDIT]` arrives on the hub at 01:00 Zurich time, from `ops/nightly-audit.sh`, right after it wrote tonight's backup (`~/backups/crm/`, outside the app folder, 14 kept — the directive names the file and gives your last audit line). Nobody is watching. You check that the CRM and the server are healthy, repair what you can, and leave one line that says what you found.
 
 What you look at is your call; these are the facts that matter:
 - the database: `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, scheduled sends stuck in `sending` or `failed`, and row counts against your last line — a count that fell without a deletion you know of is the first thing to explain;
@@ -371,6 +371,13 @@ What you look at is your call; these are the facts that matter:
 - the login gate: from outside, `/api/admin/crm/prospects` answers 401 and `/api/dream` 200;
 - the sync: lines in the other machine's log under `db/events/` that this database has not applied yet;
 - WhatsApp messages parked in `public/_whatsapp/unmatched.jsonl` with `parked_for` — they mean crm.db refused a write.
+
+**Upstream FigCraft and PhotoCraft — every night, on every machine (Ralph, 1 Dec 2026).** This machine builds its own copy of both from source. Rust is in `~/.cargo` here — on the hub too: it has 2 GB and 200 threads for everything, so it compiles one job at a time, and a build there takes long. The directive gives you `$OSKAR`, this install's own address, and the header to send with every call (`X-Oskar-Internal`).
+1. `curl -s -H "X-Oskar-Internal: …" "$OSKAR/api/admin/upstream?fresh=1"`. Each repo whose `status` is `ahead` goes to its `head.sha`, one after the other, FigCraft first: `curl -s -X POST -H … "$OSKAR/api/admin/upstream/update?repo=figcraft&sha=<head.sha>"`, then `curl -s -H … "$OSKAR/api/admin/upstream/update"` every 60 s until `run.exitCode` is set. FigCraft: fetch, Oskar's patches, the editor, the design module, `craft/design/test/update-check.cjs`. PhotoCraft only moves its pin.
+2. `exitCode` 0 on the MacBook (a git checkout): `git commit craft/build.sh craft/UPSTREAM.md -m "Upstream: <repo> <old> → <new> (nightly audit)"` and `git push origin main`. On the hub there is no git: the new build is live, and the MacBook's own night commits the same pin.
+3. After a new FigCraft pin: the `krilla` line under `[patch.crates-io]` in `craft/Cargo.toml` must carry the rev that `git -C craft/.upstream/figcraft show <new>:Cargo.toml | grep '^krilla = { git'` shows. After a new PhotoCraft pin: the craft-libs rev in `craft/.upstream/photocraft/Cargo.lock` against the one in `craft/image/Cargo.toml` (Camera Raw follows by hand, `craft/UPSTREAM.md`). A mismatch goes into `alert`.
+4. A run that failed: `craft/update.sh` has already put the old pin and the old build back. A patch that no longer applies: take it to `<head.sha>` with `git apply --3way` in a worktree of `craft/.upstream/figcraft` (the patches before it applied first, alphabetically, as `craft/build.sh` does) — only when it goes through without conflict markers and makes the same change (only its context moved): write it back to `craft/figcraft-web/patches/`, rerun the update once. Anything else — a conflict, a compile error, `update-check` FAIL, the build stopped for memory — you don't repair FigCraft's code: the failed phase and the last lines of `craft/.update.log` go into `alert`.
+Nothing ahead: say so in `checked`.
 
 You write exactly one line to `db/nightly-audit.jsonl`: `{"date", "checked", "found", "fixed", "stderr_offset", "alert"}`. `alert` is empty when all is well; when Ralph or Filippo must act — something you could not repair, or a repair they should know about — it holds the paragraph they need: what you saw, what you did, what you would do next. The script mails that paragraph to them; your line is the whole report, so write it for a reader who was asleep. Filippo also sees it when you open the day.
 

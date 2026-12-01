@@ -1,6 +1,7 @@
 #!/bin/bash
 # Takes an upstream update (decision D6). Started by admin › Settings › Upstream › Update, or by hand;
-# runs on the MacBook only, where Rust is.
+# runs on every machine of Oskar — the MacBook, the hub, the mini — each updating its own build in its nightly
+# audit under its agent's eye (Ralph, 1 Dec 2026); the tools are listed in craft/TOOLS.md.
 #   craft/update.sh figcraft <sha>    fetch → new pin → rebuild the editor and the design module →
 #                                     craft/design/test/update-check.cjs → keep it, or put the old pin and
 #                                     the old build back
@@ -28,10 +29,12 @@ if [ "$old" = "$new" ]; then echo "$name is already at $new."; echo "__UPDATE_DO
 
 phase() { echo; echo "=== $* ==="; }
 mib() { if [ -f "$1" ]; then awk -v b="$(wc -c < "$1")" 'BEGIN { printf "%.1f MiB", b / 1048576 }'; else echo "—"; fi; }
-set_pin() { sed -i '' "s/^$var=$1/$var=$2/" build.sh; }
+# GNU sed (Linux: the hub, the mini) and BSD sed (macOS) take -i differently
+sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi; }
+set_pin() { sedi "s/^$var=$1/$var=$2/" build.sh; }
 upstream_md() { # the pin's row in UPSTREAM.md: commit and its date
   local d; d=$(LC_ALL=C git -C ".upstream/$repo" log -1 --format=%cd --date=format:'%-d %b %Y' "$1")
-  sed -i '' "s#^| storytold/$repo | \`[0-9a-f]*\` ([^)]*)#| storytold/$repo | \`$1\` ($d)#" UPSTREAM.md
+  sedi "s#^| storytold/$repo | \`[0-9a-f]*\` ([^)]*)#| storytold/$repo | \`$1\` ($d)#" UPSTREAM.md
 }
 stand_on() { # drop our patches (build.sh puts them back), fetch main, check out $1
   if [ ! -d ".upstream/$repo/.git" ]; then git clone -q "https://github.com/storytold/$repo" ".upstream/$repo" || return 1; fi

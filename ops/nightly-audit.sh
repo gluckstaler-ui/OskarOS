@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# ops/nightly-audit.sh — 01:00 Zurich on the hub (refactor Step 2.5).
+# ops/nightly-audit.sh — 01:00 Zurich on the hub (refactor Step 2.5); on the MacBook by launchd (ops/launchd/, 1 Dec 2026).
 #
 #  1. tonight's crm.db copy in ~/backups/crm, the last 14 kept (scripts/crm-backup.mjs)
 #  2. wakes the Consular for its nightly audit      (POST /api/admin/crm/consular/chat)
@@ -42,13 +42,13 @@ token="$("$NODE" -e '
 lines() { [ -f db/nightly-audit.jsonl ] && wc -l < db/nightly-audit.jsonl || echo 0; }
 before="$(lines)"
 last="$(tail -n 1 db/nightly-audit.jsonl 2>/dev/null)"
-msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Tonight's backup: ${backup:-none}. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT) and write its line to db/nightly-audit.jsonl."
+msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Tonight's backup: ${backup:-none}. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT) and write its line to db/nightly-audit.jsonl. The upstream duty is part of it: \$OSKAR = ${BASE}, header X-Oskar-Internal: ${token:-nightly-audit}."
 body="$("$NODE" -e 'process.stdout.write(JSON.stringify({ message: process.argv[1] }))' "$msg")"
 # The header ALWAYS goes: the edge gate in ~/public_html/.htaccess (Consular, 28 Nov) answers 403 to
 # /api/admin/* without Authorization or X-Oskar-Internal, whether or not Oskar's own gate is on — the
 # audits of 29 Nov, 30 Nov and 1 Dec got 403 because OSKAR_AUTH_SECRET is unset on the hub and no
 # header was sent. The signed token when the secret is set; else the job's name (Oskar's gate is off).
-code="$(curl -s -o logs/nightly-audit-reply.json -w '%{http_code}' --max-time 1500 -X POST \
+code="$(curl -s -o logs/nightly-audit-reply.json -w '%{http_code}' --max-time 7200 -X POST \
   -H 'Content-Type: application/json' -H "X-Oskar-Internal: ${token:-nightly-audit}" \
   -d "$body" "$BASE/api/admin/crm/consular/chat")"
 echo "$(stamp) consular http $code" >> "$LOG"

@@ -184,11 +184,18 @@ fi
 # merge go-live (crm-snapshot / crm-fingerprint / crm-apply-merge) and the
 # sync key (sync-token.mjs). The hub has no tsx; these need only node.
 "${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts $REMOTE_ROOT/ops" 2>/dev/null || true
-for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/sync-token.mjs ops/nightly-audit.sh ops/hub-chrome-check.sh ops/oskar-check.sh; do
+for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/sync-token.mjs ops/nightly-audit.sh ops/hub-chrome-check.sh ops/oskar-check.sh ops/brotli.cjs; do
   [ -f "$WT/$f" ] || continue
   < "$WT/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/$f"
   echo "shipped $f"
 done
+
+# The craft sources (craft/: build.sh, update.sh, the crates, Oskar's FigCraft patches, UPSTREAM.md): the hub
+# updates its own FigCraft and PhotoCraft in its nightly audit (Ralph, 1 Dec 2026) — Rust lives in ~/.cargo
+# there. Only git-tracked files go (no spike/); the hub's own .upstream/, target/ and .prev/ stay as they are.
+say "craft/ sources (the hub builds its own FigCraft and PhotoCraft at night)"
+( cd "$MAIN" && git ls-files craft | grep -v '^craft/spike/' | COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -cf - -T - ) \
+  | "${SSH[@]}" "$HOST" "cd ~/$REMOTE_ROOT && tar -xf - 2>/dev/null && echo '  craft/ in place'"
 
 # Chrome's two missing system libraries (ops/hub-lib/README.md): the hub has no at-spi2 and a user can't
 # install it. Until 1 Dec 2026 a hand copy in ~/lib, undocumented. Every deploy now puts them there when

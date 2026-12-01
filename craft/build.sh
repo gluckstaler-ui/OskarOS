@@ -9,6 +9,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH   # rustup's toolchain, never Homebrew's cargo
 
+# SHA-1 on macOS (shasum) and Linux (sha1sum): the same VERSION stamps on every machine
+sha1() { if command -v shasum >/dev/null 2>&1; then shasum; else sha1sum; fi; }
 FIGCRAFT_PIN=e75a954
 PHOTOCRAFT_PIN=e81eeb0
 CRAFT_FONTS_PIN=16bbfc3   # storytold/craft-fonts: the editor's UI font (Inter) and built-in faces; FigCraft's .cargo/config.toml reads ../craft-fonts
@@ -54,8 +56,8 @@ build_editor() {
   rm -rf "$stage"
   (cd .upstream/figcraft/apps/figcraft-web && trunk build --release --filehash=false --public-url /__figcraft__/ --dist "$stage")
   rm -f "$stage/.trunk-lock"
-  find "$stage" \( -name '*.wasm' -o -name '*.js' \) -exec brotli -q 11 -f -k {} \;
-  echo "$(git -C .upstream/figcraft rev-parse --short=7 HEAD)-$(cat figcraft-web/patches/*.patch | shasum | cut -c1-7)" > "$stage/VERSION"
+  find "$stage" \( -name '*.wasm' -o -name '*.js' \) -exec node ../ops/brotli.cjs {} +
+  echo "$(git -C .upstream/figcraft rev-parse --short=7 HEAD)-$(cat figcraft-web/patches/*.patch | sha1 | cut -c1-7)" > "$stage/VERSION"
   cp figcraft-web/htaccess "$stage/.htaccess"   # LiteSpeed on the hub: wasm type, the .br copies, caching
   rm -rf "$out.new" && cp -R "$stage" "$out.new" && rm -rf "$out" && mv "$out.new" "$out"
   local wasm="$out/figcraft-web_bg.wasm"
@@ -81,8 +83,8 @@ build_image() {
   done
   cp image/web/worker.js "$stage/web/"
   rm -f "$stage/web/"*.d.ts
-  find "$stage/web" \( -name '*.wasm' -o -name '*.js' \) -exec brotli -q 11 -f -k {} \;
-  echo "$(cat image/web/worker.js image/src/*.rs image/Cargo.lock | shasum | cut -c1-7)" > "$stage/web/VERSION"
+  find "$stage/web" \( -name '*.wasm' -o -name '*.js' \) -exec node ../ops/brotli.cjs {} +
+  echo "$(cat image/web/worker.js image/src/*.rs image/Cargo.lock | sha1 | cut -c1-7)" > "$stage/web/VERSION"
   cp figcraft-web/htaccess "$stage/web/.htaccess"
   rm -rf "$out.new" && cp -R "$stage/web" "$out.new" && rm -rf "$out" && mv "$out.new" "$out"
   mkdir -p "$node" && cp "$stage/node/craft_image.js" "$stage/node/craft_image_bg.wasm" image/node/develop.cjs "$node/"

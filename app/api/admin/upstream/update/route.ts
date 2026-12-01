@@ -10,12 +10,15 @@
 //
 // The script fetches, moves the pin, rebuilds, runs craft/design/test/update-check.cjs
 // and keeps the new build only if that passes; otherwise it puts the old pin and build
-// back. It needs Rust, so it runs where craft/ is: the MacBook.
+// back. It runs on every machine of Oskar — the MacBook, the hub, the mini — each updating its own build in
+// its nightly audit (Ralph, 1 Dec 2026); the deploy ships craft/, and Rust lives in ~/.cargo on each.
 // ============================================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { spawn } from 'node:child_process'
 import { existsSync, openSync, readFileSync, statSync, closeSync } from 'node:fs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { ownUrl } from '@/lib/own-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -68,7 +71,7 @@ export async function POST(req: NextRequest) {
   const repo = url.searchParams.get('repo') ?? ''
   const sha = url.searchParams.get('sha') ?? ''
   if (!existsSync(SCRIPT)) {
-    return NextResponse.json({ ok: false, error: 'Updates run on the MacBook, where craft/ and Rust are.' }, { status: 409, headers: NO_CACHE })
+    return NextResponse.json({ ok: false, error: 'craft/update.sh is missing on this machine: the deploy ships craft/.' }, { status: 409, headers: NO_CACHE })
   }
   if (!['figcraft', 'photocraft'].includes(repo) || !/^[0-9a-f]{7}$/.test(sha)) {
     return NextResponse.json({ ok: false, error: 'repo must be figcraft|photocraft, sha 7 hex digits' }, { status: 400, headers: NO_CACHE })
@@ -82,7 +85,16 @@ export async function POST(req: NextRequest) {
       cwd: process.cwd(),
       detached: true,
       stdio: ['ignore', fd, fd],
-      env: { ...process.env, OSKAR_BASE: url.origin },
+      env: {
+        ...process.env,
+        // the address the update check opens: this install's own (behind LiteSpeed the request names itself 0.0.0.0)
+        OSKAR_BASE: ownUrl(),
+        // rustup's cargo, whatever PATH the server process started with
+        // (the MacBook's rustup proxies live under Homebrew: craft/rust-toolchain.toml)
+        PATH: [join(homedir(), '.cargo', 'bin'), '/opt/homebrew/opt/rustup/bin', process.env.PATH].filter(Boolean).join(':'),
+        // the hub's account has 2 GB and 200 threads for everything: one compile job there (OSKAR_CARGO_JOBS=1)
+        ...(process.env.OSKAR_CARGO_JOBS ? { CARGO_BUILD_JOBS: process.env.OSKAR_CARGO_JOBS } : {}),
+      },
     })
     child.unref()
   } finally {
