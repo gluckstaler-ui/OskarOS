@@ -31,6 +31,7 @@ import {
   DisconnectReason,
   Browsers,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   downloadMediaMessage,
   BufferJSON,
   type WAMessage,
@@ -333,11 +334,20 @@ class WaRuntime {
           saveCreds: () => Promise<void>
         }
 
+        // 2026-12-01 · WhatsApp refused Baileys' published version (2.3000.1043857760) with 405 "client_too_old"
+        // from ~00:20 UTC while WhatsApp Web itself was at 2.3000.1056633114 (Baileys issue #2733). So: the live
+        // version from web.whatsapp.com/sw.js first, the version Baileys' repo publishes when that read fails.
         let waVersion: [number, number, number] | undefined
         try {
-          const { version, isLatest } = await fetchLatestBaileysVersion()
-          waVersion = version
-          this.pushLog('info', `using WhatsApp Web v${version.join('.')} (latest: ${isLatest})`)
+          const live = await fetchLatestWaWebVersion({})
+          if (live.isLatest) {
+            waVersion = live.version as [number, number, number]
+            this.pushLog('info', `using WhatsApp Web v${waVersion.join('.')} (live from web.whatsapp.com)`)
+          } else {
+            const { version, isLatest } = await fetchLatestBaileysVersion()
+            waVersion = version
+            this.pushLog('info', `using WhatsApp Web v${version.join('.')} (Baileys repo, latest: ${isLatest})`)
+          }
         } catch (err) {
           this.pushLog('warn', `version fetch failed (${String((err as Error)?.message ?? err)}) — using Baileys default`)
         }
