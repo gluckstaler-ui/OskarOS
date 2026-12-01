@@ -2,7 +2,7 @@
 # ============================================================================
 # ops/nightly-audit.sh — 01:00 Zurich on the hub (refactor Step 2.5).
 #
-#  1. tonight's crm.db copy, the last 14 kept      (scripts/crm-backup.mjs)
+#  1. tonight's crm.db copy in ~/backups/crm, the last 14 kept (scripts/crm-backup.mjs)
 #  2. wakes the Consular for its nightly audit      (POST /api/admin/crm/consular/chat)
 #     — what it checks, fixes and records is its duty in
 #     agents/CONSULAR-agent.md § THE NIGHTLY AUDIT; it writes one line to
@@ -30,7 +30,8 @@ stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 problems=()
 
 # 1. backup
-backup="$("$NODE" scripts/crm-backup.mjs 2>/dev/null)" || problems+=("Backup failed: ${backup:-no output}")
+# outside the app folder (moved there on the hub on 1 Dec 2026: a deploy or a cleanup of ~/webbuilder can't touch it)
+backup="$("$NODE" scripts/crm-backup.mjs --dir "$HOME/backups/crm" 2>/dev/null)" || problems+=("Backup failed: ${backup:-no output}")
 echo "$(stamp) backup $backup" >> "$LOG"
 
 # 2. the Consular's audit — the internal token lets it past the login gate
