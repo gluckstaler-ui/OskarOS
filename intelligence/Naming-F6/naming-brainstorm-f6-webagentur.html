@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Naming-Brainstorm F6 — 100 Namen für eine Webagentur</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600&family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#171614;
+    --ink-soft:#46433c;
+    --ink-faint:#888376;
+    --paper:#f3efe7;
+    --paper-warm:#eae4d7;
+    --line:#d6d0c1;
+    --line-strong:#bbb3a0;
+    --accent:#1f5c4d;        /* deep centaur green — human/earth */
+    --accent-2:#9a3b2e;      /* terracotta accent — used sparingly */
+    --display:'Fraunces',Georgia,serif;
+    --body:'Newsreader',Georgia,serif;
+    --mono:'JetBrains Mono',monospace;
+    --maxw:1180px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--body);
+    font-size:18px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+    background-image:
+      radial-gradient(circle at 14% 6%, rgba(31,92,77,0.03), transparent 38%),
+      radial-gradient(circle at 86% 92%, rgba(23,22,20,0.03), transparent 42%);
+  }
+  ::selection{background:var(--accent);color:var(--paper)}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 32px}
+
+  header.mast{border-bottom:2px solid var(--ink);padding:64px 0 28px;margin-bottom:8px}
+  .kicker{
+    font-family:var(--mono);font-size:12px;letter-spacing:0.32em;text-transform:uppercase;
+    color:var(--accent);margin-bottom:24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;
+  }
+  .kicker::after{content:"";flex:1;height:1px;background:var(--line-strong);min-width:40px}
+  h1.title{
+    font-family:var(--display);font-weight:300;font-size:clamp(46px,7.6vw,98px);
+    line-height:0.94;letter-spacing:-0.02em;font-optical-sizing:auto;
+  }
+  h1.title em{font-style:italic;font-weight:400;color:var(--accent)}
+  .standfirst{margin-top:28px;max-width:64ch;font-size:21px;line-height:1.5;color:var(--ink-soft)}
+  .centaur-note{
+    margin-top:22px;max-width:64ch;font-size:16.5px;color:var(--ink-soft);
+    border-left:3px solid var(--accent);padding:14px 22px;background:var(--paper-warm);
+  }
+  .centaur-note b{color:var(--ink)}
+  .meta-row{
+    margin-top:32px;display:flex;gap:36px;flex-wrap:wrap;font-family:var(--mono);
+    font-size:11.5px;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-faint);
+  }
+  .meta-row b{color:var(--ink);font-weight:500}
+
+  section{padding:56px 0;border-bottom:1px solid var(--line)}
+  .sec-head{display:flex;align-items:baseline;gap:20px;margin-bottom:36px}
+  .sec-num{font-family:var(--mono);font-size:13px;color:var(--accent);letter-spacing:0.1em;padding-top:8px}
+  h2{font-family:var(--display);font-weight:400;font-size:clamp(30px,4.5vw,46px);line-height:1.02;letter-spacing:-0.015em}
+  .lead{max-width:64ch;color:var(--ink-soft);font-size:19px;margin-bottom:8px}
+
+  .cluster-grid{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));
+    gap:1px;background:var(--line);border:1px solid var(--line);margin-top:8px;
+  }
+  .cluster{background:var(--paper);padding:22px 24px;transition:background .2s ease}
+  .cluster:hover{background:var(--paper-warm)}
+  .cluster .cn{font-family:var(--mono);font-size:11px;color:var(--accent);letter-spacing:0.14em}
+  .cluster h3{font-family:var(--display);font-weight:500;font-size:21px;margin:6px 0 8px}
+  .cluster p{font-size:15.5px;line-height:1.45;color:var(--ink-soft)}
+
+  .table-scroll{overflow-x:auto;margin-top:10px;border:1px solid var(--line-strong)}
+  table{border-collapse:collapse;width:100%;font-size:15px;background:var(--paper)}
+  thead th{
+    position:sticky;top:0;background:var(--ink);color:var(--paper);font-family:var(--mono);
+    font-weight:400;font-size:10.5px;letter-spacing:0.1em;text-transform:uppercase;
+    padding:13px 12px;text-align:left;white-space:nowrap;
+  }
+  tbody td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  tbody tr:hover{background:var(--paper-warm)}
+  td.idx{font-family:var(--mono);font-size:12px;color:var(--ink-faint);width:34px}
+  td.nm{font-family:var(--display);font-weight:500;font-size:17px;white-space:nowrap}
+  td.cl{font-size:13px;color:var(--ink-soft);white-space:nowrap}
+  td.pr{font-style:italic;color:var(--ink-soft)}
+  .pill{font-family:var(--mono);font-size:10px;letter-spacing:0.05em;padding:2px 7px;border-radius:2px;white-space:nowrap;display:inline-block}
+  .yes{background:#dde9e2;color:#1f5c4d}
+  .teils{background:#f0ead7;color:#7a6726}
+  .no{background:#f1ddd9;color:#8a3326}
+  .dez{background:#e6e9f0;color:#3f4a63;border:1px solid #d3d9e6}
+  .fwd{background:#e1ece6;color:#1f5c4d;border:1px solid #c6ddd2}
+  td.dom{font-family:var(--mono);font-size:12px;color:var(--ink-soft);white-space:nowrap}
+  .warn{color:var(--accent-2)}
+
+  .streu{margin-top:24px;padding:20px 24px;background:var(--paper-warm);border-left:3px solid var(--accent);font-size:16px;color:var(--ink-soft)}
+  .streu b{color:var(--ink)}
+
+  .short-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:24px;margin-top:10px}
+  .card{background:var(--paper);border:1px solid var(--line-strong);padding:26px 26px 24px;position:relative;transition:transform .18s ease, box-shadow .18s ease}
+  .card:hover{transform:translateY(-3px);box-shadow:0 14px 34px -18px rgba(23,22,20,0.4)}
+  .card .rank{font-family:var(--mono);font-size:12px;color:var(--ink-faint);letter-spacing:0.1em}
+  .card h3{font-family:var(--display);font-weight:400;font-size:33px;letter-spacing:-0.01em;margin:2px 0 4px}
+  .card .clab{font-family:var(--mono);font-size:10.5px;letter-spacing:0.1em;text-transform:uppercase;color:var(--accent);margin-bottom:14px}
+  .card p.def{font-size:15.5px;line-height:1.5;color:var(--ink-soft);margin-bottom:16px}
+  .card .tag{font-family:var(--body);font-style:italic;font-size:15.5px;color:var(--ink);border-top:1px solid var(--line);padding-top:14px;line-height:1.45}
+  .card .tag::before{content:"„";color:var(--accent)}
+  .card .tag::after{content:"\201C";color:var(--accent)}
+
+  .podium{display:grid;gap:1px;background:var(--line-strong);border:1px solid var(--line-strong);margin-top:10px}
+  .pod{background:var(--paper);padding:32px 34px;display:grid;grid-template-columns:90px 1fr;gap:28px;align-items:start}
+  .pod .place{font-family:var(--display);font-weight:300;font-size:64px;line-height:0.8;color:var(--accent)}
+  .pod .pn{font-family:var(--display);font-weight:500;font-size:30px;margin-bottom:6px}
+  .pod .pk{font-family:var(--mono);font-size:10.5px;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:14px}
+  .pod p{font-size:16.5px;line-height:1.55;color:var(--ink-soft);max-width:70ch}
+  .pod.first{background:linear-gradient(180deg,#f6f3eb,#ebe5d8)}
+
+  .decide{margin-top:28px;padding:26px 30px;border:1px dashed var(--line-strong);background:var(--paper)}
+  .decide h4{font-family:var(--display);font-weight:500;font-size:20px;margin-bottom:12px}
+  .decide p{color:var(--ink-soft);font-size:16.5px;max-width:72ch}
+  .decide .forks{display:flex;gap:28px;flex-wrap:wrap;margin-top:18px}
+  .fork{flex:1;min-width:200px;border-top:2px solid var(--accent);padding-top:12px}
+  .fork b{font-family:var(--display);font-weight:500;font-size:18px;display:block;margin-bottom:4px}
+  .fork span{font-size:14.5px;color:var(--ink-soft)}
+
+  .caveat{margin-top:36px;font-size:15.5px;color:var(--ink-soft);background:#f4e7e4;border-left:3px solid var(--accent-2);padding:18px 24px;max-width:80ch}
+  .caveat b{color:var(--accent-2)}
+
+  .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px;font-family:var(--mono);font-size:10.5px;color:var(--ink-faint)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+
+  footer{padding:48px 0 80px;color:var(--ink-faint);font-family:var(--mono);font-size:11px;letter-spacing:0.1em;text-transform:uppercase}
+
+  @media(max-width:680px){
+    .wrap{padding:0 20px}
+    .pod{grid-template-columns:1fr;gap:10px}
+    .pod .place{font-size:48px}
+    body{font-size:17px}
+  }
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <div class="wrap">
+    <div class="kicker">Naming-Brainstorm · F6 · Webagentur · Deutschschweiz</div>
+    <h1 class="title">100 Namen, die nach<br>Webagentur klingen —<br>ohne ein einziges <em>Klischee</em>.</h1>
+    <p class="standfirst">Eine neue Premium-Webagentur in der Deutschschweiz: Branding + Websites, gebaut UND auf Servern betrieben — nicht nur abgeliefert. Designqualität auf dem Niveau der weltbesten Agenturen.</p>
+    <div class="centaur-note"><b>Die Denkfigur: der Centaur.</b> Halb Mensch, halb Maschine — der Hybrid, der beide schlägt. Kasparovs Advanced Chess: Mensch + KI &gt; bester Mensch <em>und</em> beste Maschine allein. Diese Logik ist die DNA jedes Namens — als Verstärkung, Fusion, Mensch-plus-Werkzeug — ohne dass je „Centaur" auf dem Schild steht.</div>
+    <div class="meta-row">
+      <span><b>10</b> Cluster</span>
+      <span><b>100</b> Namen</span>
+      <span><b>12</b> Shortlist</span>
+      <span><b>3</b> Empfehlungen</span>
+      <span>Register: <b>Mix</b>, dezent-lastig</span>
+    </div>
+  </div>
+</header>
+
+<!-- CLUSTERS (the client's 10) -->
+<section>
+  <div class="wrap">
+    <div class="sec-head"><div class="sec-num">00</div><h2>Die zehn Cluster</h2></div>
+    <p class="lead">Erzwungene Streuung: zehn Strategien, je ~10 Namen, kein Cluster dominiert. Erst grosszügig divergieren, dann gegen die Pflicht-Kriterien filtern. Jeder Name eine Wette — passt er auf jede beliebige Agentur, ist er raus.</p>
+    <div class="cluster-grid">
+      <div class="cluster"><div class="cn">01</div><h3>Mensch / Vorname</h3><p>Wärme, das „human". Otto, Hugo, Marlow, Vera, Aldo.</p></div>
+      <div class="cluster"><div class="cn">02</div><h3>Verstärker / Mensch+Maschine</h3><p>Das „amplified". Hebel, Loom, Forge, Auftrieb.</p></div>
+      <div class="cluster"><div class="cn">03</div><h3>Atelier / Werk / Manufaktur</h3><p>Handwerk, Swiss. Werk, Manufaktur, Atelier+Zusatz.</p></div>
+      <div class="cluster"><div class="cn">04</div><h3>Schweiz / alpin / kulturell</h3><p>Verankert. Föhn, Reduit, Firn, Gotthard.</p></div>
+      <div class="cluster"><div class="cn">05</div><h3>Latein / Griechisch</h3><p>Gravitas, zeitlos. Faber, Opus, Lumen, Forma.</p></div>
+      <div class="cluster"><div class="cn">06</div><h3>Kunstwort / Blend</h3><p>Ownable. Zwei Konzepte fusioniert: Mensch+Schmiede.</p></div>
+      <div class="cluster"><div class="cn">07</div><h3>Bauen + Live schalten</h3><p>Das Agentur-Differential. Liveworks, Onset, Aufbau.</p></div>
+      <div class="cluster"><div class="cn">08</div><h3>Abstrakt / evokativ</h3><p>Kurz, mark-fähig. Anker, Mast, Norden, Halo, Ember.</p></div>
+      <div class="cluster"><div class="cn">09</div><h3>Kompositum</h3><p>Wort+Wort. Klartext, Truework, Northcraft.</p></div>
+      <div class="cluster"><div class="cn">10</div><h3>Navigation / Orientierung</h3><p>Führt den Kunden. Helm, Kompass, Leitstern, Pilot.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- THE 100 -->
+<section>
+  <div class="wrap">
+    <div class="sec-head"><div class="sec-num">01</div><h2>Die 100</h2></div>
+    <p class="lead">Jeder Name getaggt: Cluster · Ein-Wort-Begründung · Webagentur-Fit (premium ohne Klischee?) · KI-Ton · Domain-Plausibilität.</p>
+    <div class="legend">
+      <span><span class="pill yes">ja</span> premium o. Klischee</span>
+      <span><span class="pill teils">teils</span></span>
+      <span><span class="pill no">nein</span></span>
+      <span><span class="pill dez">dezent</span> KI-dezent</span>
+      <span><span class="pill fwd">forward</span> KI-forward</span>
+      <span><span class="warn">⚠</span> Domain wohl vergeben — prüfen</span>
+    </div>
+    <div class="table-scroll">
+    <table>
+      <thead><tr><th>#</th><th>Name</th><th>Cluster</th><th>Begründung</th><th>Fit</th><th>KI-Ton</th><th>Domain</th></tr></thead>
+      <tbody>
+        <!-- 1 Mensch / Vorname -->
+        <tr><td class="idx">1</td><td class="nm">Marlow</td><td class="cl">Vorname</td><td class="pr">Erzähler, warm, erwachsen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">2</td><td class="nm">Auden</td><td class="cl">Vorname</td><td class="pr">Dichter-Anklang, kultiviert</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">3</td><td class="nm">Cosima</td><td class="cl">Vorname</td><td class="pr">elegant, eigen, weiblich</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">4</td><td class="nm">Aldo</td><td class="cl">Vorname</td><td class="pr">italo-schweizerisch, knapp</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">5</td><td class="nm">Linus</td><td class="cl">Vorname</td><td class="pr">nahbar, CH-vertraut</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">6</td><td class="nm">Mathis</td><td class="cl">Vorname</td><td class="pr">solide, alpenländisch</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">7</td><td class="nm">Vita</td><td class="cl">Vorname</td><td class="pr">Leben, kurz, warm (auch lat.)</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">8</td><td class="nm">Ronan</td><td class="cl">Vorname</td><td class="pr">keltisch, robust, eigen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">9</td><td class="nm">Edda</td><td class="cl">Vorname</td><td class="pr">nordische Sage, kurz, stark</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">10</td><td class="nm">Caspar</td><td class="cl">Vorname</td><td class="pr">Kasparov-Nicken, würdig</td><td><span class="pill yes">ja</span></td><td><span class="pill fwd">forward</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+
+        <!-- 2 Verstärker / Mensch+Maschine -->
+        <tr><td class="idx">11</td><td class="nm">Hebel</td><td class="cl">Verstärker</td><td class="pr">kleine Kraft, grosse Wirkung</td><td><span class="pill yes">ja</span></td><td><span class="pill fwd">forward</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">12</td><td class="nm">Auftrieb</td><td class="cl">Verstärker</td><td class="pr">hebt, beschleunigt, positiv</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">13</td><td class="nm">Loom</td><td class="cl">Verstärker</td><td class="pr">Webstuhl: Fäden→Gewebe</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.com <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">14</td><td class="nm">Schub</td><td class="cl">Verstärker</td><td class="pr">Vortrieb, knapp, kräftig</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">15</td><td class="nm">Tandem</td><td class="cl">Verstärker</td><td class="pr">zwei treten, einer fährt</td><td><span class="pill yes">ja</span></td><td><span class="pill fwd">forward</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">16</td><td class="nm">Mehrkraft</td><td class="cl">Verstärker</td><td class="pr">Kompositum: verstärkte Kraft</td><td><span class="pill teils">teils</span></td><td><span class="pill fwd">forward</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">17</td><td class="nm">Verbund</td><td class="cl">Verstärker</td><td class="pr">Mensch+Maschine als Einheit</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">18</td><td class="nm">Resonant</td><td class="cl">Verstärker</td><td class="pr">verstärkt durch Mitschwingen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">19</td><td class="nm">Doppelt</td><td class="cl">Verstärker</td><td class="pr">zwei Kräfte, doppelte Wirkung</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">20</td><td class="nm">Vigor</td><td class="cl">Verstärker</td><td class="pr">lat. Kraft/Vitalität</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+
+        <!-- 3 Atelier / Werk / Manufaktur -->
+        <tr><td class="idx">21</td><td class="nm">Werkstoff</td><td class="cl">Atelier</td><td class="pr">Material, aus dem gebaut wird</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">22</td><td class="nm">Falzwerk</td><td class="cl">Atelier</td><td class="pr">Buchbinder: Teile→Ganzes</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">23</td><td class="nm">Punzen</td><td class="cl">Atelier</td><td class="pr">Graveurs-Präzision</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">24</td><td class="nm">Manufakt</td><td class="cl">Atelier</td><td class="pr">von Hand gemacht, gekürzt</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">25</td><td class="nm">Werkfein</td><td class="cl">Atelier</td><td class="pr">Substanz mit Finish</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">26</td><td class="nm">Hobel</td><td class="cl">Atelier</td><td class="pr">Werkzeug, glättet, knapp</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">27</td><td class="nm">Esse</td><td class="cl">Atelier</td><td class="pr">Schmiedefeuer, kurz, heiss</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">28</td><td class="nm">Amboss</td><td class="cl">Atelier</td><td class="pr">worauf geformt wird, solide</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">29</td><td class="nm">Gewerk</td><td class="cl">Atelier</td><td class="pr">Bau-Disziplin, handwerklich</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">30</td><td class="nm">Zunft</td><td class="cl">Atelier</td><td class="pr">Meister-Gemeinschaft, Swiss</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com ✓</td></tr>
+
+        <!-- 4 Schweiz / alpin / kulturell -->
+        <tr><td class="idx">31</td><td class="nm">Firn</td><td class="cl">Schweiz</td><td class="pr">verdichteter Schnee, Reinheit</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">32</td><td class="nm">Reduit</td><td class="cl">Schweiz</td><td class="pr">CH-Festung, uneinnehmbar</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">33</td><td class="nm">Föhn</td><td class="cl">Schweiz</td><td class="pr">Alpenwind, klärt die Sicht</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">34</td><td class="nm">Tobel</td><td class="cl">Schweiz</td><td class="pr">CH-Schlucht, eigen, erdig</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">35</td><td class="nm">Lärchen</td><td class="cl">Schweiz</td><td class="pr">Alpenholz, ruhig, warm</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">36</td><td class="nm">Murmel</td><td class="cl">Schweiz</td><td class="pr">Murmeltier, nahbar, charmant</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">37</td><td class="nm">Saentis</td><td class="cl">Schweiz</td><td class="pr">Gipfel, Fernsicht, ikonisch</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com ✓</td></tr>
+        <tr><td class="idx">38</td><td class="nm">Lavin</td><td class="cl">Schweiz</td><td class="pr">Engadiner Dorf, klingt edel</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">39</td><td class="nm">Arosa</td><td class="cl">Schweiz</td><td class="pr">vokalreich, premium-CH</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">40</td><td class="nm">Helvet</td><td class="cl">Schweiz</td><td class="pr">Helvetia gekürzt, würdevoll</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+
+        <!-- 5 Latein / Griechisch -->
+        <tr><td class="idx">41</td><td class="nm">Faber</td><td class="cl">Latein/Gr.</td><td class="pr">der Macher/Handwerker</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">42</td><td class="nm">Opus</td><td class="cl">Latein/Gr.</td><td class="pr">das Werk, das Hauptwerk</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">43</td><td class="nm">Forma</td><td class="cl">Latein/Gr.</td><td class="pr">Gestalt, Form, klar</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">44</td><td class="nm">Lumen</td><td class="cl">Latein/Gr.</td><td class="pr">Licht, Klarheit, Mass</td><td><span class="pill teils">teils</span></td><td><span class="pill fwd">forward</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">45</td><td class="nm">Cardo</td><td class="cl">Latein/Gr.</td><td class="pr">die Achse, der Angelpunkt</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">46</td><td class="nm">Solidum</td><td class="cl">Latein/Gr.</td><td class="pr">das Solide, das Ganze</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">47</td><td class="nm">Limen</td><td class="cl">Latein/Gr.</td><td class="pr">Schwelle, Übergang</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">48</td><td class="nm">Kyros</td><td class="cl">Latein/Gr.</td><td class="pr">gr. Autorität/Herr, kraftvoll</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">49</td><td class="nm">Tela</td><td class="cl">Latein/Gr.</td><td class="pr">lat. Gewebe/Leinwand</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">50</td><td class="nm">Aurum</td><td class="cl">Latein/Gr.</td><td class="pr">Gold, Wert, Beständigkeit</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+
+        <!-- 6 Kunstwort / Blend -->
+        <tr><td class="idx">51</td><td class="nm">Manufax</td><td class="cl">Kunstwort</td><td class="pr">manus+faber: Hand macht</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">52</td><td class="nm">Vantis</td><td class="cl">Kunstwort</td><td class="pr">vantage: der Vorsprung</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">53</td><td class="nm">Koruna</td><td class="cl">Kunstwort</td><td class="pr">Krone-Anklang, würdig</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">54</td><td class="nm">Forgewell</td><td class="cl">Kunstwort</td><td class="pr">forge+well: gut geschmiedet</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">55</td><td class="nm">Auvel</td><td class="cl">Kunstwort</td><td class="pr">aurum+vellum: gold/fein</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">56</td><td class="nm">Veltro</td><td class="cl">Kunstwort</td><td class="pr">Dante-Anklang, italienisch-eigen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">57</td><td class="nm">Lindur</td><td class="cl">Kunstwort</td><td class="pr">lind+durable: sanft+beständig</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">58</td><td class="nm">Corvel</td><td class="cl">Kunstwort</td><td class="pr">hart+fein, schützbar</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">59</td><td class="nm">Velora</td><td class="cl">Kunstwort</td><td class="pr">vokalreich, premium-weich</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">60</td><td class="nm">Esveld</td><td class="cl">Kunstwort</td><td class="pr">Feld-Anklang, nordisch-eigen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+
+        <!-- 7 Bauen + Live schalten -->
+        <tr><td class="idx">61</td><td class="nm">Onset</td><td class="cl">Live schalten</td><td class="pr">der Beginn, das Anlaufen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">62</td><td class="nm">Aufbau</td><td class="cl">Live schalten</td><td class="pr">errichten, in Betrieb bringen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">63</td><td class="nm">Richtfest</td><td class="cl">Live schalten</td><td class="pr">Bau steht: gefeiert, fertig</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">64</td><td class="nm">Inbetrieb</td><td class="cl">Live schalten</td><td class="pr">gebaut UND betrieben, direkt</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">65</td><td class="nm">Firstbau</td><td class="cl">Live schalten</td><td class="pr">der First krönt den Bau</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">66</td><td class="nm">Livewerk</td><td class="cl">Live schalten</td><td class="pr">gebaut + live, Kompositum</td><td><span class="pill teils">teils</span></td><td><span class="pill fwd">forward</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">67</td><td class="nm">Aufschalt</td><td class="cl">Live schalten</td><td class="pr">CH-Term: live schalten</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">68</td><td class="nm">Gerüst</td><td class="cl">Live schalten</td><td class="pr">Struktur, auf der gebaut wird</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">69</td><td class="nm">Schlüsselfertig</td><td class="cl">Live schalten</td><td class="pr">bezugsfertig, kein Restaufwand</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">zu lang</td></tr>
+        <tr><td class="idx">70</td><td class="nm">Vollzug</td><td class="cl">Live schalten</td><td class="pr">durchgeführt, vollendet</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+
+        <!-- 8 Abstrakt / evokativ -->
+        <tr><td class="idx">71</td><td class="nm">Anker</td><td class="cl">Abstrakt</td><td class="pr">Halt, Verlässlichkeit, knapp</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">72</td><td class="nm">Ember</td><td class="cl">Abstrakt</td><td class="pr">Glut, Funke, warm</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.com <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">73</td><td class="nm">Halo</td><td class="cl">Abstrakt</td><td class="pr">Lichtkranz, Aura, kurz</td><td><span class="pill teils">teils</span></td><td><span class="pill fwd">forward</span></td><td class="dom">.com <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">74</td><td class="nm">Mast</td><td class="cl">Abstrakt</td><td class="pr">trägt das Segel, aufrecht</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">75</td><td class="nm">Saum</td><td class="cl">Abstrakt</td><td class="pr">die saubere Kante, Finish</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">76</td><td class="nm">Zenit</td><td class="cl">Abstrakt</td><td class="pr">höchster Punkt, Spitze</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">77</td><td class="nm">Klang</td><td class="cl">Abstrakt</td><td class="pr">Resonanz, Wirkung, deutsch</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">78</td><td class="nm">Lot</td><td class="cl">Abstrakt</td><td class="pr">was lotrecht ist, hält</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">79</td><td class="nm">Funke</td><td class="cl">Abstrakt</td><td class="pr">Zündung, Idee, warm-nahbar</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">80</td><td class="nm">Grad</td><td class="cl">Abstrakt</td><td class="pr">Präzision, der letzte Grad</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+
+        <!-- 9 Kompositum -->
+        <tr><td class="idx">81</td><td class="nm">Klartext</td><td class="cl">Kompositum</td><td class="pr">Klarheit, Ehrlichkeit, deutsch</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">82</td><td class="nm">Truework</td><td class="cl">Kompositum</td><td class="pr">echte Arbeit, ehrliches Werk</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">83</td><td class="nm">Northcraft</td><td class="cl">Kompositum</td><td class="pr">Norden+Handwerk, robust</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">84</td><td class="nm">Handwerk</td><td class="cl">Kompositum</td><td class="pr">das Versprechen, pur</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">85</td><td class="nm">Feinschliff</td><td class="cl">Kompositum</td><td class="pr">Politur, letzter Grad</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">86</td><td class="nm">Echtform</td><td class="cl">Kompositum</td><td class="pr">echte Gestalt, kein Template</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">87</td><td class="nm">Bauplan</td><td class="cl">Kompositum</td><td class="pr">Struktur+Vorhaben, klar</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">88</td><td class="nm">Goldgrad</td><td class="cl">Kompositum</td><td class="pr">Wert+Präzision, premium</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">89</td><td class="nm">Klarwerk</td><td class="cl">Kompositum</td><td class="pr">Klarheit+Werk, deutsch-stark</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">90</td><td class="nm">Steilform</td><td class="cl">Kompositum</td><td class="pr">alpin+Gestalt, ambitioniert</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+
+        <!-- 10 Navigation / Orientierung -->
+        <tr><td class="idx">91</td><td class="nm">Helm</td><td class="cl">Navigation</td><td class="pr">Steuer am Schiff, Führung</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">92</td><td class="nm">Leitstern</td><td class="cl">Navigation</td><td class="pr">Fixpunkt, Orientierung</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">93</td><td class="nm">Azimut</td><td class="cl">Navigation</td><td class="pr">exakte Peilung, Richtung</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">94</td><td class="nm">Sextant</td><td class="cl">Navigation</td><td class="pr">präzise Standortbestimmung</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com ✓</td></tr>
+        <tr><td class="idx">95</td><td class="nm">Lotse</td><td class="cl">Navigation</td><td class="pr">führt sicher in den Hafen</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">96</td><td class="nm">Pharos</td><td class="cl">Navigation</td><td class="pr">Leuchtturm, weithin sichtbar</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">97</td><td class="nm">Kiel</td><td class="cl">Navigation</td><td class="pr">Stabilität, hält den Kurs</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">98</td><td class="nm">Bake</td><td class="cl">Navigation</td><td class="pr">Seezeichen, weist den Weg</td><td><span class="pill yes">ja</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch ✓ / .com <span class="warn">⚠</span></td></tr>
+        <tr><td class="idx">99</td><td class="nm">Kurs</td><td class="cl">Navigation</td><td class="pr">Richtung, Kompass-knapp</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠⚠</span></td></tr>
+        <tr><td class="idx">100</td><td class="nm">Polar</td><td class="cl">Navigation</td><td class="pr">Polstern-Anklang, Fixpunkt</td><td><span class="pill teils">teils</span></td><td><span class="pill dez">dezent</span></td><td class="dom">.ch <span class="warn">⚠</span> / .com <span class="warn">⚠</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="streu">
+      <b>Streuungs-Check.</b> 10 Cluster, je 10 Namen, kein Cluster dominiert. KI-Verhältnis ~88/12 dezent — bewusst dezent-lastig, weil die Langlebigkeits-Regel jeden Mode-Namen abstraft. Der Centaur lebt als <em>Logik</em> (Verstärker, Tandem, Verbund, Hebel, Caspar als Kasparov-Nicken) statt als Etikett. „Inbetrieb", „Aufschalt" &amp; Co. sind bewusst grenzwertig getaggt — sie sagen das Differential (bauen UND betreiben), riskieren aber Funktions- statt Markencharakter.
+    </div>
+  </div>
+</section>
+
+<!-- SHORTLIST 12 -->
+<section>
+  <div class="wrap">
+    <div class="sec-head"><div class="sec-num">02</div><h2>Shortlist 12</h2></div>
+    <p class="lead">Filterlogik: liest sich als hochwertige Webagentur <em>ohne Kategorie-Klischee</em>, funktioniert als Absender (hallo@…), Domain plausibel, in DE+EN sauber — und der härteste Test: es ist eine Wette, kein Füllsel.</p>
+    <div class="short-grid">
+
+      <div class="card"><div class="rank">01</div><h3>Marlow</h3><div class="clab">Vorname · Erzähler</div><p class="def">Ein Name mit Mensch drin — warm, erwachsen, literarisch (Conrads Erzähler), ohne jedes Tech-Klischee. <code>hallo@marlow.ch</code> klingt wie eine Agentur, der man vertraut, nicht wie ein Tool. Trägt das „human" der Centaur-Idee am direktesten: vorne steht ein Mensch, die Maschine arbeitet im Maschinenraum.</p><div class="tag">Marlow — der Mensch, der die Maschine führt. Human designed, amplified by AI.</div></div>
+
+      <div class="card"><div class="rank">02</div><h3>Cardo</h3><div class="clab">Latein · Achse</div><p class="def">Die römische Hauptachse, um die sich die ganze Stadt ordnet. Vier Buchstaben, in jeder Sprache sauber, premium ohne Anbiederung, KI-neutral und damit langlebig. Sagt, was eine Agentur leistet: die eine Achse, an der Marke und Auftritt eines Kunden ausgerichtet werden.</p><div class="tag">Cardo — die Achse, an der alles ausgerichtet wird. Von Menschen gesetzt, von KI gehalten.</div></div>
+
+      <div class="card"><div class="rank">03</div><h3>Reduit</h3><div class="clab">Schweiz · Festung</div><p class="def">Das Schweizer Reduit — die uneinnehmbare Rückzugsfestung in den Alpen. Tief kulturell verankert, kein Tourismus-Kitsch, sofort ein Bild von Stärke und Verlässlichkeit. Für eine Agentur, die nicht nur baut, sondern dauerhaft <em>betreibt</em>, ist „die Festung, die hält" eine präzise Metapher. Eigenständig und schützbar.</p><div class="tag">Reduit — gebaut, um zu halten. Menschlich gestaltet, KI-verstärkt.</div></div>
+
+      <div class="card"><div class="rank">04</div><h3>Falzwerk</h3><div class="clab">Atelier · Buchbinder-Falz</div><p class="def">Der Falz ist die Stelle, an der aus losen Blättern ein Buch wird — die reinste „aus einem Guss"-Metapher. „-werk" signalisiert Werkstatt und Substanz statt Software-Slop. Handwerklich, eigenständig, schützbar, premium-nahbar. Klingt nach einer Agentur mit Geschichte, nicht nach einem Start-up von gestern.</p><div class="tag">Falzwerk — wo Einzelteile zum Ganzen werden. Von Hand gefügt, von KI verstärkt.</div></div>
+
+      <div class="card"><div class="rank">05</div><h3>Tandem</h3><div class="clab">Verstärker · zwei treten</div><p class="def">Die ehrlichste Verkörperung der Centaur-Idee ohne das Wort zu sagen: zwei treten, einer fährt — Mensch und Maschine auf demselben Rahmen, schneller als jeder allein. Warm, nahbar, sofort verständlich in DE+EN. Vorbehalt: das gängige Wort macht eine exakte Domain schwierig — daher prüfen oder mit Zusatz denken.</p><div class="tag">Tandem — zwei Kräfte, ein Rahmen, doppeltes Tempo. Human designed, amplified by AI.</div></div>
+
+      <div class="card"><div class="rank">06</div><h3>Auftrieb</h3><div class="clab">Verstärker · hebt</div><p class="def">Physik mit Optimismus: die Kraft, die hebt. Ein deutsches Wort, das Wachstum und Beschleunigung verspricht, ohne ins Tech-Vokabular zu fallen. Nahbar, positiv, und es trägt das „amplified" wörtlich. <code>hallo@auftrieb.ch</code> klingt nach einer Agentur, die etwas bewegt.</p><div class="tag">Auftrieb — die Kraft, die hebt. Menschlich gestaltet, KI-verstärkt.</div></div>
+
+      <div class="card"><div class="rank">07</div><h3>Werkstoff</h3><div class="clab">Atelier · Material</div><p class="def">Der Stoff, aus dem etwas gebaut wird — Substanz, Materialität, Ehrlichkeit. Klingt nach einer Agentur, die mit den Händen arbeitet, nicht nach Beratung. Deutsch, solide, premium-handwerklich, klar schützbar. Trägt sowohl Design (Material formen) als auch Bau (das Rohmaterial des Web).</p><div class="tag">Werkstoff — woraus Gutes gebaut wird. Human designed, amplified by AI.</div></div>
+
+      <div class="card"><div class="rank">08</div><h3>Vantis</h3><div class="clab">Kunstwort · Vorsprung</div><p class="def">Erfunden, nah an „vantage point" — der Aussichtspunkt, der Vorsprung. Blank canvas, top schützbar, in DE+EN mühelos, premium-international. Die sicherste Wahl, wenn Trademark- und Domain-Freiheit oberste Priorität haben. Trägt die Centaur-Idee als Resultat: der Vorsprung, den der Hybrid verschafft.</p><div class="tag">Vantis — der Punkt, von dem aus man weiter sieht. Menschlich geführt, KI-gestützt.</div></div>
+
+      <div class="card"><div class="rank">09</div><h3>Onset</h3><div class="clab">Live schalten · der Beginn</div><p class="def">Der Moment des Anlaufens — wenn etwas live geht. Kurz, modern, in DE+EN lesbar, und es trägt das Agentur-Differential (nicht nur bauen, sondern in Betrieb nehmen) ohne plumpes „live". Premium und ruhig. Vorbehalt: .com vermutlich besetzt — .ch prüfen.</p><div class="tag">Onset — der Moment, in dem es live geht. Human designed, amplified by AI.</div></div>
+
+      <div class="card"><div class="rank">10</div><h3>Feinschliff</h3><div class="clab">Kompositum · letzter Grad</div><p class="def">„Der Feinschliff" — die letzte, entscheidende Verfeinerung, die Mittelmass von Weltklasse trennt. Doppelt lesbar: der Edelstein-Schliff (Design) und die Sorgfalt im Detail. Urdeutsch, selbstbewusst, premium ohne Klischee. Sagt genau, wofür eine Top-Agentur bezahlt wird.</p><div class="tag">Feinschliff — der Unterschied liegt im letzten Grad. Menschlich gestaltet, KI-verstärkt.</div></div>
+
+      <div class="card"><div class="rank">11</div><h3>Leitstern</h3><div class="clab">Navigation · Fixpunkt</div><p class="def">Der Stern, nach dem man navigiert — Orientierung, Verlässlichkeit, Führung. Für eine Agentur, die den Kunden durch Branding, Bau und Betrieb führt, ist das die passende Rolle. Deutsch, würdevoll, nahbar. Etwas wärmer und erzählerischer als die lateinischen Optionen.</p><div class="tag">Leitstern — der Fixpunkt, an dem man sich ausrichtet. Human designed, amplified by AI.</div></div>
+
+      <div class="card"><div class="rank">12</div><h3>Lavin</h3><div class="clab">Schweiz · Engadiner Dorf</div><p class="def">Ein realer Ort im Engadin — klingt edel, kurz, international lesbar, und ist als Agenturname völlig unverbraucht. Trägt Schweizer Verankerung ohne Alpen-Klischee (kein „Gotthard", kein Edelweiss). <code>hallo@lavin.ch</code> klingt wie ein etabliertes Haus. Schützbar, vokal-elegant.</p><div class="tag">Lavin — verwurzelt, präzise, eigen. Menschlich gestaltet, KI-verstärkt.</div></div>
+
+    </div>
+  </div>
+</section>
+
+<!-- TOP 3 -->
+<section>
+  <div class="wrap">
+    <div class="sec-head"><div class="sec-num">03</div><h2>Top-3-Empfehlung</h2></div>
+    <div class="podium">
+      <div class="pod first">
+        <div class="place">1</div>
+        <div>
+          <div class="pn">Marlow</div>
+          <div class="pk">Mensch · warm · erzählerisch</div>
+          <p>Gewinnt, weil es die Centaur-Idee an der richtigen Stelle ansetzt: vorne steht ein <em>Mensch</em>. Eure ganze Positionierung ist „human designed, amplified by AI" — und ein Vorname sagt das ohne ein einziges Wort Erklärung. Marlow ist warm, erwachsen, literarisch, klischeefrei, und <code>hallo@marlow.ch</code> klingt nach einer Agentur, der ein KMU vertraut. Es ist „premium aber nahbar" in zwei Silben. Domain: .ch plausibel, .com prüfen.</p>
+        </div>
+      </div>
+      <div class="pod">
+        <div class="place">2</div>
+        <div>
+          <div class="pn">Cardo</div>
+          <div class="pk">International · strukturell</div>
+          <p>Die stärkste Wahl, wenn ihr international-strukturell statt menschlich-warm klingen wollt. Vier Buchstaben, lateinische Gravitas, in jeder Sprache sauber, KI-neutral und damit in zehn Jahren so frisch wie heute. Sagt, was eine Agentur leistet — die Achse, an der ein Auftritt ausgerichtet wird — ohne ein einziges Kategorie-Klischee. Der disziplinierteste Name auf der Liste.</p>
+        </div>
+      </div>
+      <div class="pod">
+        <div class="place">3</div>
+        <div>
+          <div class="pn">Reduit</div>
+          <div class="pk">Schweizer · verlässlich</div>
+          <p>Der mutigste schweizerisch verankerte Name. Das Reduit ist die uneinnehmbare Festung — tief kulturell, kein Kitsch, und eine präzise Metapher für eine Agentur, die nicht nur baut, sondern dauerhaft <em>betreibt</em>: gebaut, um zu halten. Wo Marlow den Menschen betont und Cardo die Struktur, betont Reduit die Verlässlichkeit — das Differential „wir liefern nicht nur ab, wir bleiben". Eigenständig und schützbar.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="decide">
+      <h4>Wie ihr zwischen den dreien entscheidet</h4>
+      <p>Es ist eine Positionierungsfrage, keine Geschmacksfrage. Alle drei bestehen die Pflicht-Kriterien, alle drei meiden jedes Klischee, keiner sieht 2027 alt aus.</p>
+      <div class="forks">
+        <div class="fork"><b>Marlow</b><span>wenn der Mensch im Zentrum stehen soll (am nächsten an der Centaur-DNA)</span></div>
+        <div class="fork"><b>Cardo</b><span>wenn ihr international-strukturell und zeitlos klingen wollt</span></div>
+        <div class="fork"><b>Reduit</b><span>wenn Schweizer Verlässlichkeit und „wir bleiben" das Argument ist</span></div>
+      </div>
+    </div>
+
+    <div class="caveat">
+      <b>Vor dem Verlieben:</b> Top-3 und Shortlist-12 durch eine echte Marken- und WHOIS-Prüfung laufen lassen. Die Domain-Tags hier sind begründete Vermutungen, keine Registry-Wahrheit — gerade kurze, gängige Wörter (Anker, Helm, Loom, Ember) und reale Ortsnamen (Arosa, Lavin) sind oft vergeben oder markenrechtlich heikel. „Marlow" existiert als Ortsname in England und als gängiger Nachname — vor Anmeldung in der relevanten Markenklasse prüfen.
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">Naming-Brainstorm F6 · 100 Namen · 10 Cluster · Webagentur · Deutschschweiz · Der Centaur: Mensch + Maschine schlägt beide</div>
+</footer>
+
+</body>
+</html>

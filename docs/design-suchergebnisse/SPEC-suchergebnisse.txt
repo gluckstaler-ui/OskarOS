@@ -1,0 +1,14 @@
+Suchergebnisse.html (Claude Design project 56714210, read 2026-11-15 via Chrome; version 1794751255579377)
+Frame 1600x900, bg parch, padding 12px 16px 14px. Target in FileMaker: page width 50 cm = 1417 pt -> scale columns.
+Palette: ink #1a1408, mute #453620, dim #a09078, hair #d0c098, parch #f7f2e2, prus #1b3654, prusL #e4e9f6. Header label colour #9fb3d6.
+Fonts: sans Inter, mono JetBrains Mono.
+.hd  : bg prus, white, radius 10, padding 12 16 10, row-gap 10.  label "PATIENTEN" mono 500 10.5px ls 2 #9fb3d6 uppercase; title "Suchergebnisse" Inter 600 22px ls -.5
+.act button: h32, pad 0 12, border 1px rgba(255,255,255,.22), bg rgba(255,255,255,.08), white, radius 6, Inter 500 12.5px, icon 15px, gap 8
+   left: Abbrechen(x) | Abfrage ändern(search) | Personalien(person) | Nach Farbe sortieren | Sortieren   --spacer--   right: Debitoren drucken(printer) | Adressen drucken(printer)
+.pan : margin-top 10, bg #fff, border 1px hair, radius 8
+.ph  : padding 14 18, border-bottom 1px hair; h3 "3 Treffer" Inter 500 20px ls -.4 ; hint (right) "Klicken Sie einen Namen an, um zu den Personalien zu gelangen." Inter 400 12.5px colour mute
+.r   : grid 1.3fr 1fr 1.1fr 104 124 1.3fr 72 72 56 92 92 26, column-gap 14, height 34, padding 0 18, border-bottom 1px hair, Inter 400 12.5px
+.r.h : height 38, bg parch, mono 500 9.5px/1.25 ls 1, colour dim, uppercase. Labels: Name Vorname Ort Geburtsdatum Telefon Therapeut "Methi pausch." "Behand laufend" then 4 empty
+cells: name = bold 600; .t (Geburtsdatum, Telefon, two dates) mono 400 11.5px colour mute; .none dim; .ja Inter 500 12.5; .n (number) mono 11.5 dim right-aligned; arrow button 26x26 border hair radius 5 bg parch colour mute, title "Personalien öffnen"
+Columns at 1417 pt (x, width): Name 35/154, Vorname 203/118, Ort 335/130, Geburtsdatum 479/104, Telefon 597/124, Therapeut 735/153, Methi 902/72, Behand 988/72, P_Nr 1074/56, Erstellungsdatum 1144/92, Dat Verlauf 1250/92, arrow 1356/26. Row content ends at 1382; panel 16..1401.
+Vertical: hd 12..98 (title row 22, buttons 32); panel from 108; panel head 108..157; column header 157..195; body row 34.

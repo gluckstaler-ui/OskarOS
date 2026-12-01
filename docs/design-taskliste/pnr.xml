@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="LayoutObjectList">
+<Layout enclosingRectTop ="92.0000000" enclosingRectLeft ="552.0000000" enclosingRectBottom ="111.0000000" enclosingRectRight ="722.0000000">
+<Object type="Field" key="5001" LabelKey="0" flags="0" rotation="0">
+<Bounds top="92.0000000" left="552.0000000" bottom="111.0000000" right="722.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::P_Nr</Name>
+<ExtendedAttributes fontHeight="15" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>12</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 12pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="P_Nr" id="8" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+</Layout></fmxmlsnippet>

@@ -1,0 +1,1706 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="LayoutObjectList">
+<Layout enclosingRectTop ="0.0000000" enclosingRectLeft ="0.0000000" enclosingRectBottom ="121.0000000" enclosingRectRight ="1450.0000000">
+<Object type="GroupButton" key="1002" LabelKey="0" flags="0" rotation="0">
+<Bounds top="0.0000000" left="0.0000000" bottom="48.0000000" right="120.0000000"/>
+<GroupButtonObj numOfObjs="1">
+<Step enable="True" id="1" name="Perform Script"><DisableStepCollapsed state="False"></DisableStepCollapsed><CurrentScript value="Pause"></CurrentScript><Script id="1" name="Taste: Menü"></Script></Step>
+<Styles>
+</Styles>
+<Object type="Text" key="1001" LabelKey="0" flags="16777216" rotation="0">
+<Bounds top="0.0000000" left="0.0000000" bottom="48.0000000" right="120.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(100%,100%,100%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: solid;&#10;&#09;border-right-width: 1pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;direction: ;&#10;&#09;text-align: center;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;self:hover .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>HAUPTMENÜ</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>HAUPTMENÜ</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+</GroupButtonObj>
+</Object>
+<Object type="Text" key="1003" LabelKey="0" flags="0" rotation="0">
+<Bounds top="0.0000000" left="120.0000000" bottom="48.0000000" right="216.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(100%,100%,100%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: solid;&#10;&#09;border-right-width: 1pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;direction: ;&#10;&#09;text-align: center;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;self:hover .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>KANBAN</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>KANBAN</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1004" LabelKey="0" flags="0" rotation="0">
+<Bounds top="0.0000000" left="216.0000000" bottom="48.0000000" right="332.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(100%,100%,100%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: solid;&#10;&#09;border-right-width: 1pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;direction: ;&#10;&#09;text-align: center;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;self:hover .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>SORTIEREN</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>SORTIEREN</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1005" LabelKey="0" flags="0" rotation="0">
+<Bounds top="14.0000000" left="350.0000000" bottom="34.0000000" right="650.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="20" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="HelveticaNeue-Light">Helvetica Neue Light</Font-family>
+<Font-size>16</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Helvetica Neue Light,HelveticaNeue-Light);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 16pt;&#10;&#09;color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>Task-Management: </Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="HelveticaNeue-Light">Helvetica Neue Light</Font-family>
+<Font-size>16</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</Style>
+<Style>
+<Data>Taskliste</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="HelveticaNeue-Bold">Helvetica Neue</Font-family>
+<Font-size>16</Font-size>
+<Face>256</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>Task-Management: Taskliste</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1006" LabelKey="0" flags="0" rotation="0">
+<Bounds top="18.0000000" left="629.0000000" bottom="30.0000000" right="673.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>ICH BIN</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>ICH BIN</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Rect" key="1007" LabelKey="0" flags="0" rotation="0">
+<Bounds top="10.0000000" left="683.0000000" bottom="40.0000000" right="821.0000000"/>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<RenderFormat renderType="0"></RenderFormat></Object>
+<Object type="GroupButton" key="1009" LabelKey="0" flags="0" rotation="0">
+<Bounds top="11.0000000" left="684.0000000" bottom="39.0000000" right="718.0000000"/>
+<GroupButtonObj numOfObjs="1">
+<Step enable="True" id="1" name="Perform Script"><DisableStepCollapsed state="False"></DisableStepCollapsed><CurrentScript value="Pause"></CurrentScript><Calculation><![CDATA["RO"]]></Calculation><Script id="10" name="Taskliste: Ich bin"></Script></Step>
+<Styles>
+</Styles>
+<Object type="Text" key="1008" LabelKey="0" flags="16777216" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="7">
+<Condition op="0">
+<Calculation><![CDATA[$$ICH = "RO"]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;color: rgba(100%,100%,100%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="0.0000000" left="0.0000000" bottom="28.0000000" right="34.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(100%,100%,100%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: center;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;self:hover .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>RO</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>RO</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+</GroupButtonObj>
+</Object>
+<Object type="GroupButton" key="1011" LabelKey="0" flags="0" rotation="0">
+<Bounds top="11.0000000" left="719.0000000" bottom="39.0000000" right="752.0000000"/>
+<GroupButtonObj numOfObjs="1">
+<Step enable="True" id="1" name="Perform Script"><DisableStepCollapsed state="False"></DisableStepCollapsed><CurrentScript value="Pause"></CurrentScript><Calculation><![CDATA["GO"]]></Calculation><Script id="10" name="Taskliste: Ich bin"></Script></Step>
+<Styles>
+</Styles>
+<Object type="Text" key="1010" LabelKey="0" flags="16777216" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="7">
+<Condition op="0">
+<Calculation><![CDATA[$$ICH = "GO"]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;color: rgba(100%,100%,100%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="0.0000000" left="0.0000000" bottom="28.0000000" right="33.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(100%,100%,100%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: center;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;self:hover .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>GO</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>GO</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+</GroupButtonObj>
+</Object>
+<Object type="GroupButton" key="1013" LabelKey="0" flags="0" rotation="0">
+<Bounds top="11.0000000" left="753.0000000" bottom="39.0000000" right="786.0000000"/>
+<GroupButtonObj numOfObjs="1">
+<Step enable="True" id="1" name="Perform Script"><DisableStepCollapsed state="False"></DisableStepCollapsed><CurrentScript value="Pause"></CurrentScript><Calculation><![CDATA["AO"]]></Calculation><Script id="10" name="Taskliste: Ich bin"></Script></Step>
+<Styles>
+</Styles>
+<Object type="Text" key="1012" LabelKey="0" flags="16777216" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="7">
+<Condition op="0">
+<Calculation><![CDATA[$$ICH = "AO"]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;color: rgba(100%,100%,100%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="0.0000000" left="0.0000000" bottom="28.0000000" right="33.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(100%,100%,100%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: center;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;self:hover .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>AO</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>AO</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+</GroupButtonObj>
+</Object>
+<Object type="GroupButton" key="1015" LabelKey="0" flags="0" rotation="0">
+<Bounds top="11.0000000" left="787.0000000" bottom="39.0000000" right="820.0000000"/>
+<GroupButtonObj numOfObjs="1">
+<Step enable="True" id="1" name="Perform Script"><DisableStepCollapsed state="False"></DisableStepCollapsed><CurrentScript value="Pause"></CurrentScript><Calculation><![CDATA["MI"]]></Calculation><Script id="10" name="Taskliste: Ich bin"></Script></Step>
+<Styles>
+</Styles>
+<Object type="Text" key="1014" LabelKey="0" flags="16777216" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="7">
+<Condition op="0">
+<Calculation><![CDATA[$$ICH = "MI"]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;color: rgba(100%,100%,100%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="0.0000000" left="0.0000000" bottom="28.0000000" right="33.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(100%,100%,100%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: center;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;self:hover .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>MI</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>MI</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+</GroupButtonObj>
+</Object>
+<Object type="Text" key="1016" LabelKey="0" flags="0" rotation="0">
+<Bounds top="15.0000000" left="1206.0000000" bottom="33.0000000" right="1426.0000000"/>
+<TextObj flags="8">
+<ExtendedAttributes fontHeight="18" graphicFormat="0">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>14</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 14pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: right;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>{{CurrentDate}}</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>14</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>{{CurrentDate}}</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Rect" key="1017" LabelKey="0" flags="0" rotation="0">
+<Bounds top="48.0000000" left="0.0000000" bottom="49.0000000" right="1450.0000000"/>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<RenderFormat renderType="0"></RenderFormat></Object>
+<Object type="Rect" key="1018" LabelKey="0" flags="0" rotation="0">
+<Bounds top="49.0000000" left="0.0000000" bottom="82.0000000" right="1450.0000000"/>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(96.86%,94.9%,88.63%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<RenderFormat renderType="0"></RenderFormat></Object>
+<Object type="Rect" key="1019" LabelKey="0" flags="0" rotation="0">
+<Bounds top="82.0000000" left="0.0000000" bottom="83.0000000" right="1450.0000000"/>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(50.2%,41.57%,22.75%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<RenderFormat renderType="0"></RenderFormat></Object>
+<Object type="Text" key="1020" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="24.0000000" bottom="72.0000000" right="112.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>STATUS</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>STATUS</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1021" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="126.0000000" bottom="72.0000000" right="194.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>TYP</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>TYP</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1022" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="208.0000000" bottom="72.0000000" right="538.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>AUFGABE</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>AUFGABE</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1023" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="552.0000000" bottom="72.0000000" right="722.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>PATIENT</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>PATIENT</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1024" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="736.0000000" bottom="72.0000000" right="782.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>VON</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>VON</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1025" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="776.0000000" bottom="72.0000000" right="822.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>AN</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>AN</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1026" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="816.0000000" bottom="72.0000000" right="896.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>ERSTELLT</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>ERSTELLT</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1027" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="910.0000000" bottom="72.0000000" right="990.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>URSPR. FÄLLIG</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>URSPR. FÄLLIG</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1028" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="1004.0000000" bottom="72.0000000" right="1114.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>FÄLLIG</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>FÄLLIG</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1029" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="1128.0000000" bottom="72.0000000" right="1208.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>ERLEDIGT</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>ERLEDIGT</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1030" LabelKey="0" flags="0" rotation="0">
+<Bounds top="60.0000000" left="1222.0000000" bottom="72.0000000" right="1426.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="11" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 9pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data>QUELLE</Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>9</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data>QUELLE</Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Text" key="1031" LabelKey="0" flags="0" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="5">
+<Condition op="0">
+<Calculation><![CDATA[Apotheke::Task_Status = "erledigt"]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(12.16%,36.08%,60%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+<Item id="1" flags="5">
+<Condition op="0">
+<Calculation><![CDATA[Apotheke::Task_Status ≠ "erledigt" and not IsEmpty ( Apotheke::Fälligkeitsdatum ) and Apotheke::Fälligkeitsdatum < Get ( CurrentDate )]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(76.86%,11.76%,5.49%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+<Item id="2" flags="5">
+<Condition op="0">
+<Calculation><![CDATA[Apotheke::Task_Status ≠ "erledigt" and Apotheke::Fälligkeitsdatum = Get ( CurrentDate )]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(90.98%,53.33%,7.843%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="83.0000000" left="0.0000000" bottom="120.0000000" right="3.0000000"/>
+<TextObj flags="0">
+<ExtendedAttributes fontHeight="12" graphicFormat="0">
+<NumFormat flags="0" charStyle="0" negativeStyle="0" currencySymbol="" thousandsSep="0" decimalPoint="0" negativeColor="#0" decimalDigits="0" trueString="" falseString=""/>
+<DateFormat format="0" charStyle="0" monthStyle="0" dayStyle="0" separator="0">
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElement>0</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1"></DateElementSep>
+<DateElementSep index="2"></DateElementSep>
+<DateElementSep index="3"></DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="0" charStyle="0" hourStyle="0" minsecStyle="0" separator="0" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1F880E</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(12.16%,53.33%,5.49%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(12.16%,53.33%,5.49%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: top;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<CharacterStyleVector>
+<Style>
+<Data> </Data>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#1F880E</Color>
+</CharacterStyle>
+</Style>
+</CharacterStyleVector>
+<ParagraphStyleVector>
+<Style>
+<Data> </Data>
+<ParagraphStyle mask="0">
+</ParagraphStyle>
+</Style>
+</ParagraphStyleVector>
+</TextObj>
+</Object>
+<Object type="Rect" key="1032" LabelKey="0" flags="0" rotation="0">
+<Bounds top="120.0000000" left="0.0000000" bottom="121.0000000" right="1450.0000000"/>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<RenderFormat renderType="0"></RenderFormat></Object>
+<Object type="Field" key="1033" LabelKey="0" flags="0" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="3">
+<Condition op="0">
+<Calculation><![CDATA[Apotheke::Task_Status = "erledigt"]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;color: rgba(12.16%,36.08%,60%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+<Item id="1" flags="3">
+<Condition op="0">
+<Calculation><![CDATA[Apotheke::Task_Status ≠ "erledigt" and not IsEmpty ( Apotheke::Fälligkeitsdatum ) and Apotheke::Fälligkeitsdatum < Get ( CurrentDate )]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;color: rgba(76.86%,11.76%,5.49%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+<Item id="2" flags="3">
+<Condition op="0">
+<Calculation><![CDATA[Apotheke::Task_Status ≠ "erledigt" and Apotheke::Fälligkeitsdatum = Get ( CurrentDate )]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;color: rgba(65.88%,32.94%,0%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="92.0000000" left="24.0000000" bottom="111.0000000" right="112.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::Task_Status</Name>
+<ExtendedAttributes fontHeight="12" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Bold">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>256</Face>
+<Color>#1F880E</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Bold);&#10;&#09;font-weight: bold;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(12.16%,53.33%,5.49%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;&#09;text-transform: uppercase;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="Task_Status" id="13" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1034" LabelKey="0" flags="0" rotation="0">
+<Bounds top="92.0000000" left="126.0000000" bottom="111.0000000" right="194.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::card_type</Name>
+<ExtendedAttributes fontHeight="12" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>10</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 10pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;&#09;text-transform: uppercase;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="card_type" id="14" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1035" LabelKey="0" flags="0" rotation="0">
+<Bounds top="92.0000000" left="208.0000000" bottom="111.0000000" right="538.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::Task</Name>
+<ExtendedAttributes fontHeight="16" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="HelveticaNeue-Medium">Helvetica Neue Medium</Font-family>
+<Font-size>13</Font-size>
+<Face>0</Face>
+<Color>#1A1408</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Helvetica Neue Medium,HelveticaNeue-Medium);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 13pt;&#10;&#09;color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="Task" id="12" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1036" LabelKey="0" flags="0" rotation="0">
+<Bounds top="92.0000000" left="552.0000000" bottom="111.0000000" right="722.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::P_Nr</Name>
+<ExtendedAttributes fontHeight="15" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>12</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 12pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="P_Nr" id="8" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1037" LabelKey="0" flags="0" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="3">
+<Condition op="0">
+<Calculation><![CDATA[ExecuteSQL ( "SELECT \"Kürzel\" FROM \"Mitarbeiter\" WHERE \"M_Nr\" = ?" ; "" ; "" ; Self ) = $$ICH]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;font-weight: bold;&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="92.0000000" left="736.0000000" bottom="111.0000000" right="770.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::M_Nr_assigned_by</Name>
+<ExtendedAttributes fontHeight="14" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>11</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 11pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="M_Nr_assigned_by" id="7" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1038" LabelKey="0" flags="0" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="3">
+<Condition op="0">
+<Calculation><![CDATA[ExecuteSQL ( "SELECT \"Kürzel\" FROM \"Mitarbeiter\" WHERE \"M_Nr\" = ?" ; "" ; "" ; Self ) = $$ICH]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;color: rgba(10.2%,7.843%,3.137%,1);&#10;&#09;font-weight: bold;&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="92.0000000" left="776.0000000" bottom="111.0000000" right="810.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::M_Nr</Name>
+<ExtendedAttributes fontHeight="14" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>11</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 11pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="M_Nr" id="6" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1039" LabelKey="0" flags="0" rotation="0">
+<Bounds top="92.0000000" left="816.0000000" bottom="111.0000000" right="896.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::Erstellungsdatum</Name>
+<ExtendedAttributes fontHeight="15" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>12</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 12pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="Erstellungsdatum" id="2" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1040" LabelKey="0" flags="0" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="3">
+<Condition op="0">
+<Calculation><![CDATA[Self = Apotheke::Fälligkeitsdatum]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="92.0000000" left="910.0000000" bottom="111.0000000" right="990.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::Fälligkeitsdatum_original</Name>
+<ExtendedAttributes fontHeight="15" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>12</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 12pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="Fälligkeitsdatum_original" id="4" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1041" LabelKey="0" flags="0" rotation="0">
+<ConditionalFormatting>
+<Item id="0" flags="3">
+<Condition op="0">
+<Calculation><![CDATA[Apotheke::Task_Status ≠ "erledigt" and not IsEmpty ( Apotheke::Fälligkeitsdatum ) and Apotheke::Fälligkeitsdatum < Get ( CurrentDate )]]></Calculation><RangeBegin></RangeBegin>
+<RangeEnd></RangeEnd>
+</Condition>
+<Format>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;color: rgba(76.86%,11.76%,5.49%,1);&#10;}&#10;</LocalCSS>
+</Styles>
+</Format>
+</Item>
+</ConditionalFormatting>
+<Bounds top="92.0000000" left="1004.0000000" bottom="111.0000000" right="1114.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::Fälligkeitsdatum</Name>
+<ExtendedAttributes fontHeight="15" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>12</Font-size>
+<Face>0</Face>
+<Color>#453620</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 12pt;&#10;&#09;color: rgba(27.06%,21.18%,12.55%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="Fälligkeitsdatum" id="5" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1042" LabelKey="0" flags="0" rotation="0">
+<Bounds top="92.0000000" left="1128.0000000" bottom="111.0000000" right="1208.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::Erledigungsdatum</Name>
+<ExtendedAttributes fontHeight="15" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="Menlo-Regular">Menlo</Font-family>
+<Font-size>12</Font-size>
+<Face>0</Face>
+<Color>#1F5C99</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Menlo,Menlo-Regular);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 12pt;&#10;&#09;color: rgba(12.16%,36.08%,60%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="Erledigungsdatum" id="10" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+<Object type="Field" key="1043" LabelKey="0" flags="0" rotation="0">
+<Bounds top="92.0000000" left="1222.0000000" bottom="111.0000000" right="1426.0000000"/>
+<FieldObj numOfReps="1" flags="32" inputMode="0" keyboardType="0" displayType="0" quickFind="1" pictFormat="5">
+<Name>Apotheke::Source_Line</Name>
+<ExtendedAttributes fontHeight="15" graphicFormat="5">
+<NumFormat flags="1" charStyle="0" negativeStyle="0" currencySymbol="DM" thousandsSep="46" decimalPoint="44" negativeColor="#FF000000" decimalDigits="2" trueString="Ja" falseString="Nein"/>
+<DateFormat format="7" charStyle="0" monthStyle="1" dayStyle="1" separator="46">
+<DateElement>3</DateElement>
+<DateElement>1</DateElement>
+<DateElement>6</DateElement>
+<DateElement>8</DateElement>
+<DateElementSep index="0"></DateElementSep>
+<DateElementSep index="1">, </DateElementSep>
+<DateElementSep index="2">. </DateElementSep>
+<DateElementSep index="3"> </DateElementSep>
+<DateElementSep index="4"></DateElementSep>
+</DateFormat>
+<TimeFormat flags="159" charStyle="0" hourStyle="0" minsecStyle="1" separator="58" amString="" pmString="" ampmString=""/>
+<CharacterStyle mask="32695">
+<Font-family codeSet="Roman" fontId="0" postScript="HelveticaNeue">Helvetica Neue</Font-family>
+<Font-size>12</Font-size>
+<Face>0</Face>
+<Color>#7A6A52</Color>
+</CharacterStyle>
+</ExtendedAttributes>
+<Styles>
+<LocalCSS>
+self:normal .self&#10;{&#10;&#09;background-color: rgba(0%,0%,0%,0);&#10;&#09;border-top-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-top-style: none;&#10;&#09;border-top-width: 0pt;&#10;&#09;border-right-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-right-style: none;&#10;&#09;border-right-width: 0pt;&#10;&#09;border-bottom-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-bottom-style: none;&#10;&#09;border-bottom-width: 0pt;&#10;&#09;border-left-color: rgba(81.57%,75.29%,59.61%,1);&#10;&#09;border-left-style: none;&#10;&#09;border-left-width: 0pt;&#10;&#09;font-family: -fm-font-family(Helvetica Neue,HelveticaNeue);&#10;&#09;font-weight: normal;&#10;&#09;font-size: 12pt;&#10;&#09;color: rgba(47.84%,41.57%,32.16%,1);&#10;&#09;direction: ;&#10;&#09;text-align: left;&#10;&#09;-fm-text-vertical-align: center;&#10;}&#10;</LocalCSS>
+<ThemeName>com.filemaker.theme.classic</ThemeName></Styles>
+<DDRInfo>
+<Field name="Source_Line" id="15" repetition="1" maxRepetition="1" table="Apotheke"/>
+</DDRInfo>
+</FieldObj>
+</Object>
+</Layout></fmxmlsnippet>

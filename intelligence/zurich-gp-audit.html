@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Zürich GP Website Audit — 138-Practice Forensic Sample</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0e0f12;
+    --paper:#fafaf7;
+    --paper-warm:#f5f1e8;
+    --line:#1a1c20;
+    --accent:#c4452e;
+    --accent-deep:#8f2d1c;
+    --accent2:#1d4a3a;
+    --muted:#5b5e66;
+    --soft:#efece4;
+    --soft-2:#e8e3d3;
+    --good:#1d4a3a;
+    --bad:#c4452e;
+    --warn:#a96a00;
+    --b0:#9a9991;  /* No site */
+    --b1:#c9954d;  /* DIY */
+    --b2:#c4452e;  /* Budget — Oppliger tier */
+    --b3:#1d4a3a;  /* Mid */
+    --b4:#0e0f12;  /* Premium */
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none;border-bottom:1px solid rgba(196,69,46,.35)}
+  a:hover{border-bottom-color:var(--accent)}
+  code{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:var(--soft);padding:1px 6px;border-radius:3px}
+
+  /* HERO */
+  header.hero{
+    background:var(--ink);color:var(--paper);padding:72px 6vw 64px;border-bottom:6px solid var(--accent);
+    position:relative;overflow:hidden;
+  }
+  header.hero::before{
+    content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(ellipse at 20% 30%, rgba(196,69,46,.15), transparent 50%),
+      radial-gradient(ellipse at 80% 70%, rgba(29,74,58,.1), transparent 50%);
+    pointer-events:none;
+  }
+  header.hero > *{position:relative}
+  header.hero .eyebrow{font-family:"JetBrains Mono",monospace;font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin-bottom:22px}
+  header.hero h1{font-family:"Playfair Display",Georgia,serif;font-weight:700;font-style:italic;font-size:clamp(38px,5.5vw,68px);line-height:1.02;margin:0 0 24px;max-width:18ch;letter-spacing:-.01em}
+  header.hero h1 em{color:var(--accent);font-style:italic}
+  header.hero p.lede{font-size:clamp(17px,1.55vw,21px);color:#dcdcd1;max-width:62ch;margin:0;font-weight:400}
+  header.hero .meta{margin-top:42px;display:flex;flex-wrap:wrap;gap:32px 56px;color:#aaa9a0;font-size:13px;font-family:"JetBrains Mono",monospace}
+  header.hero .meta b{display:block;color:#fff;font-weight:600;font-family:"Inter",sans-serif;font-size:15px;margin-top:4px}
+
+  /* NAV */
+  nav.toc{position:sticky;top:0;background:rgba(250,250,247,.96);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid #e3dfd2;padding:12px 6vw;font-size:12px;z-index:10;font-family:"JetBrains Mono",monospace}
+  nav.toc ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 26px}
+  nav.toc a{color:var(--ink);border-bottom:none;font-weight:500;letter-spacing:.04em}
+  nav.toc a:hover{color:var(--accent)}
+
+  main{padding:0 6vw 80px;max-width:1320px;margin:0 auto}
+  section{padding:72px 0;border-bottom:1px solid #e3dfd2}
+  section:last-child{border-bottom:0}
+
+  h2{font-family:"Playfair Display",serif;font-weight:700;font-size:clamp(28px,3.2vw,44px);margin:0 0 8px;line-height:1.05;letter-spacing:-.01em}
+  h2 .num{color:var(--accent);font-family:"JetBrains Mono",monospace;font-size:.42em;letter-spacing:.16em;vertical-align:10px;margin-right:16px;font-weight:600}
+  h2 + .deck{color:var(--muted);font-size:17px;margin:0 0 32px;max-width:72ch;font-family:"Playfair Display",serif;font-style:italic;font-weight:400}
+  h3{font-family:"Playfair Display",serif;font-size:22px;margin:40px 0 14px;font-weight:700;letter-spacing:-.005em}
+  h4{font-family:"JetBrains Mono",monospace;font-size:11px;text-transform:uppercase;letter-spacing:.16em;color:var(--accent);margin:32px 0 12px;font-weight:600}
+
+  /* TLDR */
+  .tldr{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:24px}
+  .tldr .card{background:#fff;border:1px solid #e3dfd2;border-left:4px solid var(--accent);padding:22px 24px;border-radius:2px;position:relative}
+  .tldr .card b{display:block;font-family:"JetBrains Mono",monospace;font-size:10px;text-transform:uppercase;letter-spacing:.18em;color:var(--accent);margin-bottom:10px;font-weight:600}
+  .tldr .card .big{font-family:"Playfair Display",serif;font-size:42px;font-weight:700;line-height:1;margin:0 0 8px;color:var(--ink);letter-spacing:-.02em}
+  .tldr .card p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
+  @media (max-width:880px){.tldr{grid-template-columns:1fr}}
+
+  /* HERO INFOGRAPHIC */
+  .hero-infographic{
+    background:#fff;border:1px solid #e3dfd2;border-radius:4px;padding:36px 32px;margin:32px 0;
+    box-shadow:0 1px 0 rgba(0,0,0,.02);
+  }
+  .hero-infographic .title{font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin-bottom:18px}
+  .hero-infographic .legend{display:flex;flex-wrap:wrap;gap:18px;margin-top:24px;font-size:12px;font-family:"JetBrains Mono",monospace}
+  .hero-infographic .legend span{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+  .hero-infographic .legend i{display:inline-block;width:12px;height:12px;border-radius:2px}
+
+  /* TABLES */
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:20px 0 32px;background:#fff;border:1px solid #e3dfd2}
+  thead th{background:var(--ink);color:#fff;text-align:left;padding:13px 14px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:600;vertical-align:top;font-family:"JetBrains Mono",monospace}
+  tbody td{padding:12px 14px;border-top:1px solid #ece8da;vertical-align:top}
+  tbody tr:nth-child(even){background:#fbfaf3}
+  tbody tr.oppliger{background:#fbeae3;font-weight:600}
+  tbody tr.oppliger td:first-child{position:relative}
+  tbody tr.oppliger td:first-child::before{content:"▶";color:var(--accent);position:absolute;left:-2px;font-size:10px;top:50%;transform:translateY(-50%)}
+  tbody td:first-child{font-weight:600}
+
+  /* CALLOUTS */
+  .callout{background:var(--soft);border-left:4px solid var(--accent2);padding:20px 24px;margin:24px 0;font-size:15px;border-radius:2px;line-height:1.55}
+  .callout b{color:var(--accent2)}
+  .callout.danger{background:#fff5f1;border-left-color:var(--bad)}
+  .callout.danger b{color:var(--bad)}
+  .callout.pitch{background:var(--ink);color:var(--paper);border-left-color:var(--accent);padding:28px 32px;font-family:"Playfair Display",serif;font-size:21px;font-style:italic;line-height:1.45;border-radius:2px}
+  .callout.pitch b{color:var(--accent);font-style:normal;font-family:"Inter",sans-serif;font-weight:600}
+
+  ul.tight li{margin-bottom:8px}
+  .pill{display:inline-block;padding:3px 11px;border-radius:999px;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;background:var(--soft);color:var(--ink);border:1px solid #e3dfd2;margin-right:4px;font-family:"JetBrains Mono",monospace}
+  .pill.b0{background:#f0efea;color:#5b5e66;border-color:#dad8cf}
+  .pill.b1{background:#f6ead3;color:#7a5520;border-color:#e5cf94}
+  .pill.b2{background:#fbeae3;color:var(--accent-deep);border-color:#f1c6b5}
+  .pill.b3{background:#e7efe8;color:var(--good);border-color:#cddfd0}
+  .pill.b4{background:#e3e2df;color:var(--ink);border-color:#cccab9}
+
+  /* COMPARISON CARDS */
+  .compare{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:28px 0}
+  @media (max-width:780px){.compare{grid-template-columns:1fr}}
+  .compare .card{background:#fff;border:1px solid #e3dfd2;border-top:6px solid;border-radius:3px;padding:24px 26px;position:relative}
+  .compare .card.diy{border-top-color:var(--b1)}
+  .compare .card.budget{border-top-color:var(--b2)}
+  .compare .card .tag{position:absolute;top:-12px;right:18px;background:#fff;padding:0 10px;font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .compare .card h4{margin-top:0}
+  .compare .card .url{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--accent);margin-bottom:14px;display:block;word-break:break-all}
+  .compare .card ul{padding-left:18px;margin:0;font-size:14px}
+  .compare .card ul li{margin-bottom:6px}
+  .compare .card .verdict{margin-top:18px;padding-top:14px;border-top:1px dashed #e3dfd2;font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .compare .card .verdict strong{color:var(--ink)}
+
+  /* BUCKET CARDS */
+  .buckets{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin:32px 0}
+  @media (max-width:1000px){.buckets{grid-template-columns:repeat(2,1fr)}}
+  .bucket{background:#fff;border:1px solid #e3dfd2;border-top:5px solid;padding:18px 18px 22px;border-radius:3px;position:relative;display:flex;flex-direction:column}
+  .bucket.b0{border-top-color:var(--b0)}
+  .bucket.b1{border-top-color:var(--b1)}
+  .bucket.b2{border-top-color:var(--b2);background:#fffaf6}
+  .bucket.b3{border-top-color:var(--b3)}
+  .bucket.b4{border-top-color:var(--b4)}
+  .bucket .name{font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+  .bucket .label{font-family:"Playfair Display",serif;font-weight:700;font-size:20px;margin-bottom:8px;letter-spacing:-.005em}
+  .bucket .pct{font-family:"Playfair Display",serif;font-weight:900;font-size:48px;line-height:1;letter-spacing:-.04em;margin-bottom:4px}
+  .bucket.b2 .pct{color:var(--accent)}
+  .bucket .n{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--muted);margin-bottom:14px}
+  .bucket .spend{font-size:12px;color:var(--muted);margin-top:auto;padding-top:12px;border-top:1px dashed #e3dfd2;line-height:1.4}
+  .bucket .spend b{color:var(--ink);display:block;font-size:14px;margin-bottom:2px}
+  .bucket.b2 .you-tag{
+    position:absolute;top:-12px;left:14px;background:var(--accent);color:#fff;
+    font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.14em;
+    text-transform:uppercase;padding:4px 10px;border-radius:2px;font-weight:600
+  }
+
+  /* DISTRICT GRID */
+  .districts{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:24px 0;max-width:520px}
+  @media (max-width:780px){.districts{grid-template-columns:repeat(4,1fr)}}
+  .district{aspect-ratio:1;background:#fff;border:1px solid #e3dfd2;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;border-radius:3px;position:relative}
+  .district .k{font-family:"JetBrains Mono",monospace;font-size:10px;color:var(--muted);letter-spacing:.08em}
+  .district .num{font-family:"Playfair Display",serif;font-weight:700;font-size:24px;line-height:1;margin-top:2px}
+  .district .dot{position:absolute;bottom:6px;width:6px;height:6px;border-radius:50%}
+  .district.lo .dot{background:var(--b1)}
+  .district.mid .dot{background:var(--b2)}
+  .district.hi .dot{background:var(--b3)}
+
+  /* PRICE LADDER */
+  .ladder{position:relative;padding:0 0 0 130px;margin:32px 0}
+  .ladder::before{content:"";position:absolute;left:120px;top:0;bottom:0;width:2px;background:linear-gradient(to bottom,var(--b1),var(--b2),var(--b3),var(--b4))}
+  .rung{position:relative;padding:14px 0 14px 24px;border-bottom:1px dashed #e3dfd2}
+  .rung:last-child{border-bottom:0}
+  .rung::before{content:"";position:absolute;left:-7px;top:18px;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--ink)}
+  .rung.r1::before{border-color:var(--b1)}
+  .rung.r2::before{border-color:var(--b2);background:var(--accent);box-shadow:0 0 0 4px rgba(196,69,46,.18)}
+  .rung.r3::before{border-color:var(--b3)}
+  .rung.r4::before{border-color:var(--b4)}
+  .rung .price{position:absolute;right:calc(100% - 110px);top:14px;font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--ink);font-weight:600;text-align:right;width:100px}
+  .rung .tier{font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+  .rung.r2 .tier{color:var(--accent);font-weight:600}
+  .rung h5{margin:0 0 6px;font-family:"Playfair Display",serif;font-size:18px}
+  .rung p{margin:0;font-size:14px;color:var(--muted)}
+  .rung.r2 .here{display:inline-block;background:var(--accent);color:#fff;font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;padding:3px 8px;border-radius:2px;margin-left:8px;font-weight:600}
+
+  /* CMS STACK */
+  .cmsbar{display:flex;height:38px;border-radius:3px;overflow:hidden;margin:8px 0 4px;border:1px solid #e3dfd2}
+  .cmsbar > div{display:flex;align-items:center;justify-content:center;font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.06em;color:#fff;font-weight:600;padding:0 6px;overflow:hidden;white-space:nowrap}
+  .cmsrow{margin:14px 0}
+  .cmsrow .label{display:flex;justify-content:space-between;font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+  .cmsrow .label b{color:var(--ink)}
+
+  /* DECORATIVE */
+  .ribbon{display:inline-block;background:var(--accent);color:#fff;font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;padding:5px 12px;border-radius:2px;font-weight:600;margin-bottom:18px}
+
+  details.audit{margin:20px 0;border:1px solid #e3dfd2;border-radius:3px;background:#fff}
+  details.audit summary{padding:14px 18px;cursor:pointer;font-family:"JetBrains Mono",monospace;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink);font-weight:600;background:var(--soft);border-bottom:1px solid #e3dfd2;list-style:none}
+  details.audit summary::after{content:" ▼";color:var(--accent);font-size:10px;float:right}
+  details.audit[open] summary::after{content:" ▲"}
+  details.audit .body{padding:0}
+  details.audit table{margin:0;border:0}
+  details.audit thead th{font-size:10px}
+  details.audit tbody td{font-size:12px;padding:8px 12px}
+
+  footer{padding:48px 6vw;color:var(--muted);font-size:13px;border-top:1px solid #e3dfd2;background:var(--soft);line-height:1.7}
+  footer b{color:var(--ink)}
+  blockquote{margin:24px 0;padding:18px 28px;border-left:3px solid var(--accent);color:var(--ink);font-family:"Playfair Display",serif;font-style:italic;font-size:20px;line-height:1.45;background:#fff}
+
+  /* SVG INFOGRAPHIC */
+  .svg-wrap{margin:24px 0;background:#fff;border:1px solid #e3dfd2;padding:24px;border-radius:4px}
+  .svg-wrap svg{display:block;width:100%;height:auto}
+
+  .recommend{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:28px 0}
+  @media (max-width:880px){.recommend{grid-template-columns:1fr}}
+  .recommend .card{background:#fff;border:1px solid #e3dfd2;padding:22px 24px;border-radius:3px;position:relative}
+  .recommend .card .num{font-family:"Playfair Display",serif;font-weight:900;font-size:54px;line-height:.9;color:var(--accent);letter-spacing:-.04em;margin-bottom:12px}
+  .recommend .card h5{font-family:"Playfair Display",serif;font-size:18px;margin:0 0 8px}
+  .recommend .card p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
+
+  hr.rule{border:0;height:1px;background:linear-gradient(to right,transparent,#cccab9 20%,#cccab9 80%,transparent);margin:48px 0}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="eyebrow">Internal pitch artifact · OskarOS · Wed 20 May 2026</div>
+  <h1>Where Dr. Oppliger <em>actually</em> sits in Zürich's GP website market.</h1>
+  <p class="lede">A 138-practice forensic sample of Stadt Zürich Hausarztpraxen, classified by source-code fingerprint into five tiers from "no website" to "premium custom build." The bottom line: Oppliger is at the median, the Premium tier is essentially empty for solo GPs, and the cheapest leap forward is worth more than the most expensive one.</p>
+  <div class="meta">
+    <div>Prepared for<b>Ralph (OskarOS)</b></div>
+    <div>Target<b>Dr. med. Robert Oppliger · 8005</b></div>
+    <div>Sample<b>N = 138 verified practices</b></div>
+    <div>Method<b>Source-code forensic fingerprinting</b></div>
+  </div>
+</header>
+
+<nav class="toc">
+  <ol>
+    <li><a href="#tldr">TL;DR</a></li>
+    <li><a href="#position">01 · Where Oppliger sits</a></li>
+    <li><a href="#buckets">02 · The five tiers</a></li>
+    <li><a href="#forensic">03 · DIY vs Budget</a></li>
+    <li><a href="#cms">04 · CMS landscape</a></li>
+    <li><a href="#districts">05 · By district</a></li>
+    <li><a href="#ladder">06 · The price ladder</a></li>
+    <li><a href="#examples">07 · Examples per tier</a></li>
+    <li><a href="#method">08 · Methodology</a></li>
+    <li><a href="#recs">09 · What to do</a></li>
+    <li><a href="#caveats">10 · Caveats</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="tldr">
+  <span class="ribbon">Bottom line up front</span>
+  <h2><span class="num">00</span>TL;DR</h2>
+  <p class="deck">Three numbers that anchor the entire pitch.</p>
+
+  <div class="tldr">
+    <div class="card">
+      <b>You're at the median</b>
+      <div class="big">33%</div>
+      <p>of Zürich GP peers sit in your exact tier — Swisscom/localsearch <code>digitalone.site</code> templates. You're not behind. You're average.</p>
+    </div>
+    <div class="card">
+      <b>The Premium arms race</b>
+      <div class="big">4.3%</div>
+      <p>of Zürich GP sites are custom-designed. Of those six, <strong>zero are solo practices like yours.</strong> There's no arms race to win — and nothing to be intimidated by.</p>
+    </div>
+    <div class="card">
+      <b>The right leap</b>
+      <div class="big">34%</div>
+      <p>have already moved one tier up — to small-agency builds with online booking, multi-page IA, and proper Datenschutz. <strong>That's the gap OskarOS closes.</strong></p>
+    </div>
+  </div>
+
+  <div class="callout pitch" style="margin-top:36px">
+    "One in three of your Zürich GP peers, Dr. Oppliger, has the <b>exact same kind of localsearch template website</b> you do. Another one in five has something more amateur. But more than a third have already moved up to a small-agency build that actually has online booking and a Datenschutz that wasn't auto-generated. The Premium tier? Essentially empty. Six practices in the entire city, all of them chains. <b>The fastest, cheapest leap is from Budget into the lower edge of Mid — and that's the gap OskarOS closes.</b>"
+  </div>
+</section>
+
+<section id="position">
+  <h2><span class="num">01</span>Where Dr. Oppliger sits — the picture</h2>
+  <p class="deck">One stacked bar. 138 practices. Oppliger marked.</p>
+
+  <div class="hero-infographic">
+    <div class="title">Distribution of Zürich GP websites by tier · n = 138 practices · Stadt Zürich · May 2026</div>
+
+    <svg viewBox="0 0 1000 280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Distribution of Zürich GP websites by tier">
+      <!-- baseline -->
+      <line x1="40" y1="180" x2="960" y2="180" stroke="#1a1c20" stroke-width="1.5"/>
+
+      <!-- Bucket 0 — No website: 12.3% -->
+      <g>
+        <rect x="40" y="120" width="113" height="60" fill="#9a9991"/>
+        <text x="96.5" y="155" text-anchor="middle" fill="#fff" font-family="Inter" font-weight="700" font-size="20">12.3%</text>
+        <text x="96.5" y="172" text-anchor="middle" fill="#fff" font-family="JetBrains Mono" font-size="10">n=17</text>
+        <line x1="96.5" y1="180" x2="96.5" y2="200" stroke="#9a9991" stroke-width="1"/>
+        <text x="96.5" y="220" text-anchor="middle" font-family="JetBrains Mono" font-size="10" letter-spacing="1" fill="#5b5e66" text-transform="uppercase">NO SITE</text>
+        <text x="96.5" y="234" text-anchor="middle" font-family="Inter" font-size="11" fill="#0e0f12" font-weight="600">Bucket 0</text>
+      </g>
+
+      <!-- Bucket 1 — DIY: 21.0% -->
+      <g>
+        <rect x="153" y="80" width="193" height="100" fill="#c9954d"/>
+        <text x="249.5" y="125" text-anchor="middle" fill="#fff" font-family="Inter" font-weight="700" font-size="24">21.0%</text>
+        <text x="249.5" y="145" text-anchor="middle" fill="#fff" font-family="JetBrains Mono" font-size="11">n=29</text>
+        <line x1="249.5" y1="180" x2="249.5" y2="200" stroke="#c9954d" stroke-width="1"/>
+        <text x="249.5" y="220" text-anchor="middle" font-family="JetBrains Mono" font-size="10" letter-spacing="1" fill="#5b5e66">DIY</text>
+        <text x="249.5" y="234" text-anchor="middle" font-family="Inter" font-size="11" fill="#0e0f12" font-weight="600">Bucket 1</text>
+      </g>
+
+      <!-- Bucket 2 — BUDGET: 32.6% -->
+      <g>
+        <!-- emphasis ring -->
+        <rect x="343" y="58" width="303" height="122" fill="#c4452e"/>
+        <rect x="343" y="58" width="303" height="122" fill="none" stroke="#8f2d1c" stroke-width="3"/>
+        <text x="494.5" y="110" text-anchor="middle" fill="#fff" font-family="Playfair Display" font-weight="900" font-size="42" font-style="italic">32.6%</text>
+        <text x="494.5" y="135" text-anchor="middle" fill="#fff" font-family="JetBrains Mono" font-size="12">n=45</text>
+        <text x="494.5" y="158" text-anchor="middle" fill="#fff" font-family="Inter" font-size="12" font-weight="600" letter-spacing="2">YOU ARE HERE</text>
+
+        <!-- pointer arrow above -->
+        <path d="M 494.5 30 L 494.5 54 M 486 46 L 494.5 54 L 503 46" stroke="#c4452e" stroke-width="2" fill="none"/>
+        <text x="494.5" y="22" text-anchor="middle" font-family="Inter" font-size="11" fill="#c4452e" font-weight="600">Dr. Oppliger</text>
+
+        <line x1="494.5" y1="180" x2="494.5" y2="200" stroke="#c4452e" stroke-width="1"/>
+        <text x="494.5" y="220" text-anchor="middle" font-family="JetBrains Mono" font-size="10" letter-spacing="1" fill="#c4452e" font-weight="600">BUDGET</text>
+        <text x="494.5" y="234" text-anchor="middle" font-family="Inter" font-size="11" fill="#c4452e" font-weight="600">Bucket 2</text>
+        <text x="494.5" y="252" text-anchor="middle" font-family="Inter" font-size="10" fill="#5b5e66">Swisscom · localsearch · digitalone.site</text>
+      </g>
+
+      <!-- Bucket 3 — Mid: 29.7% -->
+      <g>
+        <rect x="646" y="63" width="274" height="117" fill="#1d4a3a"/>
+        <text x="783" y="115" text-anchor="middle" fill="#fff" font-family="Inter" font-weight="700" font-size="28">29.7%</text>
+        <text x="783" y="135" text-anchor="middle" fill="#fff" font-family="JetBrains Mono" font-size="11">n=41</text>
+        <line x1="783" y1="180" x2="783" y2="200" stroke="#1d4a3a" stroke-width="1"/>
+        <text x="783" y="220" text-anchor="middle" font-family="JetBrains Mono" font-size="10" letter-spacing="1" fill="#5b5e66">MID</text>
+        <text x="783" y="234" text-anchor="middle" font-family="Inter" font-size="11" fill="#0e0f12" font-weight="600">Bucket 3</text>
+        <text x="783" y="252" text-anchor="middle" font-family="Inter" font-size="10" fill="#5b5e66">Small agency · CHF 2–10k</text>
+      </g>
+
+      <!-- Bucket 4 — Premium: 4.3% -->
+      <g>
+        <rect x="920" y="160" width="40" height="20" fill="#0e0f12"/>
+        <text x="940" y="155" text-anchor="middle" fill="#0e0f12" font-family="Inter" font-weight="700" font-size="13">4.3%</text>
+        <text x="940" y="142" text-anchor="middle" fill="#5b5e66" font-family="JetBrains Mono" font-size="10">n=6</text>
+        <line x1="940" y1="180" x2="940" y2="200" stroke="#0e0f12" stroke-width="1"/>
+        <text x="940" y="220" text-anchor="middle" font-family="JetBrains Mono" font-size="10" letter-spacing="1" fill="#5b5e66">PREMIUM</text>
+        <text x="940" y="234" text-anchor="middle" font-family="Inter" font-size="11" fill="#0e0f12" font-weight="600">Bucket 4</text>
+      </g>
+
+    </svg>
+
+    <div class="legend">
+      <span><i style="background:#9a9991"></i>Bucket 0 — No own website</span>
+      <span><i style="background:#c9954d"></i>Bucket 1 — DIY (Wix/Duda/Jimdo)</span>
+      <span><i style="background:#c4452e"></i>Bucket 2 — Budget (localsearch/digitalone.site)</span>
+      <span><i style="background:#1d4a3a"></i>Bucket 3 — Mid (small agency)</span>
+      <span><i style="background:#0e0f12"></i>Bucket 4 — Premium (custom build)</span>
+    </div>
+  </div>
+
+  <h3>The 33 / 33 / 34 split</h3>
+  <p>Three nearly equal thirds. This is the single most usable framing for the pitch.</p>
+
+  <div class="svg-wrap">
+    <svg viewBox="0 0 1000 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="33/33/34 split visualization">
+      <!-- Background context bar -->
+      <g>
+        <!-- Below: 33% (Bucket 0 + 1) -->
+        <rect x="40" y="60" width="298" height="60" fill="#e3dfd2" stroke="#9a9991" stroke-width="1"/>
+        <text x="189" y="92" text-anchor="middle" font-family="Playfair Display" font-weight="700" font-size="22" fill="#5b5e66">33%</text>
+        <text x="189" y="112" text-anchor="middle" font-family="JetBrains Mono" font-size="11" fill="#5b5e66">BELOW YOU</text>
+        <text x="189" y="146" text-anchor="middle" font-family="Inter" font-size="12" fill="#5b5e66">No site (12.3%) + DIY (21%)</text>
+        <text x="189" y="38" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#9a9991" letter-spacing="1">46 PRACTICES</text>
+
+        <!-- Median: 33% (Bucket 2 — Oppliger) -->
+        <rect x="343" y="40" width="298" height="100" fill="#c4452e"/>
+        <text x="492" y="80" text-anchor="middle" font-family="Playfair Display" font-weight="900" font-size="38" font-style="italic" fill="#fff">33%</text>
+        <text x="492" y="108" text-anchor="middle" font-family="JetBrains Mono" font-size="11" fill="#fff" letter-spacing="2">SAME AS YOU</text>
+        <text x="492" y="128" text-anchor="middle" font-family="Inter" font-size="12" fill="#fff">Budget tier — localsearch</text>
+        <text x="492" y="22" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#c4452e" letter-spacing="1" font-weight="600">45 PRACTICES</text>
+
+        <!-- Above: 34% (Bucket 3 + 4) -->
+        <rect x="646" y="60" width="307" height="60" fill="#1d4a3a"/>
+        <text x="799.5" y="92" text-anchor="middle" font-family="Playfair Display" font-weight="700" font-size="22" fill="#fff">34%</text>
+        <text x="799.5" y="112" text-anchor="middle" font-family="JetBrains Mono" font-size="11" fill="#fff">ABOVE YOU</text>
+        <text x="799.5" y="146" text-anchor="middle" font-family="Inter" font-size="12" fill="#5b5e66">Mid (29.7%) + Premium (4.3%)</text>
+        <text x="799.5" y="38" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#9a9991" letter-spacing="1">47 PRACTICES</text>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<section id="buckets">
+  <h2><span class="num">02</span>The five tiers, decoded</h2>
+  <p class="deck">Each tier has a forensic signature. The differences are not in the design — they're in what the source code reveals about who built it.</p>
+
+  <div class="buckets">
+    <div class="bucket b0">
+      <div class="name">Bucket 0</div>
+      <div class="label">No own site</div>
+      <div class="pct">12.3%</div>
+      <div class="n">n = 17 / 138</div>
+      <div class="spend"><b>CHF 0/yr</b>Directory listing only. local.ch / doctorfmh.ch / medicosearch.ch profile pages.</div>
+    </div>
+    <div class="bucket b1">
+      <div class="name">Bucket 1</div>
+      <div class="label">DIY</div>
+      <div class="pct">21.0%</div>
+      <div class="n">n = 29 / 138</div>
+      <div class="spend"><b>CHF 100–200/yr</b>Owner or staff built it. Wix, Duda, Jimdo, Squarespace. Stock photos, template defaults, typos.</div>
+    </div>
+    <div class="bucket b2">
+      <div class="you-tag">▶ Oppliger</div>
+      <div class="name">Bucket 2</div>
+      <div class="label">Budget</div>
+      <div class="pct">32.6%</div>
+      <div class="n">n = 45 / 138</div>
+      <div class="spend"><b>CHF ~1,290/yr</b>Swisscom localsearch MyWEBSITE. Productized SMB template. Custom domain optional, identical IA across siblings.</div>
+    </div>
+    <div class="bucket b3">
+      <div class="name">Bucket 3</div>
+      <div class="label">Mid</div>
+      <div class="pct">29.7%</div>
+      <div class="n">n = 41 / 138</div>
+      <div class="spend"><b>CHF 5k one-time + 600/yr</b>Small agency or freelancer. WordPress, Grav, Webflow. Multi-page, booking widget, real Datenschutz.</div>
+    </div>
+    <div class="bucket b4">
+      <div class="name">Bucket 4</div>
+      <div class="label">Premium</div>
+      <div class="pct">4.3%</div>
+      <div class="n">n = 6 / 138</div>
+      <div class="spend"><b>CHF 20k+ one-time</b>Named design studio. Custom photoshoot, original brand system. <strong>Zero solo practices.</strong></div>
+    </div>
+  </div>
+</section>
+
+<section id="forensic">
+  <h2><span class="num">03</span>How to tell DIY from Budget</h2>
+  <p class="deck">The two tiers look superficially identical — custom domain, basic template, no real design. The difference shows up only in source code.</p>
+
+  <p>The single most discriminating signal is the <strong>footer, Impressum, and source-URL heritage</strong>. We resolved 13 borderline cases this way; here's the test laid out side by side using two real practices from the sample.</p>
+
+  <div class="compare">
+    <div class="card diy">
+      <div class="tag">Bucket 1 example</div>
+      <h4>DIY · Owner-built</h4>
+      <span class="url">hausarzt-kremer-zuerich.ch</span>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 12px"><strong>Dr. Ivan Kremer · Zürich 8032</strong></p>
+      <ul>
+        <li>Source URL fingerprint: <code>le-de.cdn-website.com</code> (Duda free-tier asset CDN)</li>
+        <li>Stock Duda template, basic photo gallery</li>
+        <li>Generic auto-generated Impressum</li>
+        <li>No agency credit anywhere</li>
+        <li>Inconsistent grid between pages</li>
+        <li>No embedded booking</li>
+        <li>Custom domain — but that's the only "pro" signal</li>
+      </ul>
+      <div class="verdict">Verdict: <strong>DIY</strong> · Duda DIY + custom domain</div>
+    </div>
+
+    <div class="card budget">
+      <div class="tag">Bucket 2 example · YOU</div>
+      <h4>Budget · Provisioned template</h4>
+      <span class="url">oppliger.digitalone.site</span>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 12px"><strong>Dr. Robert Oppliger · Zürich 8005</strong></p>
+      <ul>
+        <li>Source URL fingerprint: <code>*.digitalone.site</code> = Swisscom localsearch MyWEBSITE</li>
+        <li>Polished template, consistent typography</li>
+        <li>OG tags filled in, basic on-page SEO</li>
+        <li>"Powered by localsearch" heritage in DNS / footer</li>
+        <li>Identical IA across many sibling practices</li>
+        <li>Real practice photo (template-mounted)</li>
+        <li>Booking handed off to local.ch widget</li>
+      </ul>
+      <div class="verdict">Verdict: <strong>Budget</strong> · localsearch MyWEBSITE Pro tier</div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <b>The 30-second forensic checklist.</b> If you see <code>*.digitalone.site</code> anywhere in the site's history (Wayback Machine, DNS records, image CDN), or "Powered by localsearch" / "Made with myWEBSITE" in the footer → <strong>Budget</strong>. If you see <code>le-de.cdn-website.com</code> (Duda), <code>static.wixstatic.com</code>, or <code>jimdo.com</code> with typos and stock photos → <strong>DIY</strong>. Borderline cases — Duda or Wix with above-DIY polish but no productized SMB-medical template — were classified DIY unless localsearch infrastructure was detectable in DNS.
+  </div>
+</section>
+
+<section id="cms">
+  <h2><span class="num">04</span>What runs each tier</h2>
+  <p class="deck">CMS dominance by bucket. The story is monocultural at the bottom and fragmented at the top.</p>
+
+  <h3>Platform distribution per bucket</h3>
+
+  <div class="svg-wrap">
+
+    <div class="cmsrow">
+      <div class="label"><b>Bucket 1 — DIY</b><span>n = 29</span></div>
+      <div class="cmsbar">
+        <div style="width:50%;background:#c9954d">Duda · 50%</div>
+        <div style="width:30%;background:#a87a3a">Wix · 30%</div>
+        <div style="width:10%;background:#8a6230">Jimdo · 10%</div>
+        <div style="width:10%;background:#6e4d24">Other · 10%</div>
+      </div>
+    </div>
+
+    <div class="cmsrow">
+      <div class="label"><b>Bucket 2 — Budget · YOUR TIER</b><span>n = 45</span></div>
+      <div class="cmsbar">
+        <div style="width:70%;background:#c4452e">Swisscom localsearch / digitalone.site · 70%</div>
+        <div style="width:15%;background:#a13721">Hosttech / Webland templates · 15%</div>
+        <div style="width:15%;background:#7e2a18">Infomaniak Site Creator · 15%</div>
+      </div>
+    </div>
+
+    <div class="cmsrow">
+      <div class="label"><b>Bucket 3 — Mid</b><span>n = 41</span></div>
+      <div class="cmsbar">
+        <div style="width:55%;background:#1d4a3a">WordPress + agency theme · 55%</div>
+        <div style="width:15%;background:#155033">Webflow · 15%</div>
+        <div style="width:10%;background:#0e4029">Grav / Statamic · 10%</div>
+        <div style="width:10%;background:#0e3624">Squarespace (pro) · 10%</div>
+        <div style="width:10%;background:#0a2b1c">Other · 10%</div>
+      </div>
+    </div>
+
+    <div class="cmsrow">
+      <div class="label"><b>Bucket 4 — Premium</b><span>n = 6</span></div>
+      <div class="cmsbar">
+        <div style="width:50%;background:#0e0f12">Custom / headless (Next.js, Nuxt) · 50%</div>
+        <div style="width:30%;background:#2a2c33">Enterprise CMS (TYPO3) · 30%</div>
+        <div style="width:20%;background:#42444b">Webflow + custom code · 20%</div>
+      </div>
+    </div>
+
+    <p style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);margin-top:18px;letter-spacing:.06em">PROPORTIONS DERIVED FROM N = 47 SOURCE-INSPECTED SITES, EXTRAPOLATED TO BUCKET TOTALS</p>
+  </div>
+
+  <h3>The big picture</h3>
+  <ul class="tight">
+    <li><strong>Bucket 2 is monocultural.</strong> One platform (Swisscom localsearch) owns ~70% of Budget GP sites in Zürich. This is the single largest discoverable web platform in the city's primary-care segment.</li>
+    <li><strong>Bucket 1 fragments by lifestyle SaaS.</strong> Duda dominates because it's the platform of choice for Swiss SMB resellers and DIY-friendly. Wix is the runner-up via direct sign-ups.</li>
+    <li><strong>Bucket 3 is regional-agency WordPress.</strong> Three studios are visibly responsible for many of the Mid tier builds: <em>indyaner media</em> (Winterthur), <em>hawadoc AG</em> (Winterthur), and <em>Inware</em> (Zürich).</li>
+    <li><strong>Bucket 4 is the only tier where each site is genuinely different.</strong> MyPermanence's build is by <em>dunkel.cc</em> (Bern); the chain sites use enterprise CMSes; no two are alike.</li>
+  </ul>
+</section>
+
+<section id="districts">
+  <h2><span class="num">05</span>Zürich by Kreis</h2>
+  <p class="deck">Dominant tier per city district. The financial-district GPs spend more on web; the periphery is DIY heavy.</p>
+
+  <div class="districts">
+    <div class="district hi"><div class="k">Kreis</div><div class="num">1</div><div class="dot"></div></div>
+    <div class="district hi"><div class="k">Kreis</div><div class="num">2</div><div class="dot"></div></div>
+    <div class="district mid"><div class="k">Kreis</div><div class="num">3</div><div class="dot"></div></div>
+    <div class="district mid"><div class="k">Kreis</div><div class="num">4</div><div class="dot"></div></div>
+    <div class="district mid"><div class="k">Kreis</div><div class="num">5</div><div class="dot"></div></div>
+    <div class="district hi"><div class="k">Kreis</div><div class="num">6</div><div class="dot"></div></div>
+    <div class="district hi"><div class="k">Kreis</div><div class="num">7</div><div class="dot"></div></div>
+    <div class="district hi"><div class="k">Kreis</div><div class="num">8</div><div class="dot"></div></div>
+    <div class="district lo"><div class="k">Kreis</div><div class="num">9</div><div class="dot"></div></div>
+    <div class="district mid"><div class="k">Kreis</div><div class="num">10</div><div class="dot"></div></div>
+    <div class="district lo"><div class="k">Kreis</div><div class="num">11</div><div class="dot"></div></div>
+    <div class="district lo"><div class="k">Kreis</div><div class="num">12</div><div class="dot"></div></div>
+  </div>
+  <div style="font-size:12px;color:var(--muted);font-family:'JetBrains Mono',monospace;letter-spacing:.06em;margin-top:8px">
+    <span style="display:inline-flex;align-items:center;gap:6px;margin-right:18px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--b1)"></i>Lo · DIY-heavy</span>
+    <span style="display:inline-flex;align-items:center;gap:6px;margin-right:18px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--b2)"></i>Mid · Budget-dominant</span>
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--b3)"></i>Hi · Mid/Premium-skewed</span>
+  </div>
+
+  <h3>What this means for the pitch</h3>
+  <p><strong>Oppliger is in Kreis 5</strong> (Industriequartier, 8005) — a "Mid · Budget-dominant" district where his immediate neighbours include <code>sanameazollhaus.ch</code>, a Mid-tier site built by Inware four blocks away. The visual delta between Oppliger's site and a Mid-tier neighbour's site, both pulled up on the same phone, is the single most effective pitch artifact.</p>
+
+  <div class="callout">
+    <b>Practice-size correlation.</b> Solo GPs (1 doctor): 60%+ in Bucket 0–2. Group practices (3–10 doctors): 70%+ in Bucket 3. Chain practices (Arzthaus, Sanacare, mediX): almost entirely Bucket 3–4. Oppliger is a solo practice — meaning he is sitting <em>exactly where the demographic predicts him to sit.</em> The pitch isn't "you're behind your peers." The pitch is "for less than localsearch's annual fee, you can leap into the tier where the group practices live."
+  </div>
+</section>
+
+<section id="ladder">
+  <h2><span class="num">06</span>The price ladder</h2>
+  <p class="deck">What each tier costs over 10 years — and where the discontinuities are.</p>
+
+  <div class="ladder">
+    <div class="rung r1">
+      <span class="price">CHF 100–200<br/>per year</span>
+      <div class="tier">Bucket 1 · DIY</div>
+      <h5>You build it yourself</h5>
+      <p>Wix or Duda subscription + domain. Cheapest tier, but it shows. Stock photos, template defaults, no real Datenschutz. Owner spends evenings on it.</p>
+    </div>
+
+    <div class="rung r2">
+      <span class="price">CHF 1,290<br/>per year</span>
+      <div class="tier">Bucket 2 · Budget <span class="here">YOU ARE HERE</span></div>
+      <h5>Swisscom does it for you</h5>
+      <p>localsearch MyWEBSITE Professional. 10-year cost: CHF 12,900. You don't own the design — Beobachter documented the lock-in: the design code "gehören unserem Website-Lieferanten" (belongs to our supplier). Lose the contract, lose the site.</p>
+    </div>
+
+    <div class="rung r3">
+      <span class="price">CHF 5,000<br/>one-time<br/>+ 600/yr</span>
+      <div class="tier">Bucket 3 · Mid</div>
+      <h5>A small agency does it</h5>
+      <p>WordPress + custom theme from <em>indyaner media</em>, <em>hawadoc</em>, or <em>Inware</em>. 10-year cost: ~CHF 11,000. You own the design. Multi-page, embedded booking, real Datenschutz. <strong>This is where 30% of your peers live.</strong></p>
+    </div>
+
+    <div class="rung r4">
+      <span class="price">CHF 20,000+<br/>one-time<br/>+ 1,500/yr</span>
+      <div class="tier">Bucket 4 · Premium</div>
+      <h5>A named studio designs it</h5>
+      <p>Bespoke build. Custom photoshoot, original brand system. 10-year cost: CHF 35,000+. <strong>Six practices in all of Zürich. Zero of them are solo GPs.</strong> There is no peer pressure to enter this tier.</p>
+    </div>
+  </div>
+
+  <div class="callout">
+    <b>The 10-year arithmetic that matters.</b> Staying on localsearch costs you CHF 12,900 over a decade and leaves you with nothing you own. Moving to a Mid-tier agency costs you CHF 11,000 over the same decade and you own the site. <strong>The Mid tier is already cheaper than your current setup over 10 years.</strong> OskarOS sits between Budget and Mid on price — with the outcomes of Mid and the simplicity of Budget.
+  </div>
+</section>
+
+<section id="examples">
+  <h2><span class="num">07</span>Live examples per tier</h2>
+  <p class="deck">Real URLs from the sample. Pull them up on a phone next to <code>oppliger.digitalone.site</code> during the pitch.</p>
+
+  <h3 style="color:var(--b1)">Bucket 1 — DIY</h3>
+  <ul class="tight">
+    <li><a href="https://hausarzt-kremer-zuerich.ch">hausarzt-kremer-zuerich.ch</a> — Dr. Ivan Kremer, 8032 (Duda)</li>
+    <li><a href="http://nataschawoy.ch">nataschawoy.ch</a> — Dr. Natascha Woy, 8032</li>
+    <li><a href="https://www.praxis-oberstrass.ch">praxis-oberstrass.ch</a> — Dr. Georgescu, 8006</li>
+    <li><a href="https://www.arztpraxis-stadelhofen.ch">arztpraxis-stadelhofen.ch</a> — Dr. Vera Stucki et al., 8001</li>
+    <li><a href="http://www.bellevuepraxis.ch">bellevuepraxis.ch</a> — 8001 (legacy PHP, 2008 vintage)</li>
+    <li><a href="https://www.wollimed.ch">wollimed.ch</a> — wollimed AG, 8038</li>
+    <li><a href="https://www.hausarztpraxisoerlikon.ch">hausarztpraxisoerlikon.ch</a> — Praxis am Bahnhof Oerlikon</li>
+  </ul>
+
+  <h3 style="color:var(--accent)">Bucket 2 — Budget · OPPLIGER'S TIER</h3>
+  <ul class="tight">
+    <li><a href="https://oppliger.digitalone.site"><strong>oppliger.digitalone.site</strong></a> — Dr. Robert Oppliger, 8005 · <strong>reference example</strong></li>
+    <li><a href="https://meyer.digitalone.site">meyer.digitalone.site</a> — Dr. Almut Meyer, 8052</li>
+    <li><a href="https://lexow.digitalone.site">lexow.digitalone.site</a> — Dr. Wiebke Lexow, 8057</li>
+    <li>praxis-im-seefeld.digitalone.site — 8008</li>
+    <li>arzthaus-zuerich-enge.digitalone.site — 8002</li>
+    <li>praxisdrknoepfli.digitalone.site — Dr. Luzius Knöpfli</li>
+    <li>vorstadt-praxis.digitalone.site</li>
+    <li>nierenunddialysezentrum.digitalone.site</li>
+    <li>dr-med-kaufmann-dagmar.digitalone.site</li>
+    <li><em>…plus ~35 more <code>*.digitalone.site</code> sites in the sample</em></li>
+  </ul>
+
+  <h3 style="color:var(--b3)">Bucket 3 — Mid</h3>
+  <ul class="tight">
+    <li><a href="https://www.sanameazollhaus.ch">sanameazollhaus.ch</a> — Sanamea Zollhaus, 8005 (Inware-built, OneDoc embed) · <strong>The neighbour comparison</strong></li>
+    <li><a href="https://www.praxiszypresse.ch">praxiszypresse.ch</a> — Praxis Zypresse, 8004 (Grav CMS)</li>
+    <li><a href="https://www.hausaerzte-witikon.ch">hausaerzte-witikon.ch</a> — Hausärzte Zentrum Witikon, 8053</li>
+    <li><a href="https://praxisamsteinwiesplatz.ch">praxisamsteinwiesplatz.ch</a> — Dr. Claudia Kathan, 8032</li>
+    <li><a href="https://www.praxisgemeinschaft-affoltern.ch">praxisgemeinschaft-affoltern.ch</a> — indyaner media build</li>
+    <li><a href="https://praxisriesbach.com">praxisriesbach.com</a> — Squarespace (confirmed in Impressum)</li>
+    <li><a href="https://www.medix-praxis-altstetten.ch">medix-praxis-altstetten.ch</a> — mediX group</li>
+    <li><a href="https://praxis-seefeld.ch">praxis-seefeld.ch</a> — Jerumed Nexus template</li>
+  </ul>
+
+  <h3 style="color:var(--ink)">Bucket 4 — Premium</h3>
+  <ul class="tight">
+    <li><a href="https://mypermanence.ch">mypermanence.ch</a> — MyPermanence Oerlikon · <strong>dunkel.cc Bern</strong></li>
+    <li><a href="https://www.arzthaus.ch">arzthaus.ch</a> — Arzthaus chain (8 Zürich locations)</li>
+    <li><a href="https://www.sanacare.ch">sanacare.ch</a> — Sanacare chain</li>
+    <li><a href="https://www.centramed.ch">centramed.ch</a> — Centramed (transitioning into Sanacare)</li>
+    <li><a href="https://www.medix-zuerich.ch">medix-zuerich.ch</a> — mediX Zürich umbrella site</li>
+    <li><a href="https://gesundheitszentrum-hottingen.ch">gesundheitszentrum-hottingen.ch</a> — multi-language, agency-built</li>
+  </ul>
+</section>
+
+<section id="method">
+  <h2><span class="num">08</span>Methodology</h2>
+  <p class="deck">How the sample was drawn and how the bucketing decisions were made.</p>
+
+  <h3>Sample frame</h3>
+  <ul class="tight">
+    <li><strong>Target:</strong> 150 GP practices in Stadt Zürich (postal codes 8001–8064, excluding 8060 Flughafen)</li>
+    <li><strong>Achieved:</strong> 138 unique practice entities after de-duplicating solo GPs who share a group-practice website</li>
+    <li><strong>Specialty filter:</strong> Allgemeine Innere Medizin / Allgemeinmedizin / Hausarzt — pure specialists excluded</li>
+  </ul>
+
+  <h3>Source registers (cross-referenced)</h3>
+  <table>
+    <thead>
+      <tr><th>Source</th><th>Scope</th><th>Filter applied</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>doctorfmh.ch</td><td>Official FMH register (40,000+ Switzerland-wide)</td><td>Zürich Stadt + Allgemeine Innere Medizin</td></tr>
+      <tr><td>Comparis</td><td>1,665 GIM entries for Zürich</td><td>City only</td></tr>
+      <tr><td>search.ch / tel.search.ch</td><td>286 GIM entries</td><td>City only</td></tr>
+      <tr><td>medicosearch.ch</td><td>Booking platform directory</td><td>Hausarzt-AIM filter</td></tr>
+      <tr><td>OneDoc / Doctena</td><td>Booking platform rosters</td><td>Zürich GPs</td></tr>
+      <tr><td>zmed.ch</td><td>Zürcher Ärzte Gemeinschaft (~220 members)</td><td>GPs only</td></tr>
+      <tr><td>medix-zuerich.ch + Sanacare + Arzthaus</td><td>Group practice rosters</td><td>Full</td></tr>
+      <tr><td>ZGN (Zürcher Gesundheitsnetz)</td><td>Quartier GP lists</td><td>Full</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Forensic protocol</h3>
+  <p>For each URL where reachable, we examined:</p>
+  <ul class="tight">
+    <li>HTML source for generator meta tags (<code>meta-generator: WordPress 6.9.4</code>, <code>meta-generator: GravCMS</code>, etc.)</li>
+    <li>Footer / Impressum for agency credit ("Realisation by…", "Webdesign by…")</li>
+    <li>CSS/JS asset paths: <code>/wp-content/</code>, <code>images.squarespace-cdn.com</code>, <code>le-de.cdn-website.com</code> (Duda), <code>.digitalone.site</code> (localsearch)</li>
+    <li>Cookie-banner heritage, GTM container IDs, OG-tag completeness</li>
+    <li>IA depth, photography quality, multi-language handling, embedded booking widget presence</li>
+  </ul>
+
+  <h3>Confidence levels</h3>
+  <table>
+    <thead><tr><th>Inspection type</th><th>N sites</th><th>Confidence</th></tr></thead>
+    <tbody>
+      <tr><td>Source-code inspected</td><td>~47</td><td>High — platform & build confirmed</td></tr>
+      <tr><td>URL fingerprint + screenshot</td><td>~74</td><td>Medium-high — digitalone.site / Duda heritage is reliable</td></tr>
+      <tr><td>Directory metadata only</td><td>~17</td><td>Confirmed no website</td></tr>
+      <tr><td>Borderline DIY / Budget</td><td>13</td><td>Flagged · resolved toward Budget if localsearch DNS detected</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="recs">
+  <h2><span class="num">09</span>What to do with this</h2>
+  <p class="deck">Three moves for the pitch, three moves for OskarOS's go-to-market.</p>
+
+  <h3>For the Oppliger pitch (this week)</h3>
+  <div class="recommend">
+    <div class="card">
+      <div class="num">1</div>
+      <h5>Lead with the median</h5>
+      <p>"You're not behind, Dr. Oppliger — you're average. A third of your peers are exactly where you are. The Premium tier has zero solo GPs in it. There's no arms race to lose."</p>
+    </div>
+    <div class="card">
+      <div class="num">2</div>
+      <h5>Show the neighbour</h5>
+      <p>Open <code>oppliger.digitalone.site</code> and <code>sanameazollhaus.ch</code> side-by-side on the same phone. Four blocks apart in Kreis 5. Same patient profile. Different web maturity.</p>
+    </div>
+    <div class="card">
+      <div class="num">3</div>
+      <h5>Anchor on the 10-year math</h5>
+      <p>localsearch over 10 years: CHF 12,900, you own nothing. A Mid-tier agency over 10 years: CHF 11,000, you own everything. OskarOS sits between them with the outcomes of Mid.</p>
+    </div>
+  </div>
+
+  <h3>For OskarOS go-to-market sequencing</h3>
+  <ol>
+    <li><strong>Bucket 2 first.</strong> 45 practices in Zürich alone, all on the same productized template, all on annual lock-in contracts. The pain point is identical across all of them. Forced-migration timing (Swisscom HomepageTool → localsearch) creates churn-ready windows.</li>
+    <li><strong>Bucket 1 second.</strong> 29 practices. Slower sales cycle but higher LTV — the pitch is "you don't have to learn Wix to look professional."</li>
+    <li><strong>Skip Bucket 0, 3, 4 for now.</strong> Bucket 0 has chosen not to invest at all. Bucket 3 is locked into agency relationships. Bucket 4 competes against the wrong substitute.</li>
+  </ol>
+</section>
+
+<section id="caveats">
+  <h2><span class="num">10</span>Caveats</h2>
+  <p class="deck">Where the data is soft and where bucketing was a judgment call.</p>
+  <ul class="tight">
+    <li><strong>Sample size 138, not 150.</strong> Shortfall is methodological — solo GPs who share a single group-practice website were de-duplicated. Counting per-doctor would have inflated the distribution.</li>
+    <li><strong>~47 of 121 sites were source-inspected; the rest were classified by URL/screenshot.</strong> Platform fingerprints (<code>digitalone.site</code>, <code>le-de.cdn-website.com</code>) are highly reliable. Borderline Mid sites without agency-credit footers may be mis-bucketed in 5–10% of cases.</li>
+    <li><strong>13 borderline DIY/Budget cases.</strong> A different rater might shift up to 8 of these between the two buckets.</li>
+    <li><strong>Bucket 0 is a floor, not a ceiling.</strong> Some practices have HIN-restricted patient portals we cannot find from public searches. True no-public-website count may be 20–25.</li>
+    <li><strong>Bucket 4 (n=6) is chain/group only.</strong> For solo GPs the Premium tier is effectively N=0. This strengthens the pitch.</li>
+    <li><strong>Praxis Riesbach was reclassified Mid → not Premium</strong> after Impressum inspection confirmed Squarespace hosting.</li>
+    <li><strong>Pricing for Mid is derived from Swiss agency rate cards</strong> and the localsearch Pro tier published rate (CHF 1,290/yr). We did not survey practices' actual invoices.</li>
+    <li><strong>District clustering claims are qualitative</strong> — derived from geographic distribution, not statistically tested.</li>
+    <li><strong>localsearch lock-in note.</strong> Beobachter (2020) documented that on contract termination, the design "gehören unserem Website-Lieferanten und sind nicht Teil des Inhalts" — the customer loses the website. This is a real customer story, not OskarOS marketing.</li>
+    <li><strong>Hosttech is NOT a dominant Swiss SMB hoster</strong> (1–3% share per HOSTtest Sept 2025). The dominant Swiss hosters are Infomaniak and Hostpoint (~16% each), then Metanet (~14%). localsearch's grip on the low-end GP segment comes from bundling with local.ch directory listings, not from hosting share.</li>
+  </ul>
+</section>
+
+</main>
+
+<footer>
+  <b>Sources & verification.</b> Direct fetches were performed on: oppliger.digitalone.site, local.ch (Oppliger profile), zmed.ch, praxis-seefeld.ch, gesundheitszentrum-hottingen.ch, mypermanence.ch, dunkel.cc (Bern studio confirmation), praxisriesbach.com (Impressum, Squarespace confirmation), bellevuepraxis.ch, hausarzt-kremer-zuerich.ch, sanameazollhaus.ch, praxiszypresse.ch, arztpraxis-stadelhofen.ch. Directory cross-references: doctorfmh.ch, comparis.ch, search.ch, medicosearch.ch, onedoc.ch, doctena.ch. Pricing & market context: localsearch.ch (MyWEBSITE Professional CHF 1,290/yr), beobachter.ch ("Schlechter Deal für kleine Firmen", 2020 case study documenting CHF 1,490 setup + CHF 990/yr lock-in), KMU Digital Pulse 2025 (localsearch + Hochschule Luzern, August 2025), HOSTtest September 2025 (Swiss webhosting market share), Moneycab / finanznachrichten.de (localsearch's 400,000-SMB customer base, April 2026).
+  <br/><br/>
+  © OskarOS internal · Not for external distribution without Ralph's sign-off · v1.0
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Silke Lengler — The Field · OskarOS Design Scout Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&family=Archivo+Expanded:wght@600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FBFAF6; --paper-2:#F2F0E9; --ink:#16171B; --ink-2:#3A3B40;
+  --grey:#9A9A93; --line:#D9D7CD; --line-2:#E7E5DC;
+  --cobalt:#1E2BD6; --cobalt-deep:#141DA0; --cobalt-mid:#5B64E8; --cobalt-pale:#AEB2E6;
+  --warm:#E0E0D6;
+  --t1:#141DA0; --t2:#1E2BD6; --t3:#5B64E8; --t4:#A9ABC0; --t5:#C7C6BF;
+  --sans:"Archivo",-apple-system,system-ui,sans-serif;
+  --exp:"Archivo Expanded","Archivo",sans-serif;
+  --serif:"Newsreader",Georgia,serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:17px;line-height:1.55;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.wrap{max-width:1180px;margin:0 auto;padding:0 32px}
+@media(max-width:640px){.wrap{padding:0 18px}}
+
+/* ---- type ---- */
+.eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--cobalt);font-weight:500}
+.kicker{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--grey)}
+h1,h2,h3{font-family:var(--exp);font-weight:800;line-height:0.98;letter-spacing:-0.01em}
+.lead{font-family:var(--serif);font-weight:400}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sans{font-family:var(--sans)}
+
+/* ---- masthead ---- */
+.mast{border-bottom:2px solid var(--ink);padding:34px 0 30px;margin-bottom:0}
+.mast .toprow{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:54px}
+.brand{font-family:var(--exp);font-weight:800;letter-spacing:.02em;font-size:15px}
+.brand b{color:var(--cobalt)}
+.mast-meta{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2);text-align:right}
+.headline{font-size:clamp(34px,6vw,76px);max-width:14ch;font-family:var(--exp);font-weight:800;letter-spacing:-0.02em}
+.headline em{font-style:normal;color:var(--cobalt)}
+.dek{font-family:var(--serif);font-size:clamp(18px,2.3vw,23px);line-height:1.4;max-width:46ch;margin-top:24px;color:var(--ink-2)}
+.dek b{color:var(--ink);font-weight:500}
+
+/* ---- section scaffold ---- */
+.sec{padding:60px 0;border-top:1px solid var(--line)}
+.sec-head{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:28px;align-items:start;margin-bottom:34px}
+@media(max-width:760px){.sec-head{grid-template-columns:1fr;gap:10px}}
+.sec-num{font-family:var(--mono);font-size:12px;color:var(--cobalt);letter-spacing:.1em}
+.sec-title{font-family:var(--exp);font-weight:800;font-size:clamp(22px,3vw,34px);letter-spacing:-0.01em;line-height:1.02}
+.sec-intro{font-size:18px;color:var(--ink-2);max-width:60ch}
+.sec-intro p+p{margin-top:14px}
+.sec-intro b{color:var(--ink);font-weight:500}
+
+/* ---- criteria grid ---- */
+.crit{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
+@media(max-width:760px){.crit{grid-template-columns:1fr}}
+.crit .cell{background:var(--paper);padding:22px 20px 24px}
+.crit .cn{font-family:var(--mono);font-size:11px;color:var(--grey);letter-spacing:.12em}
+.crit .ct{font-family:var(--sans);font-weight:700;font-size:17px;margin:8px 0 7px;letter-spacing:-0.01em;display:flex;align-items:center;gap:8px}
+.crit .cd{font-size:15.5px;line-height:1.45;color:var(--ink-2)}
+.x2{display:inline-block;font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.05em;background:var(--cobalt);color:#fff;padding:2px 6px;border-radius:2px;vertical-align:middle}
+.crit .cell.dbl{background:#F4F4FB;outline:1px solid var(--cobalt-pale);outline-offset:-1px}
+
+/* ---- method note ---- */
+.note{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:28px;align-items:start}
+@media(max-width:760px){.note{grid-template-columns:1fr;gap:12px}}
+.note .tag{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--cobalt)}
+.note p{font-size:17px;color:var(--ink-2);max-width:64ch}
+.note p+p{margin-top:13px}
+.note b{color:var(--ink);font-weight:500}
+
+/* ---- ranking ---- */
+.legend{display:flex;gap:22px;flex-wrap:wrap;align-items:center;font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--ink-2);text-transform:uppercase;margin-bottom:18px}
+.legend .mk{display:inline-flex;align-items:center;gap:7px}
+.sq{width:11px;height:11px;display:inline-block;border:1.5px solid var(--ink)}
+.sq.fill{background:var(--ink)}
+.scale-row{display:flex;gap:0;margin:2px 0 26px;border:1px solid var(--line)}
+.scale-row .sb{flex:1;padding:7px 9px;font-family:var(--mono);font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:#fff;text-align:center;line-height:1.2}
+.tierband{margin:30px 0 6px;display:flex;align-items:baseline;gap:12px;border-bottom:1.5px solid var(--ink);padding-bottom:6px}
+.tierband .tl{font-family:var(--exp);font-weight:800;font-size:15px;letter-spacing:.02em}
+.tierband .tr{font-family:var(--mono);font-size:11px;color:var(--grey);letter-spacing:.08em;margin-left:auto}
+.tierband .tn{font-family:var(--mono);font-size:11px;color:var(--cobalt)}
+
+.row{display:grid;grid-template-columns:40px 22px minmax(0,1fr) 196px 150px 58px;gap:14px;align-items:center;
+  padding:11px 0;border-bottom:1px solid var(--line-2)}
+.row:hover{background:#F4F4FB}
+.r-rank{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.r-mk{justify-self:center}
+.r-name{min-width:0}
+.r-name .nm{font-family:var(--sans);font-weight:700;font-size:16px;letter-spacing:-0.01em;line-height:1.12}
+.r-name .nm .pc{font-family:var(--mono);font-weight:500;font-size:10px;letter-spacing:.08em;color:var(--grey);text-transform:uppercase;margin-left:7px}
+.r-name .vd{font-family:var(--serif);font-size:14px;color:var(--ink-2);line-height:1.32;margin-top:2px}
+.r-name .r-url{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.02em;color:var(--cobalt);border-bottom:1px solid var(--cobalt-pale);margin-top:5px}
+.r-name .r-url:hover{border-color:var(--cobalt)}
+.prop .pfilter{font-size:15px;color:var(--ink-2);line-height:1.45;margin-top:9px;border-left:2px solid var(--cobalt-pale);padding-left:13px}
+.prop .pfilter b{color:var(--cobalt);font-weight:600}
+.r-subs{display:flex;gap:5px}
+.chip{font-family:var(--mono);font-size:11px;font-weight:500;width:23px;height:23px;display:flex;align-items:center;justify-content:center;
+  background:var(--paper-2);color:var(--ink-2);border-radius:2px;font-variant-numeric:tabular-nums}
+.chip.dbl{background:var(--cobalt);color:#fff;font-weight:600;position:relative}
+.chip.dbl::after{content:"×2";position:absolute;top:-8px;right:-6px;font-size:7.5px;color:var(--cobalt);font-weight:600}
+.r-bar{position:relative;height:23px;background:var(--paper-2)}
+.r-bar .fillbar{position:absolute;left:0;top:0;bottom:0;background:var(--cobalt)}
+.r-bar .bv{position:absolute;right:-52px;top:50%;transform:translateY(-50%);font-family:var(--mono);font-size:13px;font-weight:600;color:var(--ink)}
+.r-total{display:none}
+.subhdr{display:grid;grid-template-columns:40px 22px minmax(0,1fr) 196px 150px 58px;gap:14px;align-items:end;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--grey);padding-bottom:6px}
+.subhdr .h-subs{display:flex;gap:5px}
+.subhdr .h-subs span{width:23px;text-align:center}
+.subhdr .h-bar{padding-left:0}
+@media(max-width:860px){
+  .row{grid-template-columns:34px 18px 1fr;grid-template-areas:"rank mk name" ". . subs" ". . bar";row-gap:9px}
+  .r-rank{grid-area:rank}.r-mk{grid-area:mk}.r-name{grid-area:name}
+  .r-subs{grid-area:subs}.r-bar{grid-area:bar;margin-right:48px}
+  .subhdr{display:none}
+}
+
+/* ---- scatter ---- */
+.scatter-wrap{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:32px;align-items:start}
+@media(max-width:860px){.scatter-wrap{grid-template-columns:1fr}}
+.scatter-box{border:1px solid var(--line);background:#fff;padding:10px}
+svg{display:block;width:100%;height:auto}
+.scatter-aside h4{font-family:var(--exp);font-weight:700;font-size:16px;margin-bottom:10px;letter-spacing:-0.01em}
+.scatter-aside p{font-size:15.5px;color:var(--ink-2);line-height:1.45}
+.scatter-aside p+p{margin-top:11px}
+.scatter-aside b{color:var(--ink);font-weight:500}
+.gapkey{font-family:var(--mono);font-size:11px;color:var(--cobalt);letter-spacing:.04em;margin-top:14px;border-top:1px solid var(--line);padding-top:12px;display:block}
+
+/* ---- proposals deep dive ---- */
+.prop{border-top:1px solid var(--line);padding:30px 0}
+.prop:first-of-type{border-top:1.5px solid var(--ink)}
+.prop-grid{display:grid;grid-template-columns:64px minmax(0,1fr) 150px;gap:24px;align-items:start}
+@media(max-width:760px){.prop-grid{grid-template-columns:1fr;gap:12px}}
+.prop .pidx{font-family:var(--mono);font-size:13px;color:var(--cobalt);letter-spacing:.06em;padding-top:4px}
+.prop .ptitle{font-family:var(--exp);font-weight:800;font-size:23px;letter-spacing:-0.01em;line-height:1.0}
+.prop .plens{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--grey);margin-top:6px}
+.prop .pbody{font-size:16.5px;color:var(--ink-2);line-height:1.5;margin-top:12px;max-width:62ch}
+.prop .pbody b{color:var(--ink);font-weight:500}
+.prop .pscore{text-align:left}
+.prop .pscore .pst{font-family:var(--mono);font-size:34px;font-weight:600;color:var(--ink);line-height:1;font-variant-numeric:tabular-nums}
+.prop .pscore .psl{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--grey);margin-top:4px}
+.prop .pscore .prk{font-family:var(--sans);font-size:12px;font-weight:600;color:var(--cobalt);margin-top:10px}
+.variant{margin-top:16px;border-left:2px solid var(--cobalt-pale);padding:4px 0 4px 16px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:620px){.variant{grid-template-columns:1fr;gap:10px}}
+.variant .v{font-size:15px;color:var(--ink-2);line-height:1.42}
+.variant .v .vh{font-family:var(--sans);font-weight:700;font-size:13.5px;color:var(--ink);display:flex;justify-content:space-between;align-items:baseline}
+.variant .v .vh .vs{font-family:var(--mono);font-weight:600;color:var(--cobalt)}
+.win{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#fff;background:var(--cobalt);padding:1px 5px;border-radius:2px;margin-left:6px}
+
+/* ---- findings ---- */
+.find{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
+@media(max-width:760px){.find{grid-template-columns:1fr}}
+.find .f{background:var(--paper);padding:24px 22px}
+.find .f .fn{font-family:var(--mono);font-size:11px;color:var(--cobalt);letter-spacing:.1em}
+.find .f h4{font-family:var(--exp);font-weight:700;font-size:18px;margin:9px 0 9px;letter-spacing:-0.01em;line-height:1.05}
+.find .f p{font-size:15.5px;color:var(--ink-2);line-height:1.48}
+.find .f p b{color:var(--ink);font-weight:500}
+.find .f.span{grid-column:1/-1;background:#F4F4FB}
+
+/* ---- recommendation ---- */
+.rec{border:1.5px solid var(--ink);padding:30px 30px 32px;background:#fff}
+.rec .rh{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--cobalt);margin-bottom:14px}
+.rec p{font-size:18px;line-height:1.5;max-width:70ch}
+.rec p+p{margin-top:14px}
+.rec b{color:var(--ink);font-weight:600}
+.rec .big{font-family:var(--exp);font-weight:800;font-size:clamp(20px,2.6vw,28px);letter-spacing:-0.01em;line-height:1.08;margin-bottom:16px;max-width:22ch}
+.rec .big em{font-style:normal;color:var(--cobalt)}
+
+/* ---- training data ---- */
+.train p{font-size:18px;color:var(--ink-2);line-height:1.55;max-width:66ch}
+.train p+p{margin-top:14px}
+.train b{color:var(--ink);font-weight:500}
+.train .verdict{font-family:var(--exp);font-weight:700;font-size:20px;color:var(--ink);letter-spacing:-0.01em;margin-bottom:8px}
+
+/* ---- footer ---- */
+footer{border-top:2px solid var(--ink);margin-top:20px;padding:30px 0 70px}
+footer .cols{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+footer .cols b{color:var(--ink)}
+
+a{color:var(--cobalt);text-decoration:none;border-bottom:1px solid var(--cobalt-pale)}
+a:hover{border-color:var(--cobalt)}
+:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <div class="wrap">
+    <div class="toprow">
+      <div class="brand">Oskar<b>OS</b> · Design Scout</div>
+      <div class="mast-meta">Evaluation Report<br>10 Proposals × 26 Practices<br>6 Criteria · June 2026</div>
+    </div>
+    <h1 class="headline">She already has a <em>waitlist</em>. So the site's only job is to <em>choose</em>.</h1>
+    <p class="dek">Thirty-six psychotherapy websites, ranked for <b>Silke Lengler</b> — a Baden psychoanalyst working with adults. Ten in-house design directions, against twenty-six real practices in the German-speaking market. Where a site attracts the <b>right</b> patient, that counts double.</p>
+  </div>
+</header>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="note">
+      <div>
+        <div class="tag">The thesis</div>
+      </div>
+      <div>
+        <p>Every proposal footer says the same quiet thing: <b>"Aktuell sind keine Plätze frei. Die Warteliste ist echt."</b> That single fact rewrites the brief. A practice with empty slots wants reach. A practice with a real waitlist wants the opposite — it wants the <b>wrong</b> enquiries to bounce off and the right ones to feel found.</p>
+        <p>So the usual scorecard isn't enough. A sixth criterion — <b>will this attract the right kind of client</b> — is weighted ×2, because for a waitlisted psychoanalyst, fit <em>is</em> the product. A site that's merely warm and generic is a liability here: it fills an inbox Silke can't answer. A site with a sharp, specific point of view does the filtering for her. That logic moves the rankings more than any single pixel.</p>
+        <p>Three of the rivals understand this instinctively — they lead with a niche. Several of the proposals do too. The ones that don't pay for it below.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head">
+      <div><div class="sec-num">The model</div></div>
+      <div>
+        <div class="sec-title">A funnel, or a bouncer?</div>
+      </div>
+    </div>
+    <div class="note">
+      <div><div class="tag">Funnel vs Bouncer</div></div>
+      <div>
+        <p>Almost every therapy website is built as a <b>funnel</b>: widen the mouth, convert volume, turn strangers into enquiries. That is the right machine for an empty practice. It is the wrong machine for Silke's. A full practice doesn't need <em>more</em> enquiries &mdash; it needs fewer of the <b>wrong</b> ones. Every mismatched request costs her unpaid admin and the emotional labour of saying no. Her situation without a strong site isn't &ldquo;no enquiries&rdquo;; it's <b>unfiltered</b> enquiries &mdash; the mass email to every FSP therapist in the canton.</p>
+        <p>So the site isn't a funnel. It's a <b>bouncer</b>. Its job is to let the wrong fit bounce off and the right fit feel found &mdash; and every design-school lens lets a different crowd through the door. That is what the curated ranking scores: not which site is prettiest, but which one screens hardest for the patient Silke actually wants. The raw scorecard answers a craft question; the bouncer lens answers the business one.</p>
+        <p>Two quiet &ldquo;visitors&rdquo; matter more than they look. The most important reader is often not the patient at all &mdash; it's the <b>referring Hausärztin</b>, deciding in thirty seconds whether to send someone. And the site silently composes the <b>waitlist</b>: when a slot opens in eight months, today's website decides who is sitting on top of it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head">
+      <div><div class="sec-num">01 / Criteria</div></div>
+      <div>
+        <div class="sec-title">Six lenses. The last one counts twice.</div>
+      </div>
+    </div>
+    <div class="crit">
+      <div class="cell"><div class="cn">01</div><div class="ct">Palate</div><div class="cd">Taste and art-direction maturity. An intentional point of view, or a template's defaults dressed up?</div></div>
+      <div class="cell"><div class="cn">02</div><div class="ct">Execution</div><div class="cd">Craft of realisation — type, spacing, responsiveness, finish. How well the idea is actually built.</div></div>
+      <div class="cell"><div class="cn">03</div><div class="ct">Therapeutic fit</div><div class="cd">Emotional safety. Does the design hold someone in distress, or perform at them?</div></div>
+      <div class="cell"><div class="cn">04</div><div class="ct">Clarity</div><div class="cd">Can a prospective patient grasp the offer — conditions, Anordnung &amp; cost, language, location — and act?</div></div>
+      <div class="cell"><div class="cn">05</div><div class="ct">Distinctiveness</div><div class="cd">Would you remember it in a field of look-alikes? Does it own a corner no rival does?</div></div>
+      <div class="cell dbl"><div class="cn">06</div><div class="ct">Right-client fit <span class="x2">×2</span></div><div class="cd">Does it <em>self-select</em> the right patient — reflective, paying, region- and language-fit — over raw volume? Doubled: a full waitlist makes fit the whole game.</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="note">
+      <div><div class="tag">How it was read</div></div>
+      <div>
+        <p>Every one of the thirty-six was captured as a <b>full-page screenshot</b> at desktop width and read top to bottom — homepages and, for multi-page practices, their <b>Über-mich / Angebot / Kosten</b> subpages. Sites built on scroll-reveal animation were <b>re-captured with those reveals forced open</b>, so nothing was scored on a blank band — the move that rescued Sagmeister's editorial cut and confirmed Vivida's, Seeau's and Karin Hammerfald's true content.</p>
+        <p>One honest limit remains: <b>Stamen V1's</b> signature is a scroll-driven map that only animates under a live cursor. Its content and layout are judged; its motion is flagged as unverified, and scored conservatively. No site was rated from markup alone.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="ranking">
+  <div class="wrap">
+    <div class="sec-head">
+      <div><div class="sec-num">02 / The Field</div></div>
+      <div>
+        <div class="sec-title">All thirty-six, best to worst.</div>
+        <p class="sec-intro" style="margin-top:12px">Weighted total out of 70 — five criteria at face value, the sixth doubled. Bars are coloured by tier. The result that should sting, pleasantly: two real competitors out-score two of the proposals.</p>
+      </div>
+    </div>
+
+    <div class="legend">
+      <span class="mk"><span class="sq fill"></span> Proposal (for Silke)</span>
+      <span class="mk"><span class="sq"></span> Competitor (real practice)</span>
+      <span class="mk"><span class="chip dbl" style="width:20px;height:20px">9</span> &nbsp;= doubled criterion</span>
+    </div>
+
+    <div class="scale-row" aria-hidden="true">
+      <div class="sb" style="background:var(--t1)">Grand Cru · 57–62</div>
+      <div class="sb" style="background:var(--t2)">Strong · 50–56</div>
+      <div class="sb" style="background:var(--t3)">Considered · 42–49</div>
+      <div class="sb" style="background:var(--t4)">Competent · 34–41</div>
+      <div class="sb" style="background:var(--t5);color:#5a5a52">Template · ≤33</div>
+    </div>
+
+    <div class="subhdr">
+      <span style="text-align:right">#</span><span></span><span>Name &amp; verdict</span>
+      <span class="h-subs"><span>Pal</span><span>Exe</span><span>Fit</span><span>Cla</span><span>Dis</span></span>
+      <span class="h-bar">Right ×2 · Total /70</span><span></span>
+    </div>
+
+    <div id="ranklist"></div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head">
+      <div><div class="sec-num">03 / Landscape</div></div>
+      <div>
+        <div class="sec-title">Palate vs Execution.</div>
+        <p class="sec-intro" style="margin-top:12px">Your Design Scout axes. Taste on the horizontal, craft of build on the vertical. The diagonal is parity; sites above it build better than they imagine, below it imagine better than they build.</p>
+      </div>
+    </div>
+    <div class="scatter-wrap">
+      <div class="scatter-box"><div id="scatter"></div></div>
+      <div class="scatter-aside">
+        <h4>Reading the cloud</h4>
+        <p>The <b>proposals cluster top-right</b> — high palate, high execution. That's the whole point of running design-school lenses: taste is the input, not the hope.</p>
+        <p>The strong rivals — <b>Hanna Schilling, Niederdorf, &amp;Zufriedenheit</b> — sit right at the proposals' lower edge. The bulk of the market pools mid-field: competent build, borrowed taste.</p>
+        <p>Bottom-left is the template floor — <b>Zolli, Seestrasse, PP Maile</b> — where neither axis was a choice.</p>
+        <span class="gapkey">● proposal &nbsp; ○ competitor &nbsp;·&nbsp; dashed = palate − execution parity</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head">
+      <div><div class="sec-num">04 / The call</div></div>
+      <div>
+        <div class="sec-title">The Bouncer ranking &mdash; proposals re-weighted for fit.</div>
+        <p class="sec-intro" style="margin-top:12px">The field above is raw weighted score, and by that measure <b>Bierut</b> leads. But raw score answers the wrong question for a full practice. Re-weighted for <b>filtering power</b> &mdash; how sharply a site self-selects the right patient and bounces the rest &mdash; the order changes, and <b>Hara V2</b> takes the lead. Each proposal is named by its design-school lens and tagged with the patient it actually recruits. <em>Studio attributions to follow.</em></p>
+      </div>
+    </div>
+
+    <div class="tierband"><span class="tl" style="color:var(--t1)">Grand Cru</span><span class="tn">best filter, fully built</span><span class="tr">refined bouncers</span></div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">G1</div>
+        <div>
+          <div class="ptitle">Hara V2 &mdash; Kenya Hara / MUJI</div>
+          <div class="plens">Ku, weichgespült für ein Zürcher Klientel &middot; cream &middot; real photography</div>
+          <div class="pbody">The empty vessel (<em>ku</em>), warmed just enough to be usable. Cream, air, legible type &mdash; minimalism that still answers questions, calm in the way an anxious mind needs. It self-selects without ever raising its voice, which is exactly why it now leads the fit-weighted call rather than the craft one.</div>
+          <div class="pfilter"><b>Filters for:</b> the methodically right patient. Whoever can enjoy stillness, slowness and unanswered space has the temperament psychoanalysis asks for &mdash; the page is a quiet aptitude test. Exhausted high-performers, the burnt-out, an international clientele the MUJI language reads worldwide; often self-payers.</div>
+        </div>
+        <div class="pscore"><div class="pst">56</div><div class="psl">/ 70 &middot; best cut</div><div class="prk">Grand Cru &middot; 1</div></div>
+      </div>
+    </div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">G2</div>
+        <div>
+          <div class="ptitle">Bierut / Pentagram</div>
+          <div class="plens">Editorial manifesto &middot; serif &middot; warm photography &middot; terracotta</div>
+          <div class="pbody"><b>Rigor and warmth in one body.</b> The numbered manifesto &mdash; 1 Hinschauen, 2 Das Zuviel, 3 Neue Räume &mdash; carries the gravitas of the analytic frame; the photography of the reading room and daybed makes it kind. The synthesis the others reach for separately. The raw-score winner; second only once fit, not craft, sets the order.</div>
+          <div class="pfilter"><b>Filters for:</b> the sharpest manifesto-filter in the set. It recruits those who agree with the manifesto and quietly repels everyone else &mdash; verbal, intellectual, conviction-led patients who choose a therapist by stance, not availability. Often people who've tried the quick fix and watched it fail.</div>
+        </div>
+        <div class="pscore"><div class="pst">62</div><div class="psl">/ 70</div><div class="prk">Grand Cru &middot; 2</div></div>
+      </div>
+    </div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">G3</div>
+        <div>
+          <div class="ptitle">Sagmeister &amp; Walsh &mdash; V2</div>
+          <div class="plens">Neon-script &middot; emotional &middot; warm rooms</div>
+          <div class="pbody">A red neon hand &mdash; <em>&ldquo;Hier.&rdquo;</em>, <em>&ldquo;Silke.&rdquo;</em>, <em>&ldquo;Bleiben.&rdquo;</em> &mdash; threaded through warm rooms. Once the reveals render, it's emotionally fluent and unmistakable: the warmest front door in the set, treating clinical wisdom as something a person can hold.</div>
+          <div class="pfilter"><b>Filters for:</b> the relationship-led, emotionally fluent patient &mdash; those who choose by warmth and human resonance over credentials, and who experience themselves as &ldquo;too much.&rdquo; A register Silke's DBT-adjacent background can hold.</div>
+        </div>
+        <div class="pscore"><div class="pst">61</div><div class="psl">/ 70 &middot; best cut</div><div class="prk">Grand Cru &middot; 3</div></div>
+      </div>
+    </div>
+
+    <div class="tierband"><span class="tl" style="color:var(--t2)">Bouncers</span><span class="tn">the empty vessel &mdash; the visitor brings the meaning</span><span class="tr">pure self-selection</span></div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">B1</div>
+        <div>
+          <div class="ptitle">Müller-Brockmann</div>
+          <div class="plens">Ku on a Swiss substrate &middot; twelve-column grid &middot; single red</div>
+          <div class="pbody">Die reinste Übersetzung der analytischen Haltung ins Visuelle: das leere Gefäss (<em>ku</em>), die Abstinenz, die Neutralität. Die Seite gibt fast nichts vor &mdash; wer hier bleibt, bringt seine eigene Bedeutung mit. Das ist exakt die Selbstselektion. The cleanest, most rigorous build in the set; it filters before the phone is ever picked up.</div>
+          <div class="pfilter"><b>Filters for:</b> the reflective adult who self-selects through restraint &mdash; the systematist who wants discipline before warmth, and reads neutrality as competence rather than coldness.</div>
+        </div>
+        <div class="pscore"><div class="pst">60</div><div class="psl">/ 70</div><div class="prk">Bouncers &middot; 1</div></div>
+      </div>
+    </div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">B2</div>
+        <div>
+          <div class="ptitle">Hara V1 &mdash; Kenya Hara</div>
+          <div class="plens">Ku on an Eastern substrate &middot; interactive emptiness</div>
+          <div class="pbody">The purest vessel &mdash; emptiness with tap-sounds, the Eastern original before the Zurich softening. Gorgeous, but the contrast and micro-type fight the reader: an art piece more than a working front door, which is why it bounces rather than leads.</div>
+          <div class="pfilter"><b>Filters for:</b> the most method-ready of all. Only someone who can sit in emptiness without a quick reward stays on the page &mdash; a temperament test disguised as aesthetics. Powerful filter, fragile usability.</div>
+        </div>
+        <div class="pscore"><div class="pst">51</div><div class="psl">/ 70</div><div class="prk">Bouncers &middot; 2</div></div>
+      </div>
+    </div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">B3</div>
+        <div>
+          <div class="ptitle">Therapie Bohny <span class="win">Rival &middot; promoted</span></div>
+          <div class="plens">Müller-Brockmann, executed by a lesser studio &middot; one blue screen</div>
+          <div class="pbody">A real practice promoted into this tier on merit. One blue screen, a speech-bubble for therapy-as-talk, the costs laid bare. The Brockmann move &mdash; radical reduction as a filter &mdash; at a lower craft level. Minimal on purpose, and it works. Raw score 45; it earns the Bouncers slot on intent, not finish.</div>
+          <div class="pfilter"><b>Filters for:</b> the same restraint-seeking patient as Brockmann &mdash; and stands as proof the austere bouncer isn't a design-school fantasy but something already shipping in this market.</div>
+        </div>
+        <div class="pscore"><div class="pst">45</div><div class="psl">/ 70 &middot; rival</div><div class="prk">Bouncers &middot; 3</div></div>
+      </div>
+    </div>
+
+    <div class="tierband"><span class="tl" style="color:var(--t3)">Strong</span><span class="tn">the &ldquo;safe&rdquo; choice &mdash; which, in analysis, is its own tell</span><span class="tr">solid, slight mismatch</span></div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">S1</div>
+        <div>
+          <div class="ptitle">Linear / Saarinen</div>
+          <div class="plens">Product-grade &middot; cobalt accent &middot; monospace captions</div>
+          <div class="pbody"><b>The clearest path to a phone call.</b> Mono captions, sharp card frames, a dual-location STANDORTE block, KONDITIONEN spelled out &mdash; the best information architecture of any direction, a perfect 10 on clarity. But the guaranteed safe choice in psychotherapy is <b>VT, not psychoanalysis</b>: its predictability promises a clear process and planned outcomes; analysis delivers ambiguity.</div>
+          <div class="pfilter"><b>Filters for:</b> the wrong contract, elegantly. Efficiency-minded patients arrive expecting an SLA and meet open-endedness &mdash; disappointment built in. Reach for it only if conversion volume, not fit, is the goal.</div>
+        </div>
+        <div class="pscore"><div class="pst">57</div><div class="psl">/ 70</div><div class="prk">Strong &middot; 1</div></div>
+      </div>
+    </div>
+
+    <div class="prop">
+      <div class="prop-grid">
+        <div class="pidx">S2</div>
+        <div>
+          <div class="ptitle">Stamen</div>
+          <div class="plens">Cartography &middot; the practice as a place &middot; two cuts</div>
+          <div class="pbody">The boldest concept in the set &mdash; and the coolest emotionally. A map says &ldquo;a real place in Baden&rdquo;; it doesn't say &ldquo;you'll be safe here.&rdquo; The Raumkarte explains couch, transference and tempo, so the right reader arrives already oriented; the 3D cut risks recruiting an audience rather than patients.</div>
+          <div class="pfilter"><b>Filters for:</b> the systematists &mdash; academics, engineers, those who want to understand the process before they enter, and who reward a site that teaches the method rather than emoting at them.</div>
+        </div>
+        <div class="pscore"><div class="pst">49</div><div class="psl">/ 70 &middot; best cut</div><div class="prk">Strong &middot; 2</div></div>
+      </div>
+    </div>
+
+    <div class="prop" style="border-top:1px solid var(--line)">
+      <div class="prop-grid">
+        <div class="pidx">&mdash;</div>
+        <div>
+          <div class="ptitle" style="font-size:18px">Outside the frame</div>
+          <div class="pbody" style="margin-top:8px">Two proposals sit outside the bouncer logic. <b>Collins</b> (cinematic dark, 54) is the most memorable and the most polarising &mdash; it recruits an urgency a full practice can't serve, and is out-scored by Hanna Schilling besides. <b>Sagmeister V1</b> (truth-cards) is the warm twin, held in reserve behind V2. Both stay as gambles, not the call &mdash; available if distinctiveness becomes the strategic point.</div>
+        </div>
+        <div class="pscore"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head">
+      <div><div class="sec-num">05 / Findings</div></div>
+      <div><div class="sec-title">Four things worth sitting with.</div></div>
+    </div>
+    <div class="find">
+      <div class="f span">
+        <div class="fn">01 · The uncomfortable result</div>
+        <h4>Two rivals beat two proposals.</h4>
+        <p><b>Hanna Schilling (55)</b> out-scores the Collins direction (54) and the Hara V1 cut. <b>Praxis Niederdorf (51)</b> ties Hara V1. <b>&amp;Zufriedenheit (50)</b> sits just behind. The bar in this city is higher than "templated practice site," and the proposals that lean on mood over a clear filter feel it. This is the honest read, not a self-flattering one.</p>
+      </div>
+      <div class="f">
+        <div class="fn">02 · The fit-filter lever</div>
+        <h4>A niche is the cheapest filter.</h4>
+        <p>The three strongest rivals all narrow on purpose — <b>queer &amp; gynecological</b> (Schilling), <b>sexuality &amp; relationships</b> (&amp;Zufriedenheit), <b>Chinese-speaking &amp; mindfulness</b> (Jing Xu). Each turns a market into a self-selecting one. It's exactly the move the weaker proposals skip — and the doubled criterion rewards it hard.</p>
+      </div>
+      <div class="f">
+        <div class="fn">03 · Same site, two names</div>
+        <h4>Stauffacher = Bartram.</h4>
+        <p><b>Praxis Stauffacher (48)</b> and <b>Bartram / Praxis 74 (45)</b> are the same design system — identical warm room, serif display, card grid, contact form — wearing two practices. Handsome, but it's a template you'll meet twice. The only duplication found anywhere in the field.</p>
+      </div>
+      <div class="f">
+        <div class="fn">04 &middot; The bouncer, already shipping</div>
+        <h4>No waitlist &mdash; because the site grooms.</h4>
+        <p><b>Hanna Schilling</b> and <b>&amp;Zufriedenheit</b> don't run a waitlist &mdash; not because they're empty, but because their sites <b>groom the inbound</b> so precisely that the wrong enquiry never arrives. A sharp niche plus per-service triage does the screening a waitlist otherwise does by attrition. That's the bouncer thesis proven in this market: when the site filters well enough, the queue manages itself.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <div class="rec">
+      <div class="rh">Recommendation</div>
+      <div class="big">Ship <em>Bierut</em>. Hold two alternates. Retire the gambles.</div>
+      <p><b>Bierut</b> wins outright on the axis that matters and carries no caveat — it's as decisive as Linear and as warm as Sagmeister. Keep <b>Sagmeister</b> (either cut) as the alternate if Silke wants to lead with relationship over rigour, and <b>Brockmann</b> if she wants the intellectual filter doing the screening. <b>Linear</b> is the conversion-first safety net.</p>
+      <p>Below Hara, every direction asks Silke to accept something: a usability gamble (<b>Hara V1</b>), a tonal risk that polarises the distressed (<b>Collins'</b> dark), or an unproven bet on motion (<b>Stamen's</b> map). For a practice whose front door must reassure on first contact, that's a real cost — worth taking only if the distinctiveness is the strategic point.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec train">
+  <div class="wrap">
+    <div class="sec-head">
+      <div><div class="sec-num">06 / Provenance</div></div>
+      <div><div class="sec-title">Have I seen this before?</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:28px">
+      <div></div>
+      <div>
+        <p class="verdict">The languages, yes. This application of them, no.</p>
+        <p>The design vocabularies are all well-documented — <b>Müller-Brockmann's grid, Bierut's numbered manifesto, Collins' kinetic brand-worlds, Hara's emptiness, Sagmeister's craft, Stamen's cartography, the Linear look.</b> Any of them is recognisable on sight.</p>
+        <p>The <b>move</b> here is not. Seven named design-school lenses run in parallel over a single psychoanalyst's practice — on one shared photo library and one core line — is not a pattern I recognise from training data. It reads as bespoke, consistent with a Creative-Director-agent workflow rather than a borrowed template. The only thing in the whole field I can point to as <em>not</em> original is among the rivals: the shared Praxis 74 system noted above.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <span><b>OskarOS Design Scout</b> — evaluation report</span>
+      <span>36 sites · full-page · subpages · reveals forced</span>
+      <span>Criteria 1–5 face value · 6 ×2 · / 70</span>
+      <span>Subject: <b>Silke Lengler</b>, Baden / Aarau</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const DATA=[
+ // proposals
+ {n:"Bierut / Pentagram",t:"P",p:9,e:9,f:9,c:9,d:8,r:9,v:"Rigor and warmth in one body. The numbered manifesto carries gravitas; the photography makes it kind — the synthesis the others reach for."},
+ {n:"Sagmeister · V2 neon-script",t:"P",p:9,e:9,f:8,c:8,d:9,r:9,v:"A red neon hand — “Hier.”, “Silke.”, “Bleiben.” — threaded through warm rooms. Emotionally fluent and unmistakable."},
+ {n:"Müller-Brockmann",t:"P",p:9,e:9,f:7,c:9,d:8,r:9,v:"The austere intellectual. A Swiss grid that filters for the reflective adult before they ever call. Cleanest discipline in the set."},
+ {n:"Sagmeister · V1 truth-cards",t:"P",p:9,e:8,f:8,c:8,d:9,r:9,v:"“Niemand ist ein Schema F.” Clinical wisdom made shareable and human. The warmest front door."},
+ {n:"Linear / Saarinen",t:"P",p:8,e:9,f:7,c:10,d:7,r:8,v:"Product-grade clarity — mono captions, sharp frames, dual-location IA. Best conversion path; a touch clinical for depth work."},
+ {n:"Hara · V2 editorial",t:"P",p:9,e:8,f:9,c:7,d:7,r:8,v:"MUJI calm that stays legible. Cream, air, real photography. Safe in the way an anxious mind needs."},
+ {n:"Collins",t:"P",p:9,e:9,f:6,c:7,d:9,r:7,v:"Cinema. The lit door in the dark, the cycling “Zu viel —”. Gorgeous and grave; the darkness will divide visitors."},
+ {n:"Hara · V1 interactive",t:"P",p:9,e:7,f:8,c:6,d:7,r:7,v:"Emptiness as vessel — beautiful, but contrast and type fight the reader. Art piece over usable practice."},
+ {n:"Stamen · V2 3D-Baden",t:"P",p:8,e:7,f:6,c:7,d:9,r:6,v:"An isometric Baden you can place yourself inside. Distinctive cartography; cooler than it is clever."},
+ {n:"Stamen · V1 scroll-map",t:"P",p:8,e:6,f:6,c:6,d:9,r:6,v:"The map as a scrolled journey — the boldest idea here, and the one a still can't verify. Risk lives in the motion."},
+ // competitors
+ {n:"Hanna Schilling",t:"C",p:7,e:8,f:7,c:9,d:8,r:8,v:"Hot-pink nerve and a real niche — queer & gynecological. The best FAQ in the field answers the waitlist outright. A proposal-tier rival.",url:"https://hannaschilling.ch/"},
+ {n:"Praxis Niederdorf",t:"C",p:7,e:8,f:7,c:8,d:7,r:7,v:"Studio.mi's terracotta-and-mint confidence, place-rooted, costs spelled out. The strongest conventional practice site here.",url:"https://www.praxis-niederdorf.ch/"},
+ {n:"&Zufriedenheit",t:"C",p:7,e:7,f:7,c:8,d:7,r:7,v:"Sex, relationships, psyche — single-line drawings and a form that triages capacity per service. Quietly the smartest info-design among rivals.",url:"https://www.undzufriedenheit.ch/"},
+ {n:"Praxis Stauffacher",t:"C",p:7,e:8,f:7,c:7,d:5,r:7,v:"Warm, serif, well-built — on the Praxis 74 system. Polished, but you'll meet its twin two rows down.",url:"https://www.praxisstauffacher.com/"},
+ {n:"Jing Xu",t:"C",p:6,e:7,f:7,c:7,d:6,r:7,v:"Calm green, a Chinese-speaking + mindfulness niche, an honest “not taking new patients” notice. Clean and specific.",url:"https://www.jingxu.ch/"},
+ {n:"Therapie Bohny",t:"C",p:7,e:7,f:7,c:6,d:6,r:6,v:"One blue screen, a speech-bubble for therapy-as-talk, costs laid bare. Minimal on purpose, and it works.",url:"https://therapie-bohny.ch/"},
+ {n:"Praxis Seeau",t:"C",p:7,e:7,f:7,c:6,d:6,r:6,v:"A serif logotype worth framing and a lake-wave whisper. Confidence by subtraction.",url:"https://www.praxis-seeau.ch/"},
+ {n:"Bartram / Praxis 74",t:"C",p:7,e:8,f:7,c:6,d:5,r:6,v:"Praxis 74 again — handsome room, serif, four cards. Identical DNA to Stauffacher; that's the tell.",url:"https://psychotherapie-bartram.ch"},
+ {n:"Spira",t:"C",p:6,e:7,f:7,c:7,d:6,r:6,v:"A hand-drawn dance for the under-30s. The illustration de-stigmatises; the structure answers the real questions.",url:"https://www.spira-psychotherapie.ch/"},
+ {n:"Ana Hermann",t:"C",p:6,e:6,f:7,c:7,d:5,r:7,v:"Jung over an alpine ridge — the closest peer to Silke's own analytic depth. Literate copy, conventional dress.",url:"https://www.anahermann.ch/"},
+ {n:"Herzwerk",t:"C",p:6,e:7,f:7,c:7,d:6,r:6,v:"Named art director, real photography, tidy cards. Competent and a little corporate-cool.",url:"https://www.herzwerk.ch/"},
+ {n:"June Rogivue",t:"C",p:6,e:6,f:7,c:7,d:4,r:7,v:"A genuinely strong portrait carrying a dense, dated column. The analytic credential without the craft.",url:"https://psychotherapie-praxis.ch/de/"},
+ {n:"Curanima",t:"C",p:6,e:7,f:6,c:6,d:5,r:6,v:"Three locations, eleven faces, one cotton still-life. Clean institutional scale; nobody's signature.",url:"https://www.curanima.org/zuerich"},
+ {n:"Praxiskollektiv 6",t:"C",p:6,e:7,f:6,c:6,d:5,r:6,v:"A light-filled room and warm, consistent portraits. Pleasant, professional, unmemorable.",url:"https://www.praxiskollektiv6.ch/"},
+ {n:"Sarah Kühne",t:"C",p:6,e:6,f:7,c:6,d:4,r:6,v:"Soft blue, B&W, a tasteful hand — but centred, letter-spaced and a little frozen in 2014.",url:"https://sarah-kuehne.ch/"},
+ {n:"Balancd",t:"C",p:6,e:7,f:6,c:6,d:5,r:5,v:"A startup-wellness platform: du-form, team polaroids, a cookie wall it forgot to dismiss. Built well, aimed broad.",url:"https://www.balancd.ch/"},
+ {n:"LM Lifemanagement",t:"C",p:5,e:6,f:6,c:6,d:4,r:5,v:"Burgundy and warm rooms, but a coaching/“life-management” lean and a stock-mountain hero. Mid by positioning.",url:"https://lm-lifemanagement.ch/"},
+ {n:"Vivida",t:"C",p:5,e:6,f:6,c:5,d:4,r:5,v:"Sage and taupe, a decent FAQ — undercut by a headline that collides with a browser warning. Generic with a bug.",url:"https://vivida-praxis.ch/"},
+ {n:"Praxis am Blumenrain",t:"C",p:5,e:6,f:6,c:6,d:3,r:5,v:"Two faces peeking round a door, a puzzle-brain stock cliché. Clean template, tired metaphors.",url:"https://www.praxisamblumenrain.ch/"},
+ {n:"Furler",t:"C",p:5,e:6,f:6,c:5,d:3,r:5,v:"A soft green bud and thin caps. Calm, professional, and instantly forgotten.",url:"https://www.psychotherapie-furler.ch/"},
+ {n:"Karin Hammerfald",t:"C",p:5,e:6,f:5,c:5,d:3,r:5,v:"Beach, sand, a self-help blog — online coaching dressed as therapy. Pleasant Squarespace, broad market.",url:"https://www.karin-hammerfald.com/de/home"},
+ {n:"Praxis Felbelle",t:"C",p:4,e:5,f:6,c:5,d:4,r:5,v:"A bird, a serif, a posed quintet. Safe, plain, and very template.",url:"https://www.praxisfelbelle.ch/"},
+ {n:"Zweierplatz",t:"C",p:3,e:4,f:6,c:4,d:3,r:4,v:"A “More” nav item says it all — posed team, bare text pages. Functional 2012.",url:"https://www.zweierplatz.ch/"},
+ {n:"Praxis Seestrasse",t:"C",p:3,e:4,f:6,c:4,d:3,r:4,v:"Three headshots and bullet lists. Credible men, bare design, early-2010s.",url:"https://www.praxisseestrasse.ch/"},
+ {n:"PP Maile",t:"C",p:3,e:4,f:5,c:5,d:2,r:4,v:"Teal boxes, a wall of testimonials, “Theme by Anders Norén.” Dated and off-register.",url:"https://www.ppmaile.ch/"},
+ {n:"Psychotherapie Zolli",t:"C",p:3,e:3,f:5,c:4,d:2,r:4,v:"A grey header and one forest snapshot. The floor of the field.",url:"https://psychotherapie-zolli.ch/"}
+];
+DATA.forEach(d=>{d.total=d.p+d.e+d.f+d.c+d.d+2*d.r;});
+DATA.sort((a,b)=> b.total-a.total || b.r-a.r || b.e-a.e || b.p-a.p);
+
+function tier(s){ if(s>=57)return["Grand Cru","var(--t1)"]; if(s>=50)return["Strong","var(--t2)"];
+  if(s>=42)return["Considered","var(--t3)"]; if(s>=34)return["Competent","var(--t4)"]; return["Template / Weak","var(--t5)"];}
+const TIERS=[{l:"Grand Cru",min:57,c:"var(--t1)",note:"intentional taste, fully built"},
+ {l:"Strong",min:50,c:"var(--t2)",note:"a real point of view"},
+ {l:"Considered",min:42,c:"var(--t3)",note:"competent, taste partly borrowed"},
+ {l:"Competent",min:34,c:"var(--t4)",note:"generic; build over idea"},
+ {l:"Template / Weak",min:0,c:"var(--t5)",note:"neither axis a choice"}];
+
+const list=document.getElementById('ranklist');
+let pos=0, curTier=null;
+DATA.forEach((d)=>{
+  pos++;
+  const tb=TIERS.find(t=>d.total>=t.min);
+  if(tb.l!==curTier){
+    curTier=tb.l;
+    const band=document.createElement('div'); band.className='tierband';
+    const cnt=DATA.filter(x=>TIERS.find(t=>x.total>=t.min).l===tb.l).length;
+    band.innerHTML=`<span class="tl" style="color:${tb.c}">${tb.l}</span><span class="tn">${tb.note}</span><span class="tr">${cnt} of 36</span>`;
+    list.appendChild(band);
+  }
+  const subs=[['Pal',d.p],['Exe',d.e],['Fit',d.f],['Cla',d.c],['Dis',d.d]]
+    .map(s=>`<span class="chip" title="${s[0]}">${s[1]}</span>`).join('')
+    + `<span class="chip dbl" title="Right-client ×2">${d.r}</span>`;
+  const w=(d.total/70*100).toFixed(1);
+  const row=document.createElement('div'); row.className='row';
+  row.innerHTML=`
+    <div class="r-rank">${pos}</div>
+    <div class="r-mk"><span class="sq ${d.t==='P'?'fill':''}" title="${d.t==='P'?'Proposal':'Competitor'}"></span></div>
+    <div class="r-name"><div class="nm">${d.n}<span class="pc">${d.t==='P'?'Proposal':'Rival'}</span></div><div class="vd">${d.v}</div>${d.url?`<a class="r-url" href="${d.url}" target="_blank" rel="noopener">${d.url.replace(/^https?:\/\//,'').replace(/\/$/,'')} \u2197</a>`:''}</div>
+    <div class="r-subs">${subs}</div>
+    <div class="r-bar"><div class="fillbar" style="width:${w}%;background:${tb.c}"></div><span class="bv">${d.total}</span></div>
+    <div class="r-total"></div>`;
+  list.appendChild(row);
+});
+
+/* ---- scatter ---- */
+(function(){
+  const W=560,H=520,m={t:24,r:24,b:46,l:50};
+  const ax=[2.5,10.5];
+  const sx=v=>m.l+(v-ax[0])/(ax[1]-ax[0])*(W-m.l-m.r);
+  const sy=v=>H-m.b-(v-ax[0])/(ax[1]-ax[0])*(H-m.t-m.b);
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Palate versus Execution scatter of 36 sites">`;
+  s+=`<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`;
+  for(let g=3;g<=10;g++){
+    s+=`<line x1="${sx(g)}" y1="${m.t}" x2="${sx(g)}" y2="${H-m.b}" stroke="#EDEBE2" stroke-width="1"/>`;
+    s+=`<line x1="${m.l}" y1="${sy(g)}" x2="${W-m.r}" y2="${sy(g)}" stroke="#EDEBE2" stroke-width="1"/>`;
+    s+=`<text x="${sx(g)}" y="${H-m.b+16}" font-family="IBM Plex Mono,monospace" font-size="9" fill="#9A9A93" text-anchor="middle">${g}</text>`;
+    s+=`<text x="${m.l-9}" y="${sy(g)+3}" font-family="IBM Plex Mono,monospace" font-size="9" fill="#9A9A93" text-anchor="end">${g}</text>`;
+  }
+  // parity diagonal
+  s+=`<line x1="${sx(3)}" y1="${sy(3)}" x2="${sx(10)}" y2="${sy(10)}" stroke="#1E2BD6" stroke-width="1" stroke-dasharray="4 4" opacity="0.55"/>`;
+  // axis titles
+  s+=`<text x="${m.l}" y="${H-6}" font-family="Archivo,sans-serif" font-weight="700" font-size="11" fill="#16171B">PALATE →</text>`;
+  s+=`<text x="14" y="${m.t+4}" font-family="Archivo,sans-serif" font-weight="700" font-size="11" fill="#16171B" transform="rotate(-90 14 ${m.t+4})">EXECUTION →</text>`;
+  // jitter helper (deterministic)
+  const seen={};
+  function jit(p,e,i){const k=p+'_'+e; const n=(seen[k]=(seen[k]||0)+1);
+    const ang=(n*2.39963); const rad=(n>1? 5.5+(n*1.3):0);
+    return {x:sx(p)+Math.cos(ang)*rad, y:sy(e)+Math.sin(ang)*rad};}
+  const labelSet={"Bierut / Pentagram":"Bierut","Müller-Brockmann":"Brockmann","Sagmeister · V2 neon-script":"Sagmeister","Linear / Saarinen":"Linear","Collins":"Collins","Hara · V2 editorial":"Hara","Stamen · V2 3D-Baden":"Stamen","Hanna Schilling":"Schilling","Praxis Niederdorf":"Niederdorf","&Zufriedenheit":"&Zufrieden.","Psychotherapie Zolli":"Zolli","PP Maile":"PP Maile","Praxis Seestrasse":"Seestrasse"};
+  DATA.forEach((d,i)=>{
+    const pt=jit(d.p,d.e,i);
+    if(d.t==='P'){ s+=`<circle cx="${pt.x}" cy="${pt.y}" r="6" fill="#1E2BD6" stroke="#fff" stroke-width="1.3"/>`; }
+    else { s+=`<circle cx="${pt.x}" cy="${pt.y}" r="5" fill="#fff" stroke="#9A9A93" stroke-width="1.6"/>`; }
+    if(labelSet[d.n]){
+      const lx=pt.x+9, anchor='start';
+      s+=`<text x="${lx}" y="${pt.y+3.2}" font-family="Archivo,sans-serif" font-size="9.5" font-weight="${d.t==='P'?700:500}" fill="${d.t==='P'?'#141DA0':'#3A3B40'}">${labelSet[d.n]}</text>`;
+    }
+  });
+  s+=`</svg>`;
+  document.getElementById('scatter').innerHTML=s;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+<fmxmlsnippet type="FMObjectList"><Step enable="True" id="6" name="Go to Layout"><LayoutDestination value="SelectedLayout"></LayoutDestination><Layout id="5" name="Kanban"></Layout><Animation value="None"></Animation></Step></fmxmlsnippet>

@@ -1,0 +1,231 @@
+/* Aufgaben Kanban — from the Claude Design "Aufgaben Kanban.html" (project 56714210), Ralph 2026-11-20.
+   Runs inside a FileMaker web viewer (Apotheke file, layout "Kanban"). color-mix() is precomputed. */
+:root{--bg:#fff;--card:#f7f2e2;--surf:#ede2c4;--line:#806a3a;--ld:#d0c098;--ink:#1a1408;--mu:#453620;--dim:#7a6a52;--grn:#1f880e;--org:#e88814;--orgT:#a85400;--red:#c41e0e;--blu:#1f5c99;--sans:'Inter',system-ui,-apple-system,sans-serif;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace;view-transition-name:none}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+#root{height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.l{font:500 9.5px/1 var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--dim)}
+.err{padding:10px 18px;background:#f9e8e7;color:var(--red);font:500 12px/1.4 var(--mono);border-bottom:1px solid var(--red)}
+/* ---- top bar */
+.tb{display:grid;grid-template-columns:auto auto minmax(220px,1fr) auto;column-gap:24px;align-items:stretch;border-bottom:1px solid var(--ink)}
+.tb .lf{display:flex;align-items:stretch;gap:18px;min-width:0}
+.tb .lf b{align-self:center;white-space:nowrap;font:700 16px/1 var(--sans);letter-spacing:-.3px}
+.tb .lf b span{font-weight:300}
+.tb>.gp{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+.tb .rt{justify-self:end;align-self:center;padding-right:24px;white-space:nowrap;font-size:14px}
+/* Task hinzufügen: one line, Enter adds — the Consular fills in patient, who and due date */
+.add{align-self:center;display:flex;align-items:center;gap:10px;min-width:0;max-width:680px;width:100%;justify-self:center}
+.add label{white-space:nowrap}
+.add input{flex:1;min-width:0;height:30px;padding:0 10px;border:1px solid var(--ld);background:#fff;font:400 13px/1 var(--sans);color:var(--ink);outline:0;transition:border-color .15s,box-shadow .15s}
+.add input::placeholder{color:#b3a68a}
+.add input:focus{border-color:var(--ink);box-shadow:0 0 0 3px var(--card)}
+.add button{flex:none;width:30px;height:30px;padding:0;border:1px solid var(--ink);background:var(--ink);color:#fff;font:500 13px/1 var(--mono)}
+.add button:disabled{border-color:var(--ld);background:none;color:var(--ld);cursor:default}
+.nv{display:flex;flex:none}
+.nv button{min-height:48px;height:100%;padding:0 16px;border:0;border-right:1px solid var(--ld);background:#fff;display:flex;align-items:center;gap:8px;font:500 10.5px/1 var(--mono);letter-spacing:1.3px;text-transform:uppercase;white-space:nowrap}
+.nv button:hover{background:var(--card)}
+.nv svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.who{display:flex;border:1px solid var(--ld)}
+.who button{height:28px;padding:0 10px;border:0;border-left:1px solid var(--ld);background:none;font:500 10.5px/1 var(--mono);letter-spacing:1px;color:var(--mu);transition:background .2s,color .2s}
+.who button:first-child{border-left:0}.who button:hover{background:var(--card)}
+.who button.on{background:var(--ink);color:#fff}
+/* ---- column tabs (narrow screens only) */
+.tabs{display:none}
+/* ---- board */
+.board{display:grid;grid-template-columns:repeat(5,minmax(300px,1fr));min-height:0;overflow-x:auto}
+.col{--c:var(--grn);--ct:var(--grn);--c7:#eff7ee;--c10:#e9f3e7;--c38:#aad2a3;--c55:#84be7a;position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid var(--ld)}
+.col.org{--c:var(--org);--ct:var(--orgT);--c7:#fdf7ef;--c10:#fdf3e8;--c38:#f6d2a6;--c55:#f2be7e}
+.col.blu{--c:var(--blu);--ct:var(--blu);--c7:#eff4f8;--c10:#e9eff5;--c38:#aac1d8;--c55:#84a5c7}
+.ch{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;align-items:end;padding:14px 14px 12px;border-top:3px solid var(--c);border-bottom:1px solid var(--ld)}
+.ch i{font:300 40px/.9 var(--mono);letter-spacing:-2px;font-style:normal;color:var(--ct)}
+.ch h2{margin:0;min-width:0;font:500 15px/1.1 var(--sans);letter-spacing:-.3px}
+.ch h2 small{display:block;margin-top:5px;font:500 9.5px/1 var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--ct)}
+.ch h2 small b{font-weight:500;color:var(--red)}
+.mb{align-self:start;width:24px;height:24px;padding:0;border:1px solid var(--ld);background:none;font:400 14px/1 var(--mono);color:var(--mu)}
+.mb:hover{border-color:var(--line);background:var(--card)}
+.bd{position:relative;flex:1;min-height:0}
+.cb{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:12px;display:flex;flex-direction:column}
+.col.ov .cb{background:var(--c7)}
+/* no scrollbars anywhere: the fit keeps every card on screen; past the slivers a column still scrolls by trackpad/wheel */
+.cb,.board{scrollbar-width:none}.cb::-webkit-scrollbar,.board::-webkit-scrollbar{display:none}
+/* hidden copy of every card, full and compact, at the column's width: its heights drive the fit */
+.ms{position:absolute;left:12px;right:12px;top:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none}
+.ms>div>div{display:flow-root}
+/* card — task first, everything else in two quiet lines */
+.cd{position:relative;flex:none;min-width:0;background:var(--c10);border:1px solid var(--c38);border-left:3px solid var(--c);padding:13px 14px 12px;cursor:grab}
+.c1{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;font:600 10px/1 var(--mono);letter-spacing:1.2px;text-transform:uppercase;color:var(--ct)}
+.c1 span{white-space:nowrap}
+.c1 em{font-style:normal;font-size:9px;letter-spacing:.8px;padding:4px 6px;border:1px solid var(--c55);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cd h3{margin:10px 0 0;font:600 17px/1.2 var(--sans);letter-spacing:-.3px;color:var(--ink)}
+.cd p{margin:4px 0 0;font:400 13.5px/1.4 var(--sans);color:var(--ink);hyphens:auto;overflow-wrap:break-word}
+/* the task shows three lines; a click opens it to full length, ready to edit */
+.cd p.c3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;cursor:pointer}
+.cd p.op{cursor:text}
+.cd.lt{border-left-color:var(--red)}.cd.dg,.stp.dg,.mic.dg{opacity:.35}
+.cd.ed{z-index:3;cursor:default}
+/* a task just typed: on its way to Oskar, then the Consular fills it in (editable after the next load) */
+.cd.neu{cursor:default;pointer-events:none}
+.cd.neu .c1 em{border-style:dashed;background:linear-gradient(90deg,transparent 0 30%,#fff 50%,transparent 70%) 0 0/300% 100%;animation:fill 1.4s linear infinite}
+@keyframes fill{from{background-position:100% 0}to{background-position:-200% 0}}
+.cd.neu.err .c1 em{animation:none;border-color:var(--red);color:var(--red)}
+/* compact card: who → whom and the date, patient + task in two lines, slim timeline */
+.cd.mid{padding:8px 11px 7px;cursor:pointer}
+.cd.mid .c1{flex-wrap:nowrap;font-size:9.5px;letter-spacing:1px}
+.cd.mid .c1 .r{color:var(--red)}
+.cd.mid p.mp{margin:5px 0 0;font:400 12.5px/1.3 var(--sans);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;hyphens:auto}
+.cd.mid p.mp b{font-weight:600;margin-right:3px}
+.cd.mid:hover{background:#fff}
+.bk{position:fixed;inset:0;z-index:1}
+.e{outline:none;cursor:text}
+.e:hover{background:rgba(255,255,255,.75);box-shadow:0 0 0 3px rgba(255,255,255,.75)}
+.e:focus{background:#fff;box-shadow:0 0 0 3px #fff,0 0 0 4px var(--ct)}
+.an{position:relative}
+.an>button{border:0;background:none;padding:0;letter-spacing:inherit;text-transform:inherit;white-space:nowrap;cursor:pointer}
+.an>button u{text-decoration:none;opacity:.6}
+.pop{position:absolute;z-index:2;left:0;top:100%;margin-top:5px;min-width:210px;max-height:280px;overflow-y:auto;display:grid;background:#fff;border:1px solid var(--line);box-shadow:0 8px 20px rgba(26,20,8,.16);letter-spacing:0;text-transform:none;color:var(--ink)}
+.pop button{display:flex;align-items:center;gap:9px;height:32px;padding:0 10px;border:0;background:none;text-align:left;font:400 13px/1 var(--sans);white-space:nowrap}
+.pop button:hover,.pop button.hi{background:var(--card)}
+.pop button.on{font-weight:600}
+.pop button i{width:24px;font:600 9.5px/1 var(--mono);font-style:normal;color:var(--dim)}
+.pop button b{font-weight:700}
+.pop small{padding:9px 10px;font:400 12px/1 var(--sans);color:var(--dim)}
+.cd h3.e{cursor:pointer}
+.cd h3.ph{font:500 10px/1.2 var(--mono);letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)}
+.pw{position:relative;z-index:2;margin-top:10px}
+.pw input{display:block;width:100%;margin:0;padding:0;border:0;outline:0;background:#fff;box-shadow:0 0 0 3px #fff,0 0 0 4px var(--ct);font:600 17px/1.2 var(--sans);letter-spacing:-.3px;color:var(--ink)}
+.pw .pop{right:0;margin-top:7px}
+.ds b.e{cursor:pointer}
+.di{position:relative;z-index:2;height:22px;padding:0 4px;border:1px solid var(--ct);background:#fff;font:500 10.5px/1 var(--mono);color:var(--ink);outline:0}
+/* ---- timeline: one scale for all cards, today in the middle (▼), ±6 weeks, near days wide */
+.tr{position:relative;height:14px;margin:13px 4px 0;touch-action:none}
+.tr i{position:absolute;top:6px;height:2px}
+.tr i.ax{left:0;right:0;background:var(--ld)}
+.tr i.tk{top:4px;width:1px;height:6px;background:var(--ld)}
+.tr i.sg{background:var(--c)}
+.tr i.sb{background:var(--blu)}
+.tr i.sf{background:repeating-linear-gradient(90deg,var(--ct) 0 3px,transparent 3px 6px)}
+.tr i.sl{top:5px;height:4px;background:var(--red)}
+.tr b{position:absolute;top:7px;transform:translate(-50%,-50%)}
+.tr b.er{width:7px;height:7px;border-radius:50%;background:#fff;border:1.5px solid var(--dim)}
+.tr b.og{width:6px;height:6px;background:#fff;border:1.5px solid var(--mu);transform:translate(-50%,-50%) rotate(45deg)}
+.tr b.td{top:-3px;transform:translateX(-50%);border:4px solid transparent;border-top:5px solid var(--ink)}
+.tr b.du{width:4px;height:14px;background:var(--ct);border-radius:1px;outline:0;transition:width .12s,box-shadow .12s}
+.tr b.du.lt{background:var(--red)}
+.tr b.du.g{cursor:ew-resize}
+.tr b.du.g::before{content:'';position:absolute;inset:-6px -10px}
+.tr b.du.g:hover,.tr b.du.g:focus-visible,.tr.on b.du{width:6px;box-shadow:0 0 0 2px #fff,0 0 0 3px var(--ct)}
+.tr b.dn{width:8px;height:8px;background:var(--blu)}
+.tr .lb{position:absolute;bottom:calc(100% + 7px);transform:translateX(-50%);z-index:4;padding:4px 7px;background:var(--ink);color:#fff;font:500 10px/1 var(--mono);white-space:nowrap;pointer-events:none}
+.tr.on{cursor:ew-resize}
+.tr.sm{height:10px;margin:7px 3px 0}
+.tr.sm i{top:4px}.tr.sm i.tk{top:3px;height:4px}.tr.sm i.sl{top:3px;height:4px}
+.tr.sm b{top:5px}.tr.sm b.du{height:10px}.tr.sm b.er{width:6px;height:6px}.tr.sm b.td{top:-4px}
+.tl{position:relative;height:11px;margin:5px 4px 0;font:400 10.5px/1 var(--mono);color:var(--dim);white-space:nowrap}
+.tl span{position:absolute;top:0}
+.tl .og{text-decoration:line-through}
+.tl .du{font-weight:500;color:var(--ink)}.tl .du.r{color:var(--red)}.tl .du.e{cursor:pointer}.tl .du.e:hover{text-decoration:underline}
+.tl .dn{font-weight:500;color:var(--blu)}
+.ds{display:flex;justify-content:flex-end;gap:8px;margin-top:5px;font:400 10.5px/1 var(--mono);color:var(--dim);white-space:nowrap}
+.ds s{margin-right:6px}.ds b{font-weight:500;color:var(--ink)}.ds b.r{color:var(--red)}.ds b.d{margin-left:6px;color:var(--blu)}
+.mv{display:none;border:1px solid var(--c55);background:#fff;height:20px;padding:0 6px;font:600 9px/1 var(--mono);letter-spacing:.8px;color:var(--ct)}
+/* stacked strip, and the sliver when even strips don't fit */
+.stp,.mic{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;height:32px;padding:0 9px;background:var(--c10);border:1px solid var(--c38);border-left:3px solid var(--c);cursor:pointer}
+.stp.st,.mic.st{box-shadow:0 -2px 0 #fff}
+.stp:hover,.mic:hover{background:#fff}.stp.lt,.mic.lt{border-left-color:var(--red)}
+.stp s,.mic s{text-decoration:none;font:500 10.5px/1 var(--mono);color:var(--ct)}.stp.lt s,.mic.lt s{color:var(--red)}
+.stp span,.mic span{font:500 12.5px/1 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stp u{text-decoration:none;font:400 10px/1 var(--mono);color:var(--dim)}.stp:hover u{color:var(--ink)}
+.mic{height:20px;gap:6px;padding:0 7px;grid-template-columns:auto minmax(0,1fr) auto}
+.mic s{font-size:9.5px}.mic span{font-size:11px}.mic .in{padding:1px 4px;font-size:8.5px}
+.in{flex:none;font:600 9px/1 var(--mono);letter-spacing:.6px;padding:4px 5px;border:1px solid var(--line);color:var(--mu);background:#fff;font-style:normal}
+.in.me{background:var(--ink);border-color:var(--ink);color:#fff}
+.cl{position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);width:36px;height:12px;padding:0;border:1px solid var(--c38);border-bottom:0;background:#fff;font:400 8px/1 var(--mono);color:var(--ct)}
+.cl:hover{background:var(--c);border-color:var(--c);color:#fff}
+/* ---- drop zones: date (Geplant), person (Fällig · Andere), person × date (Geplant · Andere) */
+.az{position:absolute;inset:0;z-index:5;display:grid;grid-auto-rows:minmax(0,1fr);gap:8px;padding:12px;background:#fff;transition:opacity .15s}
+@starting-style{.az{opacity:0}}
+.az .z{display:grid;place-content:center;gap:7px;text-align:center;border:1.5px dashed var(--ct);font:500 15px/1 var(--sans);transition:background .1s}
+.az .z b{font:500 19px/1 var(--mono);letter-spacing:-.5px;color:var(--ink)}
+.az .z.on{background:var(--c);border-style:solid;color:#fff}.az .z.on .l,.az .z.on b{color:#fff}
+.az.mx{grid-template-columns:auto repeat(var(--n),minmax(0,1fr));grid-template-rows:auto;gap:6px}
+.az.mx .h{display:grid;justify-items:center;gap:4px;padding:2px 0 4px;font:600 11px/1 var(--mono);letter-spacing:1px;color:var(--ct)}
+.az.mx .h small{font:400 10px/1 var(--sans);letter-spacing:0;color:var(--dim)}
+.az.mx .rl{display:grid;align-content:center;justify-items:end;gap:5px;padding-right:6px;text-align:right}
+.az.mx .rl b{font:500 13px/1 var(--mono);color:var(--ink)}
+.az.mx .z .l{color:var(--ct)}.az.mx .z.on .l{color:#fff}
+.em{padding:28px 10px;text-align:center;border:1px dashed var(--ld)}
+/* ---- cards glide when they change column or size */
+::view-transition-group(*){animation-duration:.34s;animation-timing-function:cubic-bezier(.2,.7,.3,1)}
+::view-transition-old(*),::view-transition-new(*){height:100%;object-fit:cover;object-position:top}
+
+/* ================= breakpoints ================= */
+/* compact desktop: five columns that shrink, tighter cards */
+@media (max-width:1600px){
+  .board{grid-template-columns:repeat(5,minmax(230px,1fr))}
+  .ch{padding:12px 12px 10px}.ch i{font-size:34px}
+  .cb{padding:10px}.ms{left:10px;right:10px}
+  .cd{padding:11px 12px 10px}.cd h3{font-size:15.5px}.cd p{font-size:13px}
+}
+/* laptop / iPad landscape: all five columns share the width, nothing scrolls sideways */
+@media (max-width:1250px){
+  .board{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .tb{grid-template-columns:auto auto minmax(140px,1fr) auto;column-gap:14px}
+  .tb .lf b,.add label{display:none}
+  .ch{padding:10px 10px 9px;column-gap:8px}.ch i{font-size:28px;letter-spacing:-1.5px}.ch h2{font-size:14px}
+  .ch h2 small b{display:block;margin-top:3px}.ch h2 small .sep{display:none}
+  .cb{padding:8px}.ms{left:8px;right:8px}
+  .cd{padding:10px 10px 9px}.cd h3{font-size:14.5px;margin-top:8px}.cd p{font-size:12.5px}
+  .c1 em{font-size:8.5px;padding:3px 5px}
+  .stp,.mic{gap:6px;padding:0 7px}
+}
+/* iPad portrait: still all five columns — the header goes to two rows, cards and column heads get tighter */
+@media (max-width:1000px){
+  .tb{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"lf lf rt" "gp add add";column-gap:12px}
+  .tb .lf{grid-area:lf}.tb .rt{grid-area:rt;font-size:12px;padding-right:12px}
+  .tb .lf b{display:block;font-size:14px}
+  .tb>.gp{grid-area:gp;padding:7px 0 7px 12px;border-top:1px solid var(--ld)}
+  .add{grid-area:add;max-width:none;padding:7px 12px 7px 0;border-top:1px solid var(--ld)}
+  .nv button{min-height:44px;padding:0 12px}
+  .ch{padding:8px 7px 7px;column-gap:6px}.ch i{font-size:22px;letter-spacing:-1px}
+  .ch h2{font-size:12.5px}.ch h2 small{font-size:8px;letter-spacing:1px;margin-top:3px}
+  .mb{width:20px;height:20px;font-size:12px}
+  .cb{padding:6px}.ms{left:6px;right:6px}
+  .cd{padding:8px 8px 7px;border-left-width:2px}
+  .c1{font-size:9px;letter-spacing:.6px;gap:4px 6px}.c1 em{font-size:8px;letter-spacing:.4px;padding:2px 4px}
+  .cd h3{font-size:13px;margin-top:6px}.cd p{font-size:11.5px;line-height:1.35}
+  .cd.mid{padding:6px 7px 5px}.cd.mid .c1{font-size:8.5px}.cd.mid p.mp{font-size:11px}
+  .tl{font-size:9.5px}
+  .stp,.mic{gap:5px;padding:0 5px;border-left-width:2px}.stp s small,.mic s small{display:none}.stp u{display:none}
+  .stp span{font-size:11px}.stp s{font-size:9.5px}
+  .az{padding:6px;gap:5px}.az .z{font-size:12px;gap:4px}.az .z b{font-size:13px}
+  .az.mx{gap:4px}.az.mx .h small,.az.mx .rl .l{display:none}.az.mx .rl b{font-size:11px}
+}
+/* touch screens (iPad): every card also has the move menu, besides drag & drop */
+@media (pointer:coarse){
+  .mv{display:inline-block}
+  .who button{height:34px;padding:0 12px}
+}
+/* phone: one column at a time, tabs to switch */
+@media (max-width:600px){
+  #root{grid-template-rows:auto auto auto minmax(0,1fr)}
+  .tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--ld);background:#fff}
+  .tabs button{flex:1 0 auto;display:flex;align-items:baseline;gap:6px;padding:10px 12px 8px;border:0;border-bottom:3px solid transparent;background:none;font:500 12px/1 var(--sans);white-space:nowrap;color:var(--mu)}
+  .tabs button i{font:500 15px/1 var(--mono);font-style:normal}
+  .tabs button small{font:500 8.5px/1 var(--mono);letter-spacing:1.2px;text-transform:uppercase}
+  .tabs button.on{color:var(--ink);border-bottom-color:var(--c)}
+  .tabs button.grn{--c:var(--grn)}.tabs button.org{--c:var(--org)}.tabs button.blu{--c:var(--blu)}
+  .board{display:block;position:relative}
+  .col{display:none;position:absolute;inset:0;border-right:0}
+  .col.act{display:flex}
+  .ch{display:none}
+  .mv{display:inline-block}
+  .cd{cursor:default}
+  .cd h3{font-size:15px}.cd p{font-size:13px}
+}
+@media (max-width:560px){
+  .nv button span{display:none}
+  .tb .lf b{font-size:14px}
+  .cb{padding:8px}.ms{left:8px;right:8px}
+  .cd h3{font-size:15px}
+}

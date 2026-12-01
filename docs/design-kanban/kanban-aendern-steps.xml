@@ -1,0 +1,1 @@
+<fmxmlsnippet type="FMObjectList"><Step enable="True" id="164" name="Perform Script on Server"><WaitForCompletion state="False"></WaitForCompletion><DisableStepCollapsed state="False"></DisableStepCollapsed><Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation><Script id="0" name="Kanban: Ändern (Server)"></Script></Step></fmxmlsnippet>

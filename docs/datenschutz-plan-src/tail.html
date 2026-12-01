@@ -1,0 +1,31 @@
+
+<footer class="doc-foot">
+  <div class="wrap">
+    <div class="g12">
+      <div class="foot-left"><i class="swiss-mark"></i>Oskar · Praxis Bernoulli</div>
+      <div class="foot-mid">Gesetzestexte: Fedlex. Urteile: entscheidsuche.ch. Vertragsbedingungen und Vorlagen: die Seiten der Anbieter und der FMH. Alles gelesen am 24. November 2026.</div>
+      <div class="foot-right">2026-11-24 · DATENSCHUTZ-PLAN</div>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  const rail = document.getElementById('progressRail');
+  const navLinks = Array.from(document.querySelectorAll('.topnav a'));
+  const secs = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const onScroll = () => {
+    const h = document.documentElement;
+    const pct = h.scrollHeight > h.clientHeight ? (h.scrollTop / (h.scrollHeight - h.clientHeight)) * 100 : 0;
+    if (rail) rail.style.width = pct.toFixed(1) + '%';
+    let cur = secs[0];
+    const cutoff = Math.min(260, window.innerHeight * 0.32);
+    for (const s of secs) { if (s.getBoundingClientRect().top <= cutoff) cur = s; }
+    navLinks.forEach(a => a.classList.toggle('active', cur && a.getAttribute('href') === '#' + cur.id));
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+})();
+</script>
+</body>
+</html>
