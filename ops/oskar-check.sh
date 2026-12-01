@@ -22,11 +22,20 @@ done
 # Web server or network down: ending the worker would not help.
 [ "$(ask "$STATIC" 30)" = "200" ] || exit 0
 
-k=0
+# SIGTERM first, so work in progress can end; kill -9 only what still runs after 10 s
+# (WP-MAIN-REFACTOR-001 item 4 — a hung worker ignores SIGTERM, and then it gets the -9)
+pids=""
 for pid in $(ls /proc 2>/dev/null | grep -E '^[0-9]+$'); do
   [ "$pid" = "$$" ] && continue
-  [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$R" ] && kill -9 "$pid" 2>/dev/null && k=$((k+1))
+  [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$R" ] && pids="$pids $pid"
 done
+t=0; for pid in $pids; do kill -TERM "$pid" 2>/dev/null && t=$((t+1)); done
+left=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  left=""; for pid in $pids; do kill -0 "$pid" 2>/dev/null && left="$left $pid"; done
+  [ -z "$left" ] && break; sleep 1
+done
+k=0; for pid in $left; do kill -9 "$pid" 2>/dev/null && k=$((k+1)); done
 mkdir -p "$R/tmp"; touch "$R/tmp/restart.txt"
 code=$(ask "$APP" 120)
-echo "$(date '+%F %T') Oskar gave no answer 3x - ended $k processes, new answer: HTTP $code" >> "$LOG"
+echo "$(date '+%F %T') Oskar gave no answer 3x - ended $t processes (SIGTERM; $k needed kill -9), new answer: HTTP $code" >> "$LOG"

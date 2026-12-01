@@ -182,8 +182,10 @@ function isConstraintError(err: unknown): boolean {
 }
 
 /**
- * Apply a known set of events to SQLite. Sorts by (lamport, node) before
- * applying so callers don't have to. Wraps the whole sequence in a single
+ * Apply a known set of events to SQLite. Sorts by (time, node, position in the
+ * input = line in its node's file) before applying — the order incremental
+ * replay uses (above); the Lamport number decides nothing, it resets per
+ * process (WP-MAIN-REFACTOR-001 item 3). Wraps the whole sequence in a single
  * transaction — if any event fails, the entire batch rolls back.
  *
  * Exported so the test suite (F23) can call it directly with hand-built
@@ -193,10 +195,10 @@ export function applyEventsToDb(
   db: Database,
   events: Event[],
 ): ReplayResult {
-  const sorted = [...events].sort((a, b) => {
-    if (a.lamport !== b.lamport) return a.lamport - b.lamport
-    return a.node.localeCompare(b.node)
-  })
+  const sorted = events
+    .map((e, i) => ({ e, i }))
+    .sort((x, y) => x.e.ts.localeCompare(y.e.ts) || x.e.node.localeCompare(y.e.node) || x.i - y.i)
+    .map((x) => x.e)
 
   let applied = 0
   const maxLamportPerNode: Record<string, number> = {}
@@ -354,7 +356,8 @@ function applyActivityEvent(db: Database, e: Event): void {
       session_id: str(a.session_id),
       user_id: str(a.user_id),
       subject: str(a.subject),
-      wa_message_id: str(a.wa_message_id),
+      // NULL (not '') like the live path (crm-store appendActivity, Step 1.5): '' rows break the UNIQUE index
+      wa_message_id: str(a.wa_message_id) || null,
       wa_status: str(a.wa_status),
       media_path: str(a.media_path),
       media_mime: str(a.media_mime),
@@ -374,7 +377,9 @@ function applyActivityEvent(db: Database, e: Event): void {
     const value = e.field === 'duration_min'
       ? (e.next == null ? null : num(e.next))
       : (e.next === null || e.next === undefined ? null : String(e.next))
-    db.prepare(`UPDATE activities SET ${e.field} = ? WHERE id = ?`).run(value, e.entity_id)
+    // the message-id fields are NULL when empty, as the live path writes them (UNIQUE indexes)
+    const stored = ['wa_message_id', 'email_message_id', 'email_thread_id'].includes(e.field) && value === '' ? null : value
+    db.prepare(`UPDATE activities SET ${e.field} = ? WHERE id = ?`).run(stored, e.entity_id)
   } else if (e.op === 'soft_delete') {
     db.prepare(`UPDATE activities SET soft_deleted = 1 WHERE id = ?`).run(e.entity_id)
   } else if (e.op === 'delete') {

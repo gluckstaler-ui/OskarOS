@@ -17,7 +17,7 @@
 // the xlsx becomes import/export only via WP-CRM-F25.
 // ============================================================================
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 import { deriveSessionPhase } from './session-phase'
 import { readSessionCostSync } from './usage-tracker'
@@ -254,6 +254,11 @@ async function logEvent(event: Event): Promise<void> {
     await appendEvent(event)
   } catch (err) {
     console.error(`[crm-store] ${event.entity} ${event.entity_id} is stored in crm.db, but its sync event line failed — it will not reach the other node through event sync:`, err)
+    // …and kept where the 01:00 audit reads it (ops/nightly-audit.sh): a console line alone is seen by no one
+    try {
+      mkdirSync(join(process.cwd(), 'db'), { recursive: true })
+      appendFileSync(join(process.cwd(), 'db', 'sync-event-failures.jsonl'), JSON.stringify({ at: new Date().toISOString(), entity: event.entity, entity_id: event.entity_id, op: event.op, field: event.field ?? null, error: String((err as Error)?.message ?? err).slice(0, 300) }) + '\n')
+    } catch { /* the console line above stands */ }
   }
 }
 
@@ -928,6 +933,16 @@ export async function updateActivity(
   const merged = { ...existing }
   for (const u of updates) merged[u.field] = u.next as never
   return rowToActivity(merged)
+}
+
+/** Hide an activity (a mail deleted from the mailbox): the row stays with soft_deleted = 1, and its
+ *  soft_delete line carries the deletion to the other machine (crm-replay applies it). */
+export async function softDeleteActivity(id: string): Promise<boolean> {
+  const db = getDb()
+  const r = db.prepare('UPDATE activities SET soft_deleted = 1 WHERE id = ? AND soft_deleted = 0').run(id) as { changes: number | bigint }
+  if (!Number(r.changes)) return false
+  await logEvent(makeEvent({ actor: 'system', entity: 'activity', entity_id: id, op: 'soft_delete' }))
+  return true
 }
 
 export async function removeActivity(id: string): Promise<Activity | null> {

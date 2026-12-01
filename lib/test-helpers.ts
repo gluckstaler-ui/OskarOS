@@ -9,6 +9,7 @@
 // ============================================================================
 
 import Database from './sqlite'
+import { ensureSchema } from './crm-boot'
 import { ulid } from 'ulid'
 import type { Event } from './event-log'
 
@@ -17,78 +18,9 @@ import type { Event } from './event-log'
 export function makeMemoryDb(): Database {
   const db = new Database(':memory:')
   db.pragma('foreign_keys = ON')
-  // Same DDL as lib/crm-boot.ts ensureSchema (kept in sync by hand;
-  // if it drifts, test 4 — live-vs-replay — catches the mismatch).
-  db.exec(`
-    CREATE TABLE prospects (
-      id              TEXT PRIMARY KEY,
-      company         TEXT,
-      contact_name    TEXT,
-      phone           TEXT,
-      email           TEXT,
-      website         TEXT,
-      stage           TEXT NOT NULL DEFAULT 'Incoming',
-      status          TEXT NOT NULL DEFAULT 'To do',
-      amount_chf      REAL NOT NULL DEFAULT 0,
-      confidence_pct  INTEGER NOT NULL DEFAULT 0,
-      next_action_date TEXT,
-      next_action_label TEXT,
-      tags            TEXT,
-      starred         INTEGER NOT NULL DEFAULT 0,
-      owner           TEXT,
-      notes           TEXT,
-      created_at      TEXT,
-      standby_plan    TEXT,
-      lost_reason     TEXT,
-      needs_analysis  TEXT,
-      solutions_bought TEXT,
-      sub_stage       TEXT
-    );
-    CREATE TABLE activities (
-      id              TEXT PRIMARY KEY,
-      prospect_id     TEXT NOT NULL REFERENCES prospects(id) ON DELETE CASCADE,
-      timestamp       TEXT NOT NULL,
-      type            TEXT NOT NULL,
-      icon            TEXT,
-      color           TEXT,
-      duration_min    INTEGER,
-      notes           TEXT,
-      session_id      TEXT,
-      user_id         TEXT,
-      subject         TEXT,
-      wa_message_id   TEXT,
-      wa_status       TEXT,
-      media_path      TEXT,
-      media_mime      TEXT,
-      soft_deleted    INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE TABLE raw_prospects (
-      id              TEXT PRIMARY KEY,
-      source          TEXT NOT NULL,
-      scraped_at      TEXT NOT NULL,
-      raw_payload     TEXT NOT NULL,
-      name            TEXT, company TEXT, phone TEXT, email TEXT,
-      website TEXT, country TEXT, industry TEXT,
-      promoted_at TEXT, promoted_to TEXT, rejected_at TEXT, rejected_reason TEXT
-    );
-    CREATE TABLE merge_conflicts (
-      id TEXT PRIMARY KEY, detected_ts TEXT NOT NULL, entity TEXT NOT NULL,
-      entity_id TEXT NOT NULL, field TEXT NOT NULL,
-      winner_value TEXT NOT NULL, winner_ts TEXT NOT NULL,
-      winner_node TEXT NOT NULL, winner_actor TEXT NOT NULL,
-      loser_value TEXT NOT NULL, loser_ts TEXT NOT NULL,
-      loser_node TEXT NOT NULL, loser_actor TEXT NOT NULL,
-      loser_event_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'unreviewed',
-      reviewed_ts TEXT, reviewed_by TEXT
-    );
-    CREATE TABLE events_seen (
-      node TEXT PRIMARY KEY,
-      highest_lamport INTEGER NOT NULL,
-      highest_event_id TEXT NOT NULL,
-      applied_at TEXT NOT NULL
-    );
-  `)
+  // crm-boot's own schema (WP-MAIN-REFACTOR-001 item 3): a hand copy drifted — it lacked the address_*
+  // columns, and the six replay tests failed on it.
+  ensureSchema(db)
   return db
 }
 

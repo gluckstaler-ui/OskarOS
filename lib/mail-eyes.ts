@@ -42,7 +42,7 @@ import type { ImapFlow } from 'imapflow'
 import { readMailConfig } from './mail-config'
 import { makeImapClient } from './imap-client'
 import { getDb } from './crm-boot'
-import { appendActivity, type Activity } from './crm-store'
+import { appendActivity, softDeleteActivity, type Activity } from './crm-store'
 
 const MEDIA_DIR = join(process.cwd(), 'media')
 const FOLDERS = ['INBOX', 'Sent'] as const
@@ -687,7 +687,8 @@ export async function deleteEmailByMessageId(messageId: string, activityId?: str
   // Even if the header cache row is missing (never swept, or already dropped),
   // still soft-delete the activity so the client thread updates.
   if (activityId) {
-    db.prepare(`UPDATE activities SET soft_deleted = 1 WHERE id = ?`).run(activityId)
+    // through the store: the soft_delete line takes the deletion to the other machine (two-way sync)
+    await softDeleteActivity(activityId)
   }
   return { deleted: Boolean(row || activityId) }
 }

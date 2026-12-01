@@ -1,5 +1,5 @@
 // ============================================================================
-// backfill-untruncate-activities.mjs — repair rows written under the old
+// backfill-untruncate-activities.mts — repair rows written under the old
 // 400-char (email) / 200-char (WhatsApp, vanilla) note clamps.
 //
 // Filippo 2026-08-18: "messages don't get truncated in message history."
@@ -17,16 +17,20 @@
 // divergent body is reported, never written: Darth Bulldozer does not get to
 // overwrite Filippo's history on a guess.
 //
-//   node scripts/backfill-untruncate-activities.mjs          # dry run
-//   node scripts/backfill-untruncate-activities.mjs --write  # apply
+//   npx tsx scripts/backfill-untruncate-activities.mts          # dry run
+//   npx tsx scripts/backfill-untruncate-activities.mts --write  # apply
+//
+// The write goes through crm-store's updateActivity (WP-MAIN-REFACTOR-001 item 2, 1 Dec 2026): with
+// two-way sync a direct UPDATE would repair the row on this machine only — the logged update reaches the
+// other one. (The script used better-sqlite3 before; main runs on node:sqlite through crm-boot.)
 // ============================================================================
 import { readdirSync, readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { simpleParser } from 'mailparser'
-import Database from 'better-sqlite3'
+import { getDb } from '../lib/crm-boot'
+import { updateActivity } from '../lib/crm-store'
 
 const WRITE = process.argv.includes('--write')
-const DB_PATH = join(process.cwd(), 'db', 'crm.db')
 const MEDIA_DIR = join(process.cwd(), 'media')
 
 // Same normalization mail-eyes applies before storing.
@@ -49,12 +53,13 @@ function emlFiles() {
   return out
 }
 
-const db = new Database(DB_PATH)
+const db = getDb()
+type Row = { id: string; prospect_id: string; type: string; timestamp: string; email_message_id: string; notes: string }
 const rows = db
   .prepare(`SELECT id, prospect_id, type, timestamp, email_message_id, notes
               FROM activities
              WHERE email_message_id IS NOT NULL AND email_message_id <> ''`)
-  .all()
+  .all() as Row[]
 const byMsgId = new Map(rows.map((r) => [String(r.email_message_id).trim(), r]))
 
 let extended = 0, alreadyFull = 0, divergent = 0, unmatched = 0
@@ -71,8 +76,8 @@ for (const path of emlFiles()) {
   const text = (parsed.text || parsed.html?.toString().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') || '').trim()
   const full = normalize(text)
   // Keep any attachment suffix the original row carried (" · 📎 file.pdf").
-  const attachSuffix = (String(row.notes).match(/ · 📎 .*$/s) || [''])[0]
-  const stored = String(row.notes).replace(/ · 📎 .*$/s, '')
+  const attachSuffix = (String(row.notes).match(/ · 📎 [\s\S]*$/) || [''])[0]
+  const stored = String(row.notes).replace(/ · 📎 [\s\S]*$/, '')
 
   if (cmpKey(full) === cmpKey(stored)) { alreadyFull++; continue }
   if (!cmpKey(full).startsWith(cmpKey(stored))) {
@@ -118,7 +123,7 @@ if (suggestions.length) {
   const short = db
     .prepare(`SELECT id, prospect_id, type, timestamp, notes FROM activities
                WHERE type IN ('E-mail Out', 'WhatsApp Out')`)
-    .all()
+    .all() as Row[]
   for (const row of short) {
     if (already.has(row.id)) continue
     const channel = row.type === 'E-mail Out' ? 'email' : 'whatsapp'
@@ -127,8 +132,8 @@ if (suggestions.length) {
       .filter((s) => s.prospect_id === row.prospect_id && s.channel === channel && s.ts <= row.timestamp)
       .sort((a, b) => (a.ts < b.ts ? 1 : -1))[0]
     if (!cand) continue
-    const attachSuffix = (String(row.notes).match(/ · 📎 .*$/s) || [''])[0]
-    const stored = String(row.notes).replace(/ · 📎 .*$/s, '')
+    const attachSuffix = (String(row.notes).match(/ · 📎 [\s\S]*$/) || [''])[0]
+    const stored = String(row.notes).replace(/ · 📎 [\s\S]*$/, '')
     const full = normalize(cand.body)
     if (cmpKey(full) === cmpKey(stored)) { alreadyFull++; continue }
     if (!cmpKey(full).startsWith(cmpKey(stored))) continue   // not the same mail — silence, not a guess
@@ -142,13 +147,10 @@ for (const u of updates) {
 }
 
 if (WRITE && updates.length) {
-  const stmt = db.prepare('UPDATE activities SET notes = ? WHERE id = ?')
-  const tx = db.transaction((list) => { for (const u of list) stmt.run(u.notes, u.id) })
-  tx(updates)
+  for (const u of updates) await updateActivity(u.id, { notes: u.notes })
 }
 
 console.log(
   `\n${WRITE ? 'WROTE' : 'DRY RUN'} — extended ${extended}, already full ${alreadyFull}, ` +
   `divergent ${divergent} (untouched), eml with no activity row ${unmatched}`,
 )
-db.close()

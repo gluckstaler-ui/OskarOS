@@ -181,7 +181,7 @@ fi
 # merge go-live (crm-snapshot / crm-fingerprint / crm-apply-merge) and the
 # sync key (sync-token.mjs). The hub has no tsx; these need only node.
 "${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts $REMOTE_ROOT/ops" 2>/dev/null || true
-for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/sync-token.mjs ops/nightly-audit.sh ops/hub-chrome-check.sh; do
+for f in scripts/crm-fingerprint.mjs scripts/crm-snapshot.mjs scripts/crm-apply-merge.mjs scripts/crm-backup.mjs scripts/sync-token.mjs ops/nightly-audit.sh ops/hub-chrome-check.sh ops/oskar-check.sh; do
   [ -f "$WT/$f" ] || continue
   < "$WT/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/$f"
   echo "shipped $f"
@@ -302,10 +302,19 @@ say "atomic swap .next + restart workers"
   [ -d "$R/.next" ] && mv "$R/.next" "$R/.next.prev"
   mv "$R/.next.incoming" "$R/.next" || { echo "ATOMIC SWAP FAILED: $R/.next.incoming missing"; exit 1; }
   mkdir -p "$R/tmp"; touch "$R/tmp/restart.txt"
-  k=0; for pid in $(ls /proc 2>/dev/null | grep -E "^[0-9]+$"); do
+  # SIGTERM first, so work in progress can end (a WhatsApp send gets recorded, a write finishes);
+  # kill -9 only what still runs after 10 s (WP-MAIN-REFACTOR-001 item 4)
+  pids=""; for pid in $(ls /proc 2>/dev/null | grep -E "^[0-9]+$"); do
     [ "$pid" = "$$" ] && continue
-    [ "$(readlink /proc/$pid/cwd 2>/dev/null)" = "$R" ] && kill -9 "$pid" 2>/dev/null && k=$((k+1))
-  done; echo "killed $k workers"'
+    [ "$(readlink /proc/$pid/cwd 2>/dev/null)" = "$R" ] && pids="$pids $pid"
+  done
+  t=0; for pid in $pids; do kill -TERM "$pid" 2>/dev/null && t=$((t+1)); done
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    left=""; for pid in $pids; do kill -0 "$pid" 2>/dev/null && left="$left $pid"; done
+    [ -z "$left" ] && break; sleep 1
+  done
+  k=0; for pid in $left; do kill -9 "$pid" 2>/dev/null && k=$((k+1)); done
+  echo "ended $t processes (SIGTERM), $k still running after 10 s got kill -9"'
 
 # --- 5. warm up + smoke check ----------------------------------------------
 say "smoke check"

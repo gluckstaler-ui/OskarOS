@@ -60,6 +60,16 @@ alert="$( [ "$after" -gt "$before" ] && tail -n 1 db/nightly-audit.jsonl | "$NOD
   let s = ""; process.stdin.on("data", d => s += d).on("end", () => { try { process.stdout.write(String(JSON.parse(s).alert || "")) } catch {} })' 2>/dev/null)"
 [ -n "$alert" ] && problems+=("$alert")
 
+# 2b. writes that are in crm.db but whose sync event line failed in the last 24 h (lib/crm-store.ts logEvent
+#     keeps them in db/sync-event-failures.jsonl): those rows won't reach the other machine by event sync
+unsynced="$("$NODE" -e '
+  const fs = require("node:fs"); let lines = []
+  try { lines = fs.readFileSync("db/sync-event-failures.jsonl", "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch {}
+  const day = lines.filter((x) => Date.now() - Date.parse(x.at) < 24 * 3600e3)
+  if (day.length) process.stdout.write(day.length + " write(s) are in crm.db but their sync event line failed, so they will not reach the other machine: " + day.slice(0, 20).map((x) => x.entity + " " + x.entity_id + " (" + x.op + (x.field ? " " + x.field : "") + ": " + x.error + ")").join("; "))' 2>/dev/null)"
+[ -n "$unsynced" ] && problems+=("$unsynced")
+echo "$(stamp) unsynced writes (24 h): ${unsynced:-none}" >> "$LOG"
+
 # 3. mail, only when someone must act
 [ ${#problems[@]} -eq 0 ] && { echo "$(stamp) ok" >> "$LOG"; exit 0; }
 subject="Oskar nightly audit $(TZ=Europe/Zurich date +%Y-%m-%d): action needed"

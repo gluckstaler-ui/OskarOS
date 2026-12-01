@@ -114,7 +114,9 @@ export async function bootCrm(): Promise<void> {
 
 // ─── Schema (idempotent CREATE IF NOT EXISTS) ───────────────────────────────
 
-function ensureSchema(db: Database): void {
+/** The CRM schema on a connection (idempotent): crm.db at boot, and the tests' in-memory databases
+ *  (lib/test-helpers.ts makeMemoryDb) — one definition, so the tests can't drift from it. */
+export function ensureSchema(db: Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS prospects (
       id              TEXT PRIMARY KEY,
