@@ -502,8 +502,10 @@ export async function shootOwnPage(pageUrl: string, out: string, viewport: { wid
     const page = await browser.newPage()
     await page.setViewport({ ...viewport, deviceScaleFactor: 1 })
     if (Object.keys(headers).length) await page.setExtraHTTPHeaders(headers)
-    // networkidle2: a page with a live connection (the CRM's event stream) still counts as loaded
-    const resp = await page.goto(pageUrl, { waitUntil: 'networkidle2', timeout: 30_000 })
+    // loaded, then up to 10 s for the network to settle: a live page (the CRM polls and streams) never
+    // goes quiet, and that is how it looks — the picture is taken either way
+    const resp = await page.goto(pageUrl, { waitUntil: 'load', timeout: 30_000 })
+    await page.waitForNetworkIdle({ idleTime: 500, concurrency: 2, timeout: 10_000 }).catch(() => { /* still talking: a live page */ })
     const status = resp ? resp.status() : 0
     if (status < 400) await page.screenshot({ path: out as `${string}.png`, type: 'png', fullPage: true })
     return { status }

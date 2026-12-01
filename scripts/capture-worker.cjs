@@ -445,7 +445,9 @@ async function shootOwnPage(pageUrl, out, viewport, headers) {
     const page = await browser.newPage();
     await page.setViewport({ ...viewport, deviceScaleFactor: 1 });
     if (Object.keys(headers).length) await page.setExtraHTTPHeaders(headers);
-    const resp = await page.goto(pageUrl, { waitUntil: "networkidle2", timeout: 3e4 });
+    const resp = await page.goto(pageUrl, { waitUntil: "load", timeout: 3e4 });
+    await page.waitForNetworkIdle({ idleTime: 500, concurrency: 2, timeout: 1e4 }).catch(() => {
+    });
     const status = resp ? resp.status() : 0;
     if (status < 400) await page.screenshot({ path: out, type: "png", fullPage: true });
     return { status };
