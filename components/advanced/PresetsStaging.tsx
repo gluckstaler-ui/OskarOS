@@ -47,6 +47,7 @@ const MODE_COLORS: Record<AdvancedTab, string> = {
   view: 'var(--text-dim)',
   generate: '#F59E0B',
   edit: '#3B82F6',
+  'camera-raw': '#64748B', // never renders here (the Camera Raw tab has no presets) but required by the exhaustive Record
   compose: '#8B5CF6',
   layout: '#10B981',
   brand: '#EC4899', // WP-B5 — never actually renders (brand tab skips PresetsStaging) but required by the exhaustive Record

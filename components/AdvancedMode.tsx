@@ -43,7 +43,8 @@ import { ImageChatPanel, type ImageChatContent } from './advanced/ImageChatPanel
 import { uploadChatImages } from '@/lib/chat-image-upload'
 import { useAutoFill } from './image-mode/use-auto-fill'
 // WP-IMG-1..6 (2026-05-06)
-import { ImageOpsWorkshop } from './image-mode/ImageOpsWorkshop'
+import { ImageOpsWorkshop, emitSnackbar } from './image-mode/ImageOpsWorkshop'
+import { CameraRawOverlay } from './image-mode/CameraRawTool'
 import { CropMarqueeOverlay } from './image-mode/CropTool'
 import { SliceGridOverlay } from './image-mode/SliceTool'
 import { EyedropperOverlay, type EyedropperPick } from './image-mode/EyedropperOverlay'
@@ -69,7 +70,7 @@ import {
 // Types
 // ============================================================================
 
-export type AdvancedTab = 'view' | 'generate' | 'edit' | 'compose' | 'layout' | 'brand' | 'image-ops' | 'video' | 'vid2vid'
+export type AdvancedTab = 'view' | 'generate' | 'edit' | 'camera-raw' | 'compose' | 'layout' | 'brand' | 'image-ops' | 'video' | 'vid2vid'
 
 /** Compose staging: scene image + ordered subject images. */
 export interface ComposeStaging {
@@ -163,6 +164,9 @@ const TABS: { id: AdvancedTab; label: string }[] = [
   { id: 'view', label: 'View' },
   { id: 'generate', label: 'Generate' },
   { id: 'edit', label: 'Edit' },
+  // Ralph 2026-12-01: Camera Raw is its own tab in IMAGE, like Generate or Edit. A click on a photo in the
+  // library opens PhotoCraft's Camera Raw filter over the whole window (image-mode/CameraRawTool.tsx).
+  { id: 'camera-raw', label: 'Camera Raw' },
   { id: 'compose', label: 'Compose' },
   { id: 'layout', label: 'Layout' },
   { id: 'brand', label: 'Brand' },
@@ -179,6 +183,7 @@ const TAB_COLORS: Record<AdvancedTab, string> = {
   view: 'var(--text-dim)',
   generate: '#F59E0B',
   edit: '#3B82F6',
+  'camera-raw': '#64748B', // slate — a photographer's neutral, no other tab uses it
   compose: '#8B5CF6',
   layout: '#10B981',
   brand: '#EC4899',
@@ -191,6 +196,7 @@ const TAB_HELP: Record<AdvancedTab, string> = {
   view: 'Full-size preview. Click any image in the library on the left to view it.',
   generate: 'Create images from scratch using presets. No source image needed — describe what you want and Nano Banana generates it.',
   edit: 'Select an image from the library, then choose a preset to transform it. The image description is automatically included in your prompt.',
+  'camera-raw': 'Click a photo in the library to open it in Camera Raw. Save writes a new photo next to the original (name-cr) and keeps the settings, so you can open it again and change them.',
   compose: 'Pick a scene image, then add subjects to place into it. Choose a preset to define the composition style. The prompt updates live as you select.',
   layout: 'Arrange multiple images into a grid layout. Pick a preset, then click images to fill the grid slots. The bento preview updates in real-time.',
   brand: 'Pick a vibe, pick a deliverable — generate logo, business card, pitch slide, website hero, and social kit in the vibe\'s brand.',
@@ -412,6 +418,7 @@ export function AdvancedMode({
       view: makeInitialTabState(),
       generate: makeInitialTabState(),
       edit: makeInitialTabState(),
+      'camera-raw': makeInitialTabState(),
       compose: makeInitialTabState(),
       layout: makeInitialTabState(),
       brand: makeInitialTabState(),
@@ -452,6 +459,10 @@ export function AdvancedMode({
   }, [perTabState['image-ops']?.selectedImage?.id])
 
   const isImageOpsMode = activeTab === 'image-ops'
+
+  // Camera Raw tab (Ralph 2026-12-01): the photo open in the full-window filter, or null.
+  const isCameraRawMode = activeTab === 'camera-raw'
+  const [cameraRawFile, setCameraRawFile] = useState<string | null>(null)
 
   // ── VIDEO tabs (2026-10-23) ──────────────────────────────────────────────
   // Prompt, filename and active preset live in perTabState like every tab;
@@ -502,6 +513,13 @@ export function AdvancedMode({
   const handleSelectImage = useCallback(
     (img: SourceImage) => {
       const tabState = perTabState[activeTab]
+
+      // --- Camera Raw: the click selects the photo and opens it in the filter (a video only gets selected). ---
+      if (activeTab === 'camera-raw') {
+        patchCurrentTab({ selectedImage: img })
+        if (/\.(jpe?g|png|webp|avif|tiff?|gif|heic|heif)$/i.test(img.filename)) setCameraRawFile(img.filename)
+        return
+      }
 
       // --- Video tabs: never overwrite the video prompt. The click previews the
       // asset and fills the active slot (or, clicked again, empties its slot),
@@ -813,9 +831,18 @@ export function AdvancedMode({
 
   // --- Tab switching ---------------------------------------------------------
   const handleTabClick = useCallback((tab: AdvancedTab) => {
+    // Ralph 2026-12-01: "you select an image, then you click on camera raw, and it should open" — the tab takes
+    // the photo selected where you were (or its own last one) and opens it in the filter.
+    if (tab === 'camera-raw') {
+      const img = perTabState[activeTab]?.selectedImage || perTabState['camera-raw'].selectedImage
+      if (img) {
+        patchTab('camera-raw', { selectedImage: img })
+        if (/\.(jpe?g|png|webp|avif|tiff?|gif|heic|heif)$/i.test(img.filename)) setCameraRawFile(img.filename)
+      }
+    }
     setActiveTab(tab)
     // No need to save/restore — perTabState already holds all tabs' state
-  }, [])
+  }, [activeTab, perTabState, patchTab])
 
   // --- Copy description to prompt (non-destructive, insert at cursor) --------
   const promptEditorRef = useRef<PromptEditorHandle>(null)
@@ -1584,6 +1611,9 @@ export function AdvancedMode({
 
   // --- Derived rendering flags -----------------------------------------------
   const isViewMode = activeTab === 'view'
+  // The Camera Raw tab lays out like View (the preview fills the canvas, no presets / prompt below);
+  // unlike View it keeps its help line.
+  const fillsCanvas = isViewMode || isCameraRawMode
   // 2026-04-17: Brand tab now rides the normal Zone 1/2/3/4 layout like every
   // other tab. The old BrandingPanel special case was removed — Brand is just
   // a preset category defined in lib/image-presets.ts (BRAND_PRESETS).
@@ -1606,7 +1636,7 @@ export function AdvancedMode({
         display: 'grid',
         // Match BRIEF mode's 12-col grid + gap between bento cards
         gridTemplateColumns: 'repeat(12, 1fr)',
-        gridTemplateRows: isViewMode ? '1fr' : '3fr 2fr',
+        gridTemplateRows: fillsCanvas ? '1fr' : '3fr 2fr',
         gap: 'var(--gap-app)',
         overflow: 'hidden',
         minHeight: 0,
@@ -1618,7 +1648,7 @@ export function AdvancedMode({
         className="bento-card"
         style={{
           gridColumn: `span ${effectiveExpanded ? 2 : 4}`,
-          gridRow: isViewMode ? '1' : '1 / 3',
+          gridRow: fillsCanvas ? '1' : '1 / 3',
           overflow: 'hidden',
           display: 'flex',
           minHeight: 0,
@@ -1945,7 +1975,7 @@ export function AdvancedMode({
           Width: 2 cols, always. Starts at col 5 (collapsed) or col 3 (expanded).
           WP-IMG-1: hidden in image-ops mode (Workshop replaces both Z3 + Z4),
           and on the video tabs (VideoWorkshop replaces both). */}
-      {!isViewMode && !isImageOpsMode && !isVideoMode && (
+      {!fillsCanvas && !isImageOpsMode && !isVideoMode && (
         <div
           className="bento-card"
           style={{
@@ -1983,7 +2013,7 @@ export function AdvancedMode({
 
       {/* ZONE 4 BENTO CARD: Prompt editor.
           Hidden in View mode, image-ops mode and the video tabs (their workshops replace it). */}
-      {!isViewMode && !isImageOpsMode && !isVideoMode && (
+      {!fillsCanvas && !isImageOpsMode && !isVideoMode && (
         <div
           className="bento-card"
           style={{
@@ -2055,6 +2085,21 @@ export function AdvancedMode({
         </div>
       )}
 
+      {/* CAMERA RAW (Ralph 2026-12-01) — its own tab; the filter opens over the whole window, like Photoshop's.
+          Save closes it, refreshes the library and announces the new photo. */}
+      {isCameraRawMode && cameraRawFile && sessionId && (
+        <CameraRawOverlay
+          sessionId={sessionId}
+          filename={cameraRawFile}
+          onClose={() => setCameraRawFile(null)}
+          onSaved={(out) => {
+            setCameraRawFile(null)
+            void emitSnackbar(sessionId, `camera raw → ${out}`, 'success')
+            if (onSourceImagesRefresh) void onSourceImagesRefresh()
+          }}
+        />
+      )}
+
       {/* VIDEO WORKSHOPS (2026-10-23) — replace Z3+Z4 on the two video tabs,
           same footprint as the Img Ops workshop: slots and settings left,
           the one video prompt right (video-mode/VideoWorkshop.tsx). Both stay
@@ -2103,7 +2148,7 @@ export function AdvancedMode({
         className="bento-card"
         style={{
           gridColumn: effectiveExpanded ? '7 / span 6' : '11 / span 2',
-          gridRow: isViewMode ? '1' : '1 / 3',
+          gridRow: fillsCanvas ? '1' : '1 / 3',
           overflow: 'hidden',
           display: 'flex',
           minHeight: 0,
