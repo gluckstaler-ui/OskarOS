@@ -16,6 +16,7 @@ import type { CanvasResult } from '../../scripts/canvas-worker-entry'
 import { frameMark, installedFonts, readCopy, sitePages } from './copy'
 import { pageStamp } from './stamp'
 import { readSessionConfig } from '@/lib/session-config'
+import { withChromeLock } from '@/lib/chrome-lock'
 
 export type { CanvasResult, CanvasFont } from '../../scripts/canvas-worker-entry'
 
@@ -138,8 +139,14 @@ function walk(job: { url: string; widths: number[]; out: string; publicRoot: str
   return runWorker<CanvasResult>(job)
 }
 
-/** One job in the canvas worker (a walk, or a read of a working copy for the agents). */
+/** One job in the canvas worker (a walk, or a read of a working copy for the agents). A job with a `url`
+ *  (a walk, a compare) starts Chrome, so it waits for the machine's one Chrome (lib/chrome-lock.ts). */
 export function runWorker<T>(job: object, timeout = 180_000): Promise<T> {
+  const run = () => runWorkerNow<T>(job, timeout)
+  return (job as { url?: string }).url ? withChromeLock(run) : run()
+}
+
+function runWorkerNow<T>(job: object, timeout: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const resultPath = join(tmpdir(), `canvas-walk-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
     const env = { ...process.env, LD_LIBRARY_PATH: [join(process.env.HOME || '', 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') }

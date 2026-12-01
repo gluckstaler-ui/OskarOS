@@ -12,6 +12,7 @@ import { readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { ScoutCaptureCtx, CaptureResult } from './screenshot'
+import { withChromeLock } from './chrome-lock'
 
 // re-export the types so callers import everything from here (NOT from screenshot,
 // which would pull puppeteer back into the bundle). Type-only → erased at build.
@@ -20,6 +21,11 @@ export type { ScoutCaptureCtx, CaptureResult } from './screenshot'
 const WORKER = join(process.cwd(), 'scripts', 'capture-worker.cjs')
 
 export function captureUrl(rawUrl: string, ctx: ScoutCaptureCtx): Promise<CaptureResult> {
+  // the capture starts Chrome: one at a time on the machine (lib/chrome-lock.ts)
+  return withChromeLock(() => captureNow(rawUrl, ctx))
+}
+
+function captureNow(rawUrl: string, ctx: ScoutCaptureCtx): Promise<CaptureResult> {
   return new Promise((resolve, reject) => {
     const resultPath = join(tmpdir(), `scout-capture-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
     const env = {
