@@ -133,10 +133,11 @@ fi
 # the canvas worker (F2: esbuild bundle from prebuild in $WT) and the design module it loads
 # (scripts/craft/, built on the MacBook by `craft/build.sh design` — the hub has no Rust). The
 # 28 MB module goes only when its checksum differs.
-if [ -f "$WT/scripts/canvas-worker.cjs" ]; then
-  < "$WT/scripts/canvas-worker.cjs" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/scripts/canvas-worker.cjs"
-  echo "shipped scripts/canvas-worker.cjs"
-fi
+for w in canvas-worker.cjs ds-worker.cjs; do   # ds-worker: the design-system file worker (lib/canvas/ds-runner.ts)
+  [ -f "$WT/scripts/$w" ] || continue
+  < "$WT/scripts/$w" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/scripts/$w"
+  echo "shipped scripts/$w"
+done
 if [ -f "$MAIN/scripts/craft/craft_design_bg.wasm" ]; then
   "${SSH[@]}" "$HOST" "mkdir -p $REMOTE_ROOT/scripts/craft" </dev/null
   for f in craft_design.js craft_design_bg.wasm; do
