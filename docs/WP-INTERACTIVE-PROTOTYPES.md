@@ -78,3 +78,15 @@ Everything else in both folders is these apps in other packagings, themes or ver
 
 ## Progress log
 - 1 Dec: research done (above); exemplars chosen.
+- 2 Dec 00:00 — stage 1 (9490d3b): capture + builder + worker path; flight deck builds (78 component sets,
+  567 interactions over 3 widths). FigCraft's player played ONE transition at a time for the whole screen
+  (proved with two-box test files: entries ran one after the other) → player patch
+  `craft/figcraft-web/wip/z-proto-player.patch` (per-instance Change to, per-instance hover revert, gradient
+  smart animate); with it the flight deck plays (staggered entry, shimmer, pulses, click → alert overlay).
+  Local FigCraft branch `oskar-dev-base` in craft/.upstream/figcraft (07d6e9dd = the 5 patches, then WIP
+  commits); dev editor build: scratchpad `ix/dev-editor.sh` (fast profile, own target dir) served to the test
+  browser only (`ix/devserve.cjs`, DEV=1) — Ralph's public/__figcraft__ untouched.
+- NEXT: patch → port to the pin the nightly moves to, then into patches/ + a real build; verification harness
+  (same mouse script on the HTML and in Present, region screenshots compared); exemplar 2 (index.html: state
+  changes need restore between captures), exemplar 3 (kanban: drop targets + typing patches).
+- Not deployed to the hub yet (its player is unpatched).

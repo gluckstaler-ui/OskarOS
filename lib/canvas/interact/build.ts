@@ -10,13 +10,12 @@
 // Layers are matched across the captured states by their identity (pluginData.oskar.id): every variant
 // names its layers alike, so Smart animate matches them.
 // ============================================================================
-import type { CapturedAnimation, CapturedClick, CapturedHover, CapturedWidth } from './capture'
+import type { CapturedAnimation, CapturedEdge, CapturedHover, CapturedWidth } from './capture'
 
 type N = Record<string, any>
 
-/** The builder's version, marked on a prototype copy's screens (`oskar.proto`): a copy made by an older
- *  builder (or before pages became prototypes) is made again on its next open. */
-export const PROTO_VERSION = '2'
+import { PROTO_VERSION } from './version'
+export { PROTO_VERSION }
 const idOf = (n: N): string | undefined => n?.pluginData?.oskar?.id
 
 function find(n: N, id: string): N | null {
@@ -32,6 +31,8 @@ const each = (n: N, f: (n: N) => void) => { f(n); for (const c of n.children || 
 const shift = (n: N, dx: number, dy: number) => each(n, (k) => { if (k.absoluteBoundingBox) { k.absoluteBoundingBox.x += dx; k.absoluteBoundingBox.y += dy } })
 /** A subtree's look without ids: two states are the same when this is. */
 const look = (n: N) => JSON.stringify(n, (k, v) => (k === 'id' ? undefined : v))
+/** A subtree's look wherever it sits (moved by content above it, it's still the same look). */
+const placedLook = (n: N) => { const c = clone(n); shift(c, -c.absoluteBoundingBox.x, -c.absoluteBoundingBox.y); return look(c) }
 /** The layout fields an element has as a child of its parent, which its instance takes over. */
 const CHILD_LAYOUT = ['layoutAlign', 'layoutGrow', 'layoutPositioning', 'layoutSizingHorizontal', 'layoutSizingVertical', 'constraints'] as const
 
@@ -50,7 +51,7 @@ const changeTo = (dest: string, transition: N | null) => ({ type: 'NODE', destin
 const afterDelay = (ms: number) => ({ type: 'AFTER_TIMEOUT', timeout: Math.max(1, Math.round(ms)) })
 
 interface Variant { props: Record<string, string>; tree: N; id?: string; interactions: N[] }
-interface Behaviour { target: string; hover?: CapturedHover; anims: CapturedAnimation[]; clicks: CapturedClick[] }
+interface Behaviour { target: string; hover?: CapturedHover; anims: CapturedAnimation[] }
 
 export interface BuiltPage { canvas: N; components: Record<string, N>; componentSets: Record<string, N> }
 
@@ -58,16 +59,28 @@ export interface BuiltPage { canvas: N; components: Record<string, N>; component
 export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => string; pageId: string }): BuiltPage {
   const { uid } = opts
   const base = clone((cw.base as any).document.children[0].children[0]) as N
+  const rawBase = clone(base) // the page at rest as walked: other states are it with their region swapped
   const W = cw.width
   const screenName = `${opts.title} · ${W}`
   base.name = screenName
 
   // behaviours by the element they belong to
   const by = new Map<string, Behaviour>()
-  const of = (t: string) => by.get(t) || (by.set(t, { target: t, anims: [], clicks: [] }), by.get(t)!)
+  const of = (t: string) => by.get(t) || (by.set(t, { target: t, anims: [] }), by.get(t)!)
   for (const h of cw.hovers) of(h.target).hover = h
   for (const a of cw.animations) of(a.target).anims.push(a)
-  for (const c of cw.clicks) of(c.target).clicks.push(c)
+
+  // clicks: the captured state graph. Each state is a frame; a click leads to another state's frame, or
+  // calls alert/confirm/open. An element a state didn't explore does there what it does at rest.
+  const edgesFrom = new Map<string, Map<string, CapturedEdge>>()
+  for (const e of cw.edges) {
+    if (!edgesFrom.has(e.from)) edgesFrom.set(e.from, new Map())
+    edgesFrom.get(e.from)!.set(e.target, e)
+  }
+  const explored = new Map(cw.states.map((st) => [st.id, new Set(st.explored || [])]))
+  const edgeFor = (state: string, target: string): CapturedEdge | undefined =>
+    edgesFrom.get(state)?.get(target) ?? (state !== 's0' && !explored.get(state)?.has(target) ? edgesFrom.get('s0')?.get(target) : undefined)
+  const frameIdOf = new Map<string, string>(cw.states.map((st) => [st.id, st.id === 's0' ? (base.id as string) : uid()]))
 
   const components: Record<string, N> = {}
   const componentSets: Record<string, N> = {}
@@ -86,14 +99,18 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
     overlayFor.set(k, f.id)
     return f.id
   }
-  const clickInteractions = (b: Behaviour | undefined): N[] => {
-    const out: N[] = []
-    for (const c of b?.clicks || []) {
-      if (c.effect.alert != null) out.push({ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'NODE', destinationId: overlay('alert', c.effect.alert), navigation: 'OVERLAY', transition: null }] })
-      else if (c.effect.confirm != null) out.push({ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'NODE', destinationId: overlay('confirm', c.effect.confirm), navigation: 'OVERLAY', transition: null }] })
-      else if (c.effect.open) out.push({ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'URL', url: c.effect.open, openInNewTab: true }] })
+  /** What a click on `target` does in `state`: navigate to the state it leads to, or open what it calls. */
+  const clickInteractions = (target: string, state: string): N[] => {
+    const e = edgeFor(state, target)
+    if (!e) return []
+    const actions: N[] = []
+    if (e.call?.alert != null) actions.push({ type: 'NODE', destinationId: overlay('alert', e.call.alert), navigation: 'OVERLAY', transition: null })
+    else if (e.call?.confirm != null) actions.push({ type: 'NODE', destinationId: overlay('confirm', e.call.confirm), navigation: 'OVERLAY', transition: null })
+    else if (e.call?.open) actions.push({ type: 'URL', url: e.call.open, openInNewTab: true })
+    if (e.to && e.to !== state && frameIdOf.has(e.to)) {
+      actions.push({ type: 'NODE', destinationId: frameIdOf.get(e.to)!, navigation: 'NAVIGATE', transition: e.transition ? smart(e.transition.duration, e.transition.easing) : null, preserveScrollPosition: true })
     }
-    return out
+    return actions.length ? [{ trigger: { type: 'ON_CLICK' }, actions }] : []
   }
 
   // Elements that get a component: a hover or an animation of their own. Deepest first, so an outer
@@ -121,7 +138,7 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
       }
       const own = idOf(n)
       if (own && !(isRoot && skipRoot)) {
-        const ix = clickInteractions(by.get(own))
+        const ix = clickInteractions(own, 's0')
         if (ix.length && !componentTargets.has(own)) n.interactions = [...(n.interactions || []), ...ix]
       }
     }
@@ -141,7 +158,7 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
   }
 
   let setY = 0
-  const setX = W + 400
+  const setX = cw.states.length * (W + 200) + 200
   let introMs = 0 // the entries' end: the Intro hands over to the screen then
   const entryTargets = new Set<string>()
   for (const b of targets) {
@@ -217,7 +234,7 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
       const tree = clone(v.tree)
       shift(tree, vx - slotBox.x, setY + gap - slotBox.y)
       // clicks on the element itself work in every state
-      const ix = clickInteractions(b)
+      const ix = clickInteractions(b.target, 's0')
       if (ix.length) tree.interactions = [...(tree.interactions || []), ...ix]
       comp.children = [tree]
       kids.push(comp)
@@ -249,28 +266,69 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
   const intro = introMs > 0 ? clone(base) : null
   const screen = base
   const atRest = (t: string) => (entryTargets.has(t) ? restVariant.get(t)! : startVariant.get(t)!)
-  const replace = (n: N, pick: (t: string) => string): void => {
+  const baseDoc = (cw.base as N).document as N
+  const restLook = new Map<string, string>()
+  const looksAtRest = (target: string, n: N) => {
+    if (!restLook.has(target)) { const r = find(baseDoc, target); restLook.set(target, r ? placedLook(r) : '') }
+    return restLook.get(target) === placedLook(n)
+  }
+  const replace = (n: N, pick: (t: string) => string, state: string): void => {
     const kids: N[] = n.children || []
     for (let i = 0; i < kids.length; i++) {
       const kid = idOf(kids[i])
-      if (kid && startVariant.has(kid)) {
+      // in another state an element that looks different there (a selected card) stays as it was walked
+      if (kid && startVariant.has(kid) && (state === 's0' || looksAtRest(kid, kids[i]))) {
         const v = pick(kid)
         const saved = startVariant.get(kid)!
         startVariant.set(kid, v)
         kids[i] = instanceOf(kids[i], kid)
         startVariant.set(kid, saved)
-      } else replace(kids[i], pick)
+      } else replace(kids[i], pick, state)
     }
     const own = idOf(n)
     if (own && !startVariant.has(own)) {
-      const ix = clickInteractions(by.get(own))
+      const ix = clickInteractions(own, state)
       if (ix.length) n.interactions = [...(n.interactions || []), ...ix]
     }
   }
-  replace(screen, atRest)
+  replace(screen, atRest, 's0')
+  // the other states: a frame each, to the right of the screen, named after the click that leads there
+  const labelOf = (doc: N, target: string) => {
+    let t = ''
+    const n = find(doc, target)
+    if (n) each(n, (k) => { if (k.characters) t += k.characters + ' ' })
+    t = t.replace(/\s+/g, ' ').trim()
+    return (t || target.split('/').pop() || '').slice(0, 40)
+  }
+  const frames: N[] = []
+  cw.states.forEach((st, k) => {
+    if (st.id === 's0' || !st.walk) return
+    // the page at rest with the state's changed region in place (or the state's whole page)
+    let f: N
+    if (st.region) {
+      f = clone(rawBase)
+      const swap = (n: N): boolean => {
+        const kids: N[] = n.children || []
+        for (let i = 0; i < kids.length; i++) {
+          if (idOf(kids[i]) === st.region) { kids[i] = clone(st.walk.file.document as N); return true }
+          if (swap(kids[i])) return true
+        }
+        return false
+      }
+      swap(f)
+      each(f, (k) => { if (k !== f) k.id = uid() })
+    } else f = clone(st.walk.file.document as N)
+    f.id = frameIdOf.get(st.id)!
+    const from = cw.states.find((x) => x.id === (cw.edges.find((e) => e.to === st.id)?.from || 's0'))
+    const fromDoc = from && from.id !== 's0' && from.walk ? (from.walk.file.document as N) : (base as N)
+    f.name = `${screenName} · ${labelOf(fromDoc, st.path[st.path.length - 1] || '')}`
+    shift(f, k * (W + 200) - f.absoluteBoundingBox.x, -f.absoluteBoundingBox.y)
+    replace(f, atRest, st.id)
+    frames.push(f)
+  })
   if (intro) {
     each(intro, (k) => { k.id = uid() })
-    replace(intro, (t) => startVariant.get(t)!)
+    replace(intro, (t) => startVariant.get(t)!, 's0')
     intro.name = `${screenName} · Intro`
     shift(intro, -(W + 200), 0)
     intro.interactions = [{ trigger: afterDelay(introMs + 50), actions: [{ type: 'NODE', destinationId: screen.id, navigation: 'NAVIGATE', transition: null, preserveScrollPosition: false }] }]
@@ -287,10 +345,11 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
   const deviceH = W >= 1200 ? 900 : W >= 700 ? 1024 : 844
   if (screen.absoluteBoundingBox.height > deviceH + 1) screen.overflowDirection = 'VERTICAL_SCROLLING'
   if (intro && intro.absoluteBoundingBox.height > deviceH + 1) intro.overflowDirection = 'VERTICAL_SCROLLING'
+  for (const f of frames) if (f.absoluteBoundingBox.height > deviceH + 1) f.overflowDirection = 'VERTICAL_SCROLLING'
   const start = intro || screen
   const canvas: N = {
     id: opts.pageId, name: `${W}`, type: 'CANVAS', backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 },
-    children: [screen, ...(intro ? [intro] : []), ...overlays, ...sets],
+    children: [screen, ...frames, ...(intro ? [intro] : []), ...overlays, ...sets],
     flowStartingPoints: [{ nodeId: start.id, name: screenName }],
     prototypeStartNodeID: start.id,
     prototypeDevice: { type: 'CUSTOM', size: { width: W, height: deviceH }, rotation: 'NONE' },

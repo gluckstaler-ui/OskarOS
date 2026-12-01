@@ -247,7 +247,7 @@ index 952b5181..5ddb915f 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
-index 793283d7..37e47c2a 100644
+index 793283d7..e8dd3d09 100644
 --- a/crates/ui-egui/src/present/input.rs
 +++ b/crates/ui-egui/src/present/input.rs
 @@ -231,6 +231,18 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
@@ -269,6 +269,22 @@ index 793283d7..37e47c2a 100644
      // The wheel scrolls the innermost frame under the pointer that can still move that way, else
      // pans a view bigger than the window. When it stops it coasts on, slowing down.
      if wheel != Vec2::ZERO
+@@ -279,9 +291,13 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+         && !entered.is_empty()
+         && let Some((id, k, r)) = pick(&|t| *t == Trigger::OnHover)
+         && entered.iter().any(|e| e.0 == id)
+-        && p.fire(id, k, Some(r), now)
+     {
+-        return;
++        // Oskar's patch: a hover that only changed one instance's variant doesn't swallow a press or
++        // release in the same frame (a quick tap, or a pointer that arrives and clicks at once).
++        let local = p.local_temps.len();
++        if p.fire(id, k, Some(r), now) && p.local_temps.len() == local {
++            return;
++        }
+     }
+     // Press / drag / release.
+     if pressed && pos.is_some() && over_area {
 diff --git a/crates/ui-egui/src/present/navigate.rs b/crates/ui-egui/src/present/navigate.rs
 index e748ef2b..e6770c55 100644
 --- a/crates/ui-egui/src/present/navigate.rs

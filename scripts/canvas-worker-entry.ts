@@ -633,7 +633,7 @@ async function main() {
         const states = [
           ...mw.interact.animations.flatMap(a => a.snapshots.map(sn => sn.walk)),
           ...mw.interact.hovers.map(hv => hv.walk),
-          ...mw.interact.clicks.flatMap(c => (c.effect.walk ? [c.effect.walk] : [])),
+          ...mw.interact.states.flatMap(st => (st.walk ? [st.walk] : [])),
         ] as any[]
         for (const st of states) {
           await takeWalk(st, st.file.document as Node, `w${width}-s${++k}`)

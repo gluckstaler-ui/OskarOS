@@ -606,6 +606,37 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
   // Whether an element draws a box of its own: a background, a border or a shadow.
   const paintsBox = s => (color(s.backgroundColor) || { a: 0 }).a > 0 || s.backgroundImage !== 'none' || s.boxShadow !== 'none'
     || ['Top', 'Right', 'Bottom', 'Left'].some(e => px(s['border' + e + 'Width']) > 0 && s['border' + e + 'Style'] !== 'none');
+  function formText(el, cs, r) {
+    const tag = el.tagName.toLowerCase();
+    const typ = (el.getAttribute('type') || 'text').toLowerCase();
+    const textual = tag === 'textarea' || (tag === 'input' && !/^(checkbox|radio|range|color|file|hidden|image)$/.test(typ));
+    if (tag !== 'select' && !textual) return null;
+    let text = '', placeholder = false;
+    if (tag === 'select') text = (el.selectedOptions && el.selectedOptions[0] && el.selectedOptions[0].text) || '';
+    else { text = el.value || ''; if (!text && el.placeholder) { text = el.placeholder; placeholder = true; } }
+    if (typ === 'password' && !placeholder) text = '•'.repeat(text.length);
+    if (!text.trim()) return null;
+    const ph = placeholder ? getComputedStyle(el, '::placeholder') : cs;
+    const span = document.createElement('span');
+    const st = span.style;
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontVariant', 'fontFeatureSettings']) st[k] = cs[k];
+    st.color = ph.color; st.lineHeight = cs.lineHeight === 'normal' ? 'normal' : cs.lineHeight;
+    st.position = 'fixed'; st.margin = '0'; st.padding = '0'; st.border = '0'; st.zIndex = '2147483647'; st.pointerEvents = 'none';
+    st.whiteSpace = tag === 'textarea' ? 'pre-wrap' : 'pre'; st.overflow = 'hidden';
+    const bl = px(cs.borderLeftWidth), bt = px(cs.borderTopWidth), pl = px(cs.paddingLeft), pt = px(cs.paddingTop), pr = px(cs.paddingRight), pb = px(cs.paddingBottom);
+    const cw = Math.max(0, r.width - bl - px(cs.borderRightWidth) - pl - pr), ch = Math.max(0, r.height - bt - px(cs.borderBottomWidth) - pt - pb);
+    if (tag === 'textarea') st.width = cw + 'px';
+    st.left = (r.left + bl + pl + (cs.textAlign === 'center' ? 0 : 0)) + 'px'; st.top = (r.top + bt + pt) + 'px';
+    span.textContent = text;
+    document.body.appendChild(span);
+    if (tag !== 'textarea') st.top = (r.top + bt + pt + Math.max(0, (ch - span.getBoundingClientRect().height) / 2)) + 'px';
+    if (cs.textAlign === 'center') st.left = (r.left + bl + pl + Math.max(0, (cw - span.getBoundingClientRect().width) / 2)) + 'px';
+    const range = document.createRange(); range.selectNodeContents(span);
+    const t = textNode(range, trimRuns([{ text: tcase(text, cs), cs: null }]), getComputedStyle(span), span, el);
+    span.remove();
+    return t;
+  }
+
   function element(el) {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') return null;
@@ -677,6 +708,11 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
         }
       }
     }
+    // a form control shows text that isn't in the DOM: its value, else its placeholder (in the
+    // ::placeholder colour), a select its chosen option. The browser lays it out in a span placed at the
+    // control's content box, and that span is taken like any text.
+    const ft = formText(el, cs, r);
+    if (ft) node.children.push(ft);
     const after = pseudo(el, '::after', box);
     if (after) node.children.push(after);
     // An inline element's own box is as tall as its glyphs; the line box of the text it holds is

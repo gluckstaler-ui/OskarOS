@@ -28,16 +28,71 @@ export interface CapturedAnimation {
   snapshots: { offset: number; walk: StateWalk }[] // the animated element walked at that offset
 }
 export interface CapturedHover { target: string; walk: StateWalk; transition: { duration: number; easing: string } | null }
-export interface CapturedClick { target: string; effect: { alert?: string; confirm?: string; open?: string; changed?: boolean; walk?: StateWalk } }
-export interface CapturedInteractions { animations: CapturedAnimation[]; hovers: CapturedHover[]; clicks: CapturedClick[] }
+/** A state of the page a click leads to (the first is the page at rest): the whole page walked. */
+export interface CapturedState { id: string; walk: StateWalk | null; path: string[]; explored?: string[]; region?: string | null } // region: the element whose subtree `walk` holds (null: the whole page)
+/** A click on `target` in state `from`: the state it leads to, or what it calls instead. */
+export interface CapturedEdge { from: string; target: string; to?: string; call?: { alert?: string; confirm?: string; open?: string }; transition: { duration: number; easing: string } | null }
+export interface CapturedInteractions { version?: string; animations: CapturedAnimation[]; hovers: CapturedHover[]; states: CapturedState[]; edges: CapturedEdge[]; truncated?: boolean }
 export interface CapturedWidth extends CapturedInteractions { width: number; base: any }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+// Not animation frames: a window that isn't in front gets few or none, and the capture runs in one.
+// React flushes its updates in MessageChannel tasks; a style read makes the browser apply the change.
+const task = () => new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0) })
+const frames = async () => { await task(); await task(); void document.body.getBoundingClientRect(); await task() }
 
 const propsOf = (el: Element) => {
   const k = Object.keys(el).find((x) => x.startsWith('__reactProps$'))
   return k ? (el as any)[k] : null
+}
+
+// ── React's state: recorded before a trigger, set back after it, so every trigger starts from the
+// same page (no reload). Each function component's useState/useReducer hooks are set back through
+// their own dispatch; a class component through setState.
+type Saved = { set: (v: unknown) => void; value: unknown; read: () => unknown }[]
+function reactRoots(): any[] {
+  const roots: any[] = []
+  for (const el of document.querySelectorAll('*')) {
+    const k = Object.keys(el).find((x) => x.startsWith('__reactContainer$'))
+    if (k) roots.push((el as any)[k])
+  }
+  return roots
+}
+export function saveReactState(): Saved {
+  const out: Saved = []
+  const seen = new Set<any>()
+  const visit = (f: any) => {
+    for (; f; f = f.sibling) {
+      // the committed fiber of each pair (alternate) is enough: hooks share their queues
+      if (!seen.has(f) && !seen.has(f.alternate)) {
+        seen.add(f)
+        if (f.tag === 0 || f.tag === 11 || f.tag === 15) {
+          for (let h = f.memoizedState; h; h = h.next) {
+            const q = h.queue
+            if (q && typeof q.dispatch === 'function' && 'lastRenderedState' in q) {
+              const hook = h, fiber = f
+              out.push({ set: q.dispatch, value: hook.memoizedState, read: () => currentHook(fiber, hook) })
+            }
+          }
+        } else if (f.tag === 1 && f.stateNode && typeof f.stateNode.setState === 'function') {
+          const inst = f.stateNode
+          out.push({ set: (v) => inst.setState(v), value: inst.state, read: () => inst.state })
+        }
+      }
+      if (f.child) visit(f.child)
+    }
+  }
+  for (const r of reactRoots()) visit(r.current ? r.current : r)
+  return out
+}
+/** A hook's value now (the fiber pair swaps on every render: read the queue's last rendered state). */
+function currentHook(_fiber: any, hook: any) {
+  return hook.queue ? hook.queue.lastRenderedState : hook.memoizedState
+}
+export async function restoreReactState(saved: Saved) {
+  for (const s of saved) if (!Object.is(s.read(), s.value)) s.set(() => s.value)
+  await frames()
+  await frames()
 }
 
 /** The identity the walk gives an element (same rule as walk.ts: tag + React key, else place among same-tag siblings). */
@@ -88,10 +143,32 @@ function rest(anims: Animation[]) {
 
 const walkFull = (width: number) => walkPage({ level: 2, viewport: width })
 
-/** One state: the element `target`'s subtree (or the whole page frame), with what it needs. */
-async function walkState(width: number, target: string | null): Promise<StateWalk> {
+/** The node's own look (without its children's) and its children's identities: what changed in a state. */
+const ownLook = (n: any) => JSON.stringify({ ...n, id: undefined, children: (n.children || []).map((c: any) => c.pluginData?.oskar?.id || c.name) })
+function indexLooks(root: any): Map<string, string> {
+  const m = new Map<string, string>()
+  const v = (n: any) => { const id = n.pluginData?.oskar?.id; if (id) m.set(id, ownLook(n)); (n.children || []).forEach(v) }
+  v(root)
+  return m
+}
+/** The deepest element holding every difference between `page` and the page at rest (null: the page). */
+function changedRegion(page: any, rest: Map<string, string>): string | null {
+  const now = indexLooks(page)
+  const changed: string[] = []
+  for (const [id, l] of now) if (rest.get(id) !== l) changed.push(id)
+  for (const id of rest.keys()) if (!now.has(id)) changed.push(id.split('/').slice(0, -1).join('/'))
+  if (!changed.length) return null
+  let lca = changed[0].split('/')
+  for (const id of changed.slice(1)) { const b = id.split('/'); let i = 0; while (i < lca.length && i < b.length && lca[i] === b[i]) i++; lca = lca.slice(0, i) }
+  return lca.length >= 2 && now.has(lca.join('/')) && rest.has(lca.join('/')) ? lca.join('/') : null
+}
+
+/** One state: the element `target`'s subtree (or the whole page frame), with what it needs. With
+ *  `restLooks`, a whole-page state keeps only the region that changed (`region`). */
+async function walkState(width: number, target: string | null, restLooks?: Map<string, string>): Promise<StateWalk & { region?: string | null }> {
   const r: any = await walkFull(width)
   const page = r.file.document.children[0].children[0]
+  if (!target && restLooks) target = changedRegion(page, restLooks)
   const pick = (n: any): any => { if (n.pluginData?.oskar?.id === target) return n; for (const c of n.children || []) { const x = pick(c); if (x) return x } return null }
   const doc = target ? pick(page) : page
   if (!doc) return { file: { document: { type: 'FRAME', name: 'missing', children: [] } }, images: {}, svgs: {}, runFonts: {} }
@@ -105,6 +182,7 @@ async function walkState(width: number, target: string | null): Promise<StateWal
   }
   visit(doc)
   return {
+    region: target,
     file: { document: doc },
     images: Object.fromEntries(Object.entries(r.images).filter(([k]) => used.has(k))),
     svgs: Object.fromEntries(Object.entries(r.svgs).filter(([k]) => svgKeys.has(k))),
@@ -120,6 +198,14 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   w.confirm = (m: unknown) => { calls.confirm = String(m); return true }
   w.open = (u: unknown) => { calls.open = String(u); return null }
 
+  // the page's clock stands still while it's captured (a live clock or countdown would make every
+  // moment a state of its own): the prototype shows the time it was captured at
+  if (!(w.Date as any).__oskarFrozen) {
+    const Real = w.Date, at = Real.now()
+    class Frozen extends Real { constructor(...a: any[]) { if (a.length) super(...(a as [])); else super(at) } static now() { return at } }
+    ;(Frozen as any).__oskarFrozen = true
+    w.Date = Frozen
+  }
   const anims = document.getAnimations().filter((a) => a.constructor.name !== 'CSSTransition' && a.effect && (a.effect as KeyframeEffect).target)
   rest(anims)
   await frames()
@@ -148,11 +234,16 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   }
   await frames()
 
+  const atRest = saveReactState()
+  const restAgain = async () => { await restoreReactState(atRest); rest(document.getAnimations().filter((a) => a.constructor.name !== 'CSSTransition')); await settleTransitions() }
+
   // hovers: React's enter/leave, fired as React listens for them
   const hovers: CapturedHover[] = []
-  for (const el of document.querySelectorAll('*')) {
-    const p = propsOf(el)
-    if (!p || !(p.onMouseEnter || p.onMouseOver)) continue
+  const byIdentity = (id: string) => [...document.querySelectorAll('*')].find((e) => identity(e) === id) || null
+  const withHandler = (want: (p: any) => boolean) => [...document.querySelectorAll('*')].filter((e) => { const p = propsOf(e); return p && want(p) }).map(identity)
+  for (const hid of withHandler((p) => p.onMouseEnter || p.onMouseOver)) {
+    const el = byIdentity(hid)
+    if (!el) continue
     el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
     el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, relatedTarget: document.body }))
     const transition = await settleTransitions()
@@ -160,21 +251,58 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
     el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
     el.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, relatedTarget: document.body }))
     await settleTransitions()
+    await restAgain()
   }
   log(`${hovers.length} hovers`)
 
   // clicks: the innermost element with a handler; what it called, or whether the page changed
-  const clicks: CapturedClick[] = []
-  for (const el of document.querySelectorAll('*')) {
-    const p = propsOf(el)
-    if (!p || !p.onClick) continue
-    for (const k of Object.keys(calls)) delete (calls as any)[k]
-    const before = document.body.innerHTML
-    ;(el as HTMLElement).click()
-    await settleTransitions()
-    const changed = document.body.innerHTML !== before
-    clicks.push({ target: identity(el), effect: { ...calls, changed, ...(changed ? { walk: await walkState(width, null) } : {}) } })
+  // clicks: a graph of the page's states. From the page at rest every element with a click handler is
+  // clicked; a click that changes the page leads to a state (known again by its DOM), walked once. From
+  // another state, the elements new in it are clicked (and the one that led there: a toggle); the rest are
+  // taken to do there what they do at rest. Each state is reached again through React's own state, no reload.
+  const MAX_STATES = 60, MAX_DEPTH = 3
+  const restLooks = indexLooks((base as any).file.document.children[0].children[0])
+  const hash = () => { let h = 0; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h + ':' + t.length }
+  const states: CapturedState[] = [{ id: 's0', walk: null, path: [] }]
+  const saved = new Map<string, Saved>([['s0', atRest]])
+  const seen = new Map<string, string>([[hash(), 's0']])
+  const edges: CapturedEdge[] = []
+  const restTargets = new Set(withHandler((p) => p.onClick))
+  let truncated = false
+  for (let qi = 0; qi < states.length; qi++) {
+    const st = states[qi]
+    const back = async () => { await restoreReactState(saved.get(st.id)!); await settleTransitions() }
+    await back()
+    if (st.path.length >= MAX_DEPTH) { st.explored = []; truncated = true; continue }
+    const targets = withHandler((p) => p.onClick).filter((t) => st.id === 's0' || !restTargets.has(t) || t === st.path[st.path.length - 1])
+    st.explored = targets
+    for (const tid of targets) {
+      const el = byIdentity(tid)
+      if (!el) continue
+      for (const k of Object.keys(calls)) delete (calls as any)[k]
+      const before = hash()
+      ;(el as HTMLElement).click()
+      const transition = await settleTransitions()
+      const after = hash()
+      const call = Object.keys(calls).length ? { ...calls } : undefined
+      if (after === before) {
+        if (call) edges.push({ from: st.id, target: tid, call, transition: null })
+        continue
+      }
+      let to = seen.get(after)
+      if (!to) {
+        if (states.length >= MAX_STATES) { truncated = true; await back(); continue }
+        to = 's' + states.length
+        seen.set(after, to)
+        const sw = await walkState(width, null, restLooks)
+        states.push({ id: to, walk: sw, region: sw.region ?? null, path: [...st.path, tid] })
+        saved.set(to, saveReactState())
+      }
+      edges.push({ from: st.id, target: tid, to, call, transition })
+      await back()
+    }
   }
-  log(`${clicks.length} clicks`)
-  return { width, base, animations, hovers, clicks }
+  log(`${states.length} states, ${edges.length} clicks${truncated ? ' (state limit reached)' : ''}`)
+  await restAgain()
+  return { width, base, animations, hovers, states, edges, truncated }
 }

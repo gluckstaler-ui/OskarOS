@@ -6,6 +6,7 @@
 // Under /api/canvas like the other canvas routes, not /api/admin: on awesome-ux.ch the edge gate answers
 // 403 to /api/admin/* without an Authorization header, and Studio isn't behind the login.
 import { NextRequest, NextResponse } from 'next/server'
+import { gunzipSync } from 'node:zlib'
 import { claimJob, fontFamilies, saveFonts, saveMeasurement } from '@/lib/canvas/measure-jobs'
 
 export const runtime = 'nodejs'
@@ -13,7 +14,10 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
+    // the measuring window sends its measurement gzipped (X-Oskar-Encoding: the edge may strip Content-Encoding)
+    const body = req.headers.get('x-oskar-encoding') === 'gzip'
+      ? JSON.parse(gunzipSync(Buffer.from(await req.arrayBuffer())).toString('utf8'))
+      : await req.json()
     if (typeof body.claim === 'string') return NextResponse.json({ claimed: claimJob(body.claim) })
     // fonts installed on the computer: the families this machine has, then the tab's stack → family map
     // (the files come from this machine's font folders, lib/canvas/system-fonts.ts)

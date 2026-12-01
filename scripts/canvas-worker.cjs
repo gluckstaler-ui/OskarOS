@@ -191,8 +191,10 @@ function topFrames(doc, sitePage) {
   return framesOf(doc.pages[0]);
 }
 
+// lib/canvas/interact/version.ts
+var PROTO_VERSION = "4";
+
 // lib/canvas/interact/build.ts
-var PROTO_VERSION = "2";
 var idOf = (n) => n?.pluginData?.oskar?.id;
 function find(n, id) {
   if (idOf(n) === id) return n;
@@ -214,6 +216,11 @@ var shift = (n, dx, dy) => each(n, (k) => {
   }
 });
 var look = (n) => JSON.stringify(n, (k, v) => k === "id" ? void 0 : v);
+var placedLook = (n) => {
+  const c = clone(n);
+  shift(c, -c.absoluteBoundingBox.x, -c.absoluteBoundingBox.y);
+  return look(c);
+};
 var CHILD_LAYOUT = ["layoutAlign", "layoutGrow", "layoutPositioning", "layoutSizingHorizontal", "layoutSizingVertical", "constraints"];
 function easingOf(css) {
   const c = (css || "ease").trim();
@@ -230,14 +237,22 @@ var afterDelay = (ms) => ({ type: "AFTER_TIMEOUT", timeout: Math.max(1, Math.rou
 function buildWidth(cw, opts) {
   const { uid } = opts;
   const base = clone(cw.base.document.children[0].children[0]);
+  const rawBase = clone(base);
   const W = cw.width;
   const screenName = `${opts.title} \xB7 ${W}`;
   base.name = screenName;
   const by = /* @__PURE__ */ new Map();
-  const of = (t) => by.get(t) || (by.set(t, { target: t, anims: [], clicks: [] }), by.get(t));
+  const of = (t) => by.get(t) || (by.set(t, { target: t, anims: [] }), by.get(t));
   for (const h of cw.hovers) of(h.target).hover = h;
   for (const a of cw.animations) of(a.target).anims.push(a);
-  for (const c of cw.clicks) of(c.target).clicks.push(c);
+  const edgesFrom = /* @__PURE__ */ new Map();
+  for (const e of cw.edges) {
+    if (!edgesFrom.has(e.from)) edgesFrom.set(e.from, /* @__PURE__ */ new Map());
+    edgesFrom.get(e.from).set(e.target, e);
+  }
+  const explored = new Map(cw.states.map((st) => [st.id, new Set(st.explored || [])]));
+  const edgeFor = (state, target) => edgesFrom.get(state)?.get(target) ?? (state !== "s0" && !explored.get(state)?.has(target) ? edgesFrom.get("s0")?.get(target) : void 0);
+  const frameIdOf = new Map(cw.states.map((st) => [st.id, st.id === "s0" ? base.id : uid()]));
   const components = {};
   const componentSets = {};
   const sets = [];
@@ -253,14 +268,17 @@ function buildWidth(cw, opts) {
     overlayFor.set(k, f.id);
     return f.id;
   };
-  const clickInteractions = (b) => {
-    const out = [];
-    for (const c of b?.clicks || []) {
-      if (c.effect.alert != null) out.push({ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: overlay("alert", c.effect.alert), navigation: "OVERLAY", transition: null }] });
-      else if (c.effect.confirm != null) out.push({ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: overlay("confirm", c.effect.confirm), navigation: "OVERLAY", transition: null }] });
-      else if (c.effect.open) out.push({ trigger: { type: "ON_CLICK" }, actions: [{ type: "URL", url: c.effect.open, openInNewTab: true }] });
+  const clickInteractions = (target, state) => {
+    const e = edgeFor(state, target);
+    if (!e) return [];
+    const actions = [];
+    if (e.call?.alert != null) actions.push({ type: "NODE", destinationId: overlay("alert", e.call.alert), navigation: "OVERLAY", transition: null });
+    else if (e.call?.confirm != null) actions.push({ type: "NODE", destinationId: overlay("confirm", e.call.confirm), navigation: "OVERLAY", transition: null });
+    else if (e.call?.open) actions.push({ type: "URL", url: e.call.open, openInNewTab: true });
+    if (e.to && e.to !== state && frameIdOf.has(e.to)) {
+      actions.push({ type: "NODE", destinationId: frameIdOf.get(e.to), navigation: "NAVIGATE", transition: e.transition ? smart(e.transition.duration, e.transition.easing) : null, preserveScrollPosition: true });
     }
-    return out;
+    return actions.length ? [{ trigger: { type: "ON_CLICK" }, actions }] : [];
   };
   const targets = [...by.values()].filter((b) => b.hover || b.anims.length).sort((a, b) => b.target.split("/").length - a.target.split("/").length);
   const componentTargets = new Set(targets.map((b) => b.target));
@@ -284,7 +302,7 @@ function buildWidth(cw, opts) {
       }
       const own = idOf(n);
       if (own && !(isRoot && skipRoot)) {
-        const ix = clickInteractions(by.get(own));
+        const ix = clickInteractions(own, "s0");
         if (ix.length && !componentTargets.has(own)) n.interactions = [...n.interactions || [], ...ix];
       }
     };
@@ -303,7 +321,7 @@ function buildWidth(cw, opts) {
     return inst;
   };
   let setY = 0;
-  const setX = W + 400;
+  const setX = cw.states.length * (W + 200) + 200;
   let introMs = 0;
   const entryTargets = /* @__PURE__ */ new Set();
   for (const b of targets) {
@@ -331,7 +349,7 @@ function buildWidth(cw, opts) {
       }
     } else if (loop) {
       const D = loop.timing.duration;
-      const frames = loop.snapshots.map((s, i) => ({ offset: s.offset, easing: loop.keyframes[i]?.easing || loop.timing.easing, tree: stateTree(s.walk.file.document, b.target) || restTree }));
+      const frames2 = loop.snapshots.map((s, i) => ({ offset: s.offset, easing: loop.keyframes[i]?.easing || loop.timing.easing, tree: stateTree(s.walk.file.document, b.target) || restTree }));
       const states = [];
       const stateOf = (t) => {
         const l = look(t);
@@ -342,7 +360,7 @@ function buildWidth(cw, opts) {
         }
         return v;
       };
-      const seq = frames.map((f) => ({ ...f, v: stateOf(f.tree) }));
+      const seq = frames2.map((f) => ({ ...f, v: stateOf(f.tree) }));
       if (states.length >= 2) {
         let hold = 0;
         for (let i = 0; i < seq.length; i++) {
@@ -379,7 +397,7 @@ function buildWidth(cw, opts) {
       const comp = { id: v.id, name, type: "COMPONENT", visible: true, absoluteBoundingBox: { x: vx, y: setY + gap, width: slotBox.width, height: slotBox.height }, fills: [], strokes: [], effects: [], clipsContent: false, children: [] };
       const tree = clone(v.tree);
       shift(tree, vx - slotBox.x, setY + gap - slotBox.y);
-      const ix = clickInteractions(b);
+      const ix = clickInteractions(b.target, "s0");
       if (ix.length) tree.interactions = [...tree.interactions || [], ...ix];
       comp.children = [tree];
       kids.push(comp);
@@ -414,30 +432,78 @@ function buildWidth(cw, opts) {
   const intro = introMs > 0 ? clone(base) : null;
   const screen = base;
   const atRest = (t) => entryTargets.has(t) ? restVariant.get(t) : startVariant.get(t);
-  const replace = (n, pick) => {
+  const baseDoc = cw.base.document;
+  const restLook = /* @__PURE__ */ new Map();
+  const looksAtRest = (target, n) => {
+    if (!restLook.has(target)) {
+      const r = find(baseDoc, target);
+      restLook.set(target, r ? placedLook(r) : "");
+    }
+    return restLook.get(target) === placedLook(n);
+  };
+  const replace = (n, pick, state) => {
     const kids = n.children || [];
     for (let i = 0; i < kids.length; i++) {
       const kid = idOf(kids[i]);
-      if (kid && startVariant.has(kid)) {
+      if (kid && startVariant.has(kid) && (state === "s0" || looksAtRest(kid, kids[i]))) {
         const v = pick(kid);
         const saved = startVariant.get(kid);
         startVariant.set(kid, v);
         kids[i] = instanceOf(kids[i], kid);
         startVariant.set(kid, saved);
-      } else replace(kids[i], pick);
+      } else replace(kids[i], pick, state);
     }
     const own = idOf(n);
     if (own && !startVariant.has(own)) {
-      const ix = clickInteractions(by.get(own));
+      const ix = clickInteractions(own, state);
       if (ix.length) n.interactions = [...n.interactions || [], ...ix];
     }
   };
-  replace(screen, atRest);
+  replace(screen, atRest, "s0");
+  const labelOf = (doc, target) => {
+    let t = "";
+    const n = find(doc, target);
+    if (n) each(n, (k) => {
+      if (k.characters) t += k.characters + " ";
+    });
+    t = t.replace(/\s+/g, " ").trim();
+    return (t || target.split("/").pop() || "").slice(0, 40);
+  };
+  const frames = [];
+  cw.states.forEach((st, k) => {
+    if (st.id === "s0" || !st.walk) return;
+    let f;
+    if (st.region) {
+      f = clone(rawBase);
+      const swap = (n) => {
+        const kids = n.children || [];
+        for (let i = 0; i < kids.length; i++) {
+          if (idOf(kids[i]) === st.region) {
+            kids[i] = clone(st.walk.file.document);
+            return true;
+          }
+          if (swap(kids[i])) return true;
+        }
+        return false;
+      };
+      swap(f);
+      each(f, (k2) => {
+        if (k2 !== f) k2.id = uid();
+      });
+    } else f = clone(st.walk.file.document);
+    f.id = frameIdOf.get(st.id);
+    const from = cw.states.find((x) => x.id === (cw.edges.find((e) => e.to === st.id)?.from || "s0"));
+    const fromDoc = from && from.id !== "s0" && from.walk ? from.walk.file.document : base;
+    f.name = `${screenName} \xB7 ${labelOf(fromDoc, st.path[st.path.length - 1] || "")}`;
+    shift(f, k * (W + 200) - f.absoluteBoundingBox.x, -f.absoluteBoundingBox.y);
+    replace(f, atRest, st.id);
+    frames.push(f);
+  });
   if (intro) {
     each(intro, (k) => {
       k.id = uid();
     });
-    replace(intro, (t) => startVariant.get(t));
+    replace(intro, (t) => startVariant.get(t), "s0");
     intro.name = `${screenName} \xB7 Intro`;
     shift(intro, -(W + 200), 0);
     intro.interactions = [{ trigger: afterDelay(introMs + 50), actions: [{ type: "NODE", destinationId: screen.id, navigation: "NAVIGATE", transition: null, preserveScrollPosition: false }] }];
@@ -451,13 +517,14 @@ function buildWidth(cw, opts) {
   const deviceH = W >= 1200 ? 900 : W >= 700 ? 1024 : 844;
   if (screen.absoluteBoundingBox.height > deviceH + 1) screen.overflowDirection = "VERTICAL_SCROLLING";
   if (intro && intro.absoluteBoundingBox.height > deviceH + 1) intro.overflowDirection = "VERTICAL_SCROLLING";
+  for (const f of frames) if (f.absoluteBoundingBox.height > deviceH + 1) f.overflowDirection = "VERTICAL_SCROLLING";
   const start = intro || screen;
   const canvas = {
     id: opts.pageId,
     name: `${W}`,
     type: "CANVAS",
     backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 },
-    children: [screen, ...intro ? [intro] : [], ...overlays, ...sets],
+    children: [screen, ...frames, ...intro ? [intro] : [], ...overlays, ...sets],
     flowStartingPoints: [{ nodeId: start.id, name: screenName }],
     prototypeStartNodeID: start.id,
     prototypeDevice: { type: "CUSTOM", size: { width: W, height: deviceH }, rotation: "NONE" }
@@ -992,7 +1059,7 @@ async function main() {
         const states = [
           ...mw.interact.animations.flatMap((a) => a.snapshots.map((sn) => sn.walk)),
           ...mw.interact.hovers.map((hv) => hv.walk),
-          ...mw.interact.clicks.flatMap((c) => c.effect.walk ? [c.effect.walk] : [])
+          ...mw.interact.states.flatMap((st) => st.walk ? [st.walk] : [])
         ];
         for (const st of states) {
           await takeWalk(st, st.file.document, `w${width}-s${++k}`);

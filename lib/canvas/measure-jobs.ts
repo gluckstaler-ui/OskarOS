@@ -17,6 +17,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { extname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pageStamp } from './stamp'
+import { PROTO_VERSION } from './interact/version'
 import { familyFaces, fontFolders, installedFaces, type SystemFace } from './system-fonts'
 import { publish } from '@/lib/event-bus'
 import { resolveSessionDir } from '@/lib/session-paths'
@@ -83,7 +84,7 @@ function cached(sessionId: string, page: string, pageFile: string | null): strin
   try {
     const m = JSON.parse(readFileSync(path, 'utf8')) as PageMeasure
     // measured with its behaviour (WP-INTERACTIVE-PROTOTYPES); an older measurement is measured again
-    return m.fontsResolved && m.stamp && m.widths.every((w) => w.interact) && m.stamp === pageStamp(pageFile, join(process.cwd(), 'public')) ? path : null
+    return m.fontsResolved && m.stamp && m.widths.every((w) => w.interact?.version === PROTO_VERSION) && m.stamp === pageStamp(pageFile, join(process.cwd(), 'public')) ? path : null
   } catch { return null }
 }
 
