@@ -10,9 +10,10 @@
 // image layer takes the ORIGINAL file (same-origin from public/ on disk, else downloaded) with its crop
 // and position; an element with no source file is a flagged placeholder (listed in the result); the
 // @font-face file each text asks for goes into the design module so FigCraft measures with the face
-// the browser used (a family with no @font-face is a font installed on the computer: the editor asks
-// the browser for it); the walked widths side by side as frames; `<session>/figma/<name>.figcraft`
-// and its cover `<name>.thumb.png`, drawn by FigCraft.
+// the browser used — for a font installed on the computer, the family's files the measuring tab handed
+// over (figma/fonts/, Local Font Access); without them the build stops, nothing is substituted; the
+// walked widths side by side as frames; `<session>/figma/<name>.figcraft` and its cover
+// `<name>.thumb.png`, drawn by FigCraft.
 //
 // esbuild-bundled → scripts/canvas-worker.cjs (sharp EXTERNAL). The design module
 // (scripts/craft/craft_design.js + .wasm, built by craft/build.sh on the MacBook) is required at run
@@ -25,7 +26,7 @@ import { join, dirname, extname, basename } from 'node:path'
 import { createRequire } from 'node:module'
 import { matchFace, faceFiles, parseCssImports, parseFontFaces, type FontFace } from '../lib/canvas/font-match'
 import { parseCopy, topFrames, type CopyDoc, type CopyNode } from '../lib/canvas/copy'
-import type { PageMeasure } from '../lib/canvas/measure-types'
+import type { InstalledFace, PageMeasure } from '../lib/canvas/measure-types'
 import sharp from 'sharp'
 
 export interface CanvasJob {
@@ -46,7 +47,6 @@ export interface CanvasFont {
   postscript: string | null // (kept for the result's shape: no browser reports it any more)
   face: { family: string; style: string } | null // FigCraft's name for that face
   missing?: string // why no file was loaded
-  installed?: boolean // no @font-face: a font installed on the computer, asked from the browser by the editor
 }
 
 export interface CanvasResult {
@@ -126,6 +126,35 @@ async function cachedFont(source: string, read: () => Promise<Buffer> | Buffer, 
   const p = join(dir, `${family.split(',')[0].replace(/['"]/g, '').trim().replace(/[^A-Za-z0-9]+/g, '-')}-${h.toString(16)}${ext}`) // one copy per source file, whatever weights it serves
   if (!existsSync(p)) { mkdirSync(dir, { recursive: true }); const tmp = p + '.tmp-' + process.pid; writeFileSync(tmp, await read()); renameSync(tmp, p) }
   return p
+}
+
+/** The face CSS font matching picks for a weight and slant among an installed family's faces (CSS Fonts 4,
+ *  §5.2: italic first; 400–500 look up to 500, then down, then up; below 400 down then up; above 500 up
+ *  then down). A face's weight is its style name's standard weight (Thin 100 … Black 900). */
+function cssFaceMatch(faces: InstalledFace[], weight: number, italic: boolean): InstalledFace | null {
+  const W = (st: string) => {
+    const s = st.toLowerCase().replace(/[\s-]+/g, '')
+    return /thin|hairline/.test(s) ? 100 : /(ultra|extra)light/.test(s) ? 200 : /light/.test(s) ? 300 : /medium/.test(s) ? 500
+      : /(semi|demi)bold/.test(s) ? 600 : /(ultra|extra)bold/.test(s) ? 800 : /black|heavy/.test(s) ? 900 : /bold/.test(s) ? 700 : 400
+  }
+  const slanted = (st: string) => /italic|oblique/i.test(st)
+  const plainWidth = (st: string) => !/condensed|narrow|compressed|expanded|extended|wide/i.test(st)
+  const pool = [faces.filter((x) => slanted(x.style) === italic && plainWidth(x.style)), faces.filter((x) => slanted(x.style) === italic), faces].find((p) => p.length) || []
+  const by = (w: number) => pool.find((x) => W(x.style) === w)
+  const order = weight >= 400 && weight <= 500
+    ? [...range(weight, 500, 1), ...range(weight - 1, 1, -1), ...range(501, 1000, 1)]
+    : weight < 400 ? [...range(weight, 1, -1), ...range(weight + 1, 1000, 1)] : [...range(weight, 1000, 1), ...range(weight - 1, 1, -1)]
+  for (const w of order) { const hit = by(w); if (hit) return hit }
+  return null
+}
+function range(from: number, to: number, step: number): number[] {
+  const out: number[] = []
+  for (let w = from; step > 0 ? w <= to : w >= to; w += step) if (w % 100 === 0) out.push(w)
+  return out
+}
+/** The file of an installed face in figma/fonts/ (named <Family>-<sha12>.<ext> by /api/canvas/measure). */
+function installedFontFile(fontsDir: string, sha: string): string | null {
+  try { const f = readdirSync(fontsDir).find((n) => n.includes(`-${sha.slice(0, 12)}.`)); return f ? join(fontsDir, f) : null } catch { return null }
 }
 
 /** An image's bytes: the ORIGINAL file — same-origin from public/ on disk, else downloaded. */
@@ -504,9 +533,15 @@ async function main() {
   const keyInfo = new Map<string, { selector: string; family: string; weight: number; italic: boolean }>()
   let title = 'Vibe'
   let seq = 0
+  // fonts installed on the computer: stack → family, and the family's faces (files in figma/fonts/)
+  const installedOf = new Map<string, string>()
+  const facesOf = new Map<string, InstalledFace[]>()
 
   for (const [pi, pj] of job.pages.entries()) {
     const m = JSON.parse(readFileSync(pj.measure, 'utf8')) as PageMeasure
+    if ((m.installedStacks || []).length && !m.fontsResolved) throw new Error(`${pj.page} draws with fonts installed on the computer and the browser hasn't handed them over yet`)
+    for (const [stack, fam] of Object.entries(m.installed || {})) installedOf.set(stack, fam)
+    for (const [fam, faces] of Object.entries(m.installedFaces || {})) facesOf.set(fam, faces)
     const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || '', roots: [] as Node[] }
     const pageUrl = m.url || pj.url // what the browser loaded: its image addresses resolve against it
     walked.push(entry)
@@ -628,14 +663,28 @@ async function main() {
     const [family, weight, style, stretch] = key.split('|')
     const f: CanvasFont = { key, file: null, postscript: null, face: null }
     let loadedFamilies: string[] = []
+    const installedFamily = installedOf.get(family)
+    if (installedFamily) {
+      // a font installed on the computer: the face the browser picks for this weight and slant (CSS
+      // matching) among the family's faces, its file as the measuring tab handed it over
+      const all = facesOf.get(installedFamily) || []
+      const pick = cssFaceMatch(all, parseInt(weight, 10) || 400, /italic|oblique/i.test(style))
+      const file = pick && installedFontFile(fontDir, pick.sha)
+      if (!pick || !file) throw new Error(`"${family}" is drawn with ${installedFamily}, installed on the computer, but its file isn't in figma/fonts — the browser didn't hand it over`)
+      for (const other of all) { const p = installedFontFile(fontDir, other.sha); if (p) await load(p, () => readFileSync(p)) } // the whole family
+      loadedFamilies = await load(file, () => readFileSync(file))
+      f.file = file
+      f.source = `installed: ${pick.fullName}`
+      f.postscript = pick.postscript
+      f.face = JSON.parse(design.face(pick.postscript)) || { family: pick.family, style: pick.style }
+      fonts.push(f)
+      continue
+    }
     try {
       const { face } = matchFace({ family, weight, style, stretch }, faces)
       const urls = face ? faceFiles(face) : []
       if (!urls.length) {
-        // no @font-face: the browser drew it with a font installed on the computer. No font folder of
-        // any machine is read (Ralph's WP): the editor asks the browser for the family (Local Font Access).
-        f.missing = 'no @font-face: a font installed on the computer, asked from the browser by the editor'
-        f.installed = true
+        f.missing = 'no @font-face for it'
       } else {
         let lastMissing = 'no @font-face for it'
         for (const url of urls) {
@@ -673,7 +722,6 @@ async function main() {
     if (n.type !== 'TEXT') return
     const f = byKey.get(n.pluginData?.oskar?.font)
     if (f?.file) n.pluginData.oskar.fontFile = f.file.replace(job.publicRoot, '')
-    else if (f?.installed) n.pluginData.oskar.fontFile = 'local:' + n.style.fontFamily
     if (f?.face) { n.style.fontFamily = f.face.family; n.style.fontStyle = f.face.style }
     for (const o of Object.values(n.styleOverrideTable || {}) as Node[]) {
       const own = o.fontFamily && faceOf.get(`${o.fontFamily}|${o.fontWeight}|${!!o.italic}`)

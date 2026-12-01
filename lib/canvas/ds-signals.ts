@@ -20,6 +20,10 @@ export interface ExtractedDomData {
   h2Size: number
   h3Size: number
   monoFont: string | null
+  /** the full CSS stacks behind headingFont / bodyFont / monoFont: an installed face is resolved by the stack */
+  headingStack: string
+  bodyStack: string
+  monoStack: string | null
   cssVars: Record<string, string>
   accentCandidates: { hex: string; score: number; role: string }[]
   surfaceCandidates: { hex: string; score: number }[]
@@ -204,6 +208,9 @@ export function extractDesktop(): ExtractedDomData {
         h2Size: Math.round(parseFloat(h2Cs.fontSize) || 36),
         h3Size: Math.round(parseFloat(h3Cs.fontSize) || 24),
         monoFont: codeEl ? cleanFont(getComputedStyle(codeEl).fontFamily) : null,
+        headingStack: h1Cs.fontFamily || h2Cs.fontFamily || bodyCs.fontFamily,
+        bodyStack: pCs.fontFamily || bodyCs.fontFamily,
+        monoStack: codeEl ? getComputedStyle(codeEl).fontFamily : null,
         cssVars,
         accentCandidates: Array.from(accentMap.entries())
           .map(([hex, v]) => ({ hex, ...v }))

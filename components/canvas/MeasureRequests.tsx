@@ -54,13 +54,13 @@ export function MeasureRequests({ sessionId }: { sessionId: string }) {
         boxShadow: '0 6px 24px rgba(0,0,0,.25)', maxWidth: 'min(720px, calc(100vw - 32px))',
       }}
     >
-      <span>{ask ? `${ask.req.label}: the page measures itself in its own window. Your browser needs a click to open it.` : line}</span>
+      <span>{ask ? ask.label : line}</span>
       {ask && (
         <button
           onClick={() => void ask.run().catch((e) => setLine(`Couldn't measure: ${e instanceof Error ? e.message : String(e)}`))}
           style={{ background: '#fff', color: '#111', border: 0, borderRadius: 6, padding: '6px 12px', font: 'inherit', fontWeight: 600, cursor: 'pointer' }}
         >
-          Measure
+          {ask.button}
         </button>
       )}
     </div>

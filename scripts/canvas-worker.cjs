@@ -256,6 +256,35 @@ async function cachedFont(source, read2, dir, family, weight) {
   }
   return p;
 }
+function cssFaceMatch(faces, weight, italic) {
+  const W = (st) => {
+    const s = st.toLowerCase().replace(/[\s-]+/g, "");
+    return /thin|hairline/.test(s) ? 100 : /(ultra|extra)light/.test(s) ? 200 : /light/.test(s) ? 300 : /medium/.test(s) ? 500 : /(semi|demi)bold/.test(s) ? 600 : /(ultra|extra)bold/.test(s) ? 800 : /black|heavy/.test(s) ? 900 : /bold/.test(s) ? 700 : 400;
+  };
+  const slanted = (st) => /italic|oblique/i.test(st);
+  const plainWidth = (st) => !/condensed|narrow|compressed|expanded|extended|wide/i.test(st);
+  const pool = [faces.filter((x) => slanted(x.style) === italic && plainWidth(x.style)), faces.filter((x) => slanted(x.style) === italic), faces].find((p) => p.length) || [];
+  const by = (w) => pool.find((x) => W(x.style) === w);
+  const order = weight >= 400 && weight <= 500 ? [...range(weight, 500, 1), ...range(weight - 1, 1, -1), ...range(501, 1e3, 1)] : weight < 400 ? [...range(weight, 1, -1), ...range(weight + 1, 1e3, 1)] : [...range(weight, 1e3, 1), ...range(weight - 1, 1, -1)];
+  for (const w of order) {
+    const hit = by(w);
+    if (hit) return hit;
+  }
+  return null;
+}
+function range(from, to, step) {
+  const out = [];
+  for (let w = from; step > 0 ? w <= to : w >= to; w += step) if (w % 100 === 0) out.push(w);
+  return out;
+}
+function installedFontFile(fontsDir, sha) {
+  try {
+    const f = (0, import_node_fs.readdirSync)(fontsDir).find((n) => n.includes(`-${sha.slice(0, 12)}.`));
+    return f ? (0, import_node_path.join)(fontsDir, f) : null;
+  } catch {
+    return null;
+  }
+}
 async function readSrc(src, pageUrl, publicRoot) {
   if (src.startsWith("data:")) return fetchBytes(src);
   const u = new URL(src, pageUrl);
@@ -532,8 +561,13 @@ async function main() {
   const keyInfo = /* @__PURE__ */ new Map();
   let title = "Vibe";
   let seq = 0;
+  const installedOf = /* @__PURE__ */ new Map();
+  const facesOf = /* @__PURE__ */ new Map();
   for (const [pi, pj] of job.pages.entries()) {
     const m = JSON.parse((0, import_node_fs.readFileSync)(pj.measure, "utf8"));
+    if ((m.installedStacks || []).length && !m.fontsResolved) throw new Error(`${pj.page} draws with fonts installed on the computer and the browser hasn't handed them over yet`);
+    for (const [stack, fam] of Object.entries(m.installed || {})) installedOf.set(stack, fam);
+    for (const [fam, faces2] of Object.entries(m.installedFaces || {})) facesOf.set(fam, faces2);
     const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || "", roots: [] };
     const pageUrl = m.url || pj.url;
     walked.push(entry);
@@ -649,12 +683,29 @@ async function main() {
     const [family, weight, style, stretch] = key.split("|");
     const f = { key, file: null, postscript: null, face: null };
     let loadedFamilies = [];
+    const installedFamily = installedOf.get(family);
+    if (installedFamily) {
+      const all = facesOf.get(installedFamily) || [];
+      const pick = cssFaceMatch(all, parseInt(weight, 10) || 400, /italic|oblique/i.test(style));
+      const file2 = pick && installedFontFile(fontDir, pick.sha);
+      if (!pick || !file2) throw new Error(`"${family}" is drawn with ${installedFamily}, installed on the computer, but its file isn't in figma/fonts \u2014 the browser didn't hand it over`);
+      for (const other of all) {
+        const p = installedFontFile(fontDir, other.sha);
+        if (p) await load(p, () => (0, import_node_fs.readFileSync)(p));
+      }
+      loadedFamilies = await load(file2, () => (0, import_node_fs.readFileSync)(file2));
+      f.file = file2;
+      f.source = `installed: ${pick.fullName}`;
+      f.postscript = pick.postscript;
+      f.face = JSON.parse(design.face(pick.postscript)) || { family: pick.family, style: pick.style };
+      fonts.push(f);
+      continue;
+    }
     try {
       const { face } = matchFace({ family, weight, style, stretch }, faces);
       const urls = face ? faceFiles(face) : [];
       if (!urls.length) {
-        f.missing = "no @font-face: a font installed on the computer, asked from the browser by the editor";
-        f.installed = true;
+        f.missing = "no @font-face for it";
       } else {
         let lastMissing = "no @font-face for it";
         for (const url of urls) {
@@ -697,7 +748,6 @@ async function main() {
     if (n.type !== "TEXT") return;
     const f = byKey.get(n.pluginData?.oskar?.font);
     if (f?.file) n.pluginData.oskar.fontFile = f.file.replace(job.publicRoot, "");
-    else if (f?.installed) n.pluginData.oskar.fontFile = "local:" + n.style.fontFamily;
     if (f?.face) {
       n.style.fontFamily = f.face.family;
       n.style.fontStyle = f.face.style;

@@ -18,7 +18,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pageStamp } from './stamp'
 import { publish } from '@/lib/event-bus'
-import { MEASURE_WIDTHS, type MeasureRequest, type PageMeasure } from './measure-types'
+import { resolveSessionDir } from '@/lib/session-paths'
+import { MEASURE_WIDTHS, type InstalledFace, type MeasureRequest, type PageMeasure } from './measure-types'
 
 const ROOT = join(tmpdir(), 'oskar-measure')
 const WAIT_MS = 15 * 60_000 // a server job waits this long for Ralph's browser
@@ -29,7 +30,7 @@ const jobDir = (jobId: string) => join(ROOT, jobId.replace(/[^\w-]/g, ''))
 const cachePath = (sessionId: string, page: string) =>
   join(ROOT, 'cache', sessionId.replace(/[^\w.-]/g, '_'), createHash('sha256').update(page).digest('hex').slice(0, 16) + '.json')
 
-function writeAtomic(path: string, data: string) {
+function writeAtomic(path: string, data: string | Buffer) {
   mkdirSync(join(path, '..'), { recursive: true })
   const tmp = `${path}.tmp-${process.pid}-${Date.now()}`
   writeFileSync(tmp, data)
@@ -73,19 +74,75 @@ export function saveMeasurement(jobId: string, index: number, body: Omit<PageMea
   return m
 }
 
-/** Paths of a page's latest measurement when it still matches the page on disk (same stamp). */
+/** Paths of a page's latest measurement when it still matches the page on disk (same stamp) and its
+ *  installed fonts were handed over. */
 function cached(sessionId: string, page: string, pageFile: string | null): string | null {
   if (!pageFile) return null // an app route renders data: measure it every time
   const path = cachePath(sessionId, page)
   try {
     const m = JSON.parse(readFileSync(path, 'utf8')) as PageMeasure
-    return m.stamp && m.stamp === pageStamp(pageFile, join(process.cwd(), 'public')) ? path : null
+    return m.fontsResolved && m.stamp && m.stamp === pageStamp(pageFile, join(process.cwd(), 'public')) ? path : null
   } catch { return null }
 }
 
+/** A job is done when every page sent its measurement AND the tab handed the installed fonts over. */
 function jobPaths(jobId: string, count: number): string[] | null {
   const paths = Array.from({ length: count }, (_, i) => join(jobDir(jobId), `${i}.json`))
-  return paths.every((p) => existsSync(p)) ? paths : null
+  return existsSync(join(jobDir(jobId), 'fonts.json')) && paths.every((p) => existsSync(p)) ? paths : null
+}
+
+// ── fonts installed on the computer, handed over by the measuring tab (Local Font Access) ─────────────
+const fontsDirOf = (job: JobFile) => {
+  const dir = resolveSessionDir(job.sessionId)
+  if (!dir) throw new Error(`no session ${job.sessionId}`)
+  return join(dir, 'figma', 'fonts')
+}
+const fileOfSha = (fontsDir: string, sha: string): string | null => {
+  try { return readdirSync(fontsDir).find((f) => f.includes(`-${sha.slice(0, 12)}.`)) || null } catch { return null }
+}
+
+/** Which of these font files (by content hash) the session doesn't have yet. */
+export function fontsMissing(jobId: string, shas: string[]): string[] {
+  const job = readJob(jobId)
+  if (!job) throw new Error('no such measuring job (it may have expired)')
+  const dir = fontsDirOf(job)
+  return shas.filter((sha) => !fileOfSha(dir, sha))
+}
+
+/** The installed fonts: files into <session>/figma/fonts/ (the canvas's font list), the stack → family map and
+ *  the faces onto every page measurement of the job (and its cache), then the job's fonts.json. */
+export function saveFonts(jobId: string, body: { installed: Record<string, string>; faces: Record<string, InstalledFace[]>; files: { sha: string; family: string; data: string }[] }) {
+  const job = readJob(jobId)
+  if (!job) throw new Error('no such measuring job (it may have expired)')
+  const dir = fontsDirOf(job)
+  mkdirSync(dir, { recursive: true })
+  for (const f of body.files) {
+    const bytes = Buffer.from(f.data, 'base64')
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    if (sha !== f.sha) throw new Error(`font file for ${f.family} arrived damaged`)
+    const magic = bytes.subarray(0, 4).toString('latin1')
+    const ext = magic === 'ttcf' ? '.ttc' : magic === 'OTTO' ? '.otf' : magic === 'true' || bytes.readUInt32BE(0) === 0x00010000 ? '.ttf' : null
+    if (!ext) throw new Error(`${f.family}: not a TrueType/OpenType file`)
+    if (!fileOfSha(dir, sha)) writeAtomic(join(dir, `${f.family.replace(/[^A-Za-z0-9]+/g, '-')}-${sha.slice(0, 12)}${ext}`), bytes)
+  }
+  for (const [fam, faces] of Object.entries(body.faces)) for (const face of faces) if (!fileOfSha(dir, face.sha)) throw new Error(`${fam} ${face.style}: its file is missing`)
+  job.pages.forEach((p, i) => {
+    const path = join(jobDir(jobId), `${i}.json`)
+    if (!existsSync(path)) return
+    const m = JSON.parse(readFileSync(path, 'utf8')) as PageMeasure
+    const own = Object.fromEntries((m.installedStacks || []).filter((st) => body.installed[st]).map((st) => [st, body.installed[st]]))
+    const next: PageMeasure = { ...m, installed: own, installedFaces: Object.fromEntries(Object.values(own).map((fam) => [fam, body.faces[fam] || []])), fontsResolved: true }
+    const text = JSON.stringify(next)
+    writeAtomic(path, text)
+    if (next.stamp) writeAtomic(cachePath(job.sessionId, p.page), text)
+  })
+  writeAtomic(join(jobDir(jobId), 'fonts.json'), JSON.stringify({ installed: body.installed, at: new Date().toISOString() }))
+}
+
+/** The file of an installed face in the session's figma/fonts/. */
+export function installedFontFile(fontsDir: string, sha: string): string | null {
+  const f = fileOfSha(fontsDir, sha)
+  return f ? join(fontsDir, f) : null
 }
 
 async function waitFor(jobId: string, count: number, ms: number): Promise<string[]> {

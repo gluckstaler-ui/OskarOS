@@ -3255,9 +3255,25 @@ async function runGenerate(job) {
     } catch {
     }
   }
-  const ensureFontLoaded = async (family, weight) => {
+  const installedOf = /* @__PURE__ */ new Map();
+  const facesOf = /* @__PURE__ */ new Map();
+  for (const m of measures) {
+    if ((m.installedStacks || []).length && !m.fontsResolved) throw new Error(`${m.page} draws with fonts installed on the computer and the browser hasn't handed them over yet`);
+    for (const [st, fam] of Object.entries(m.installed || {})) installedOf.set(st, fam);
+    for (const [fam, fs] of Object.entries(m.installedFaces || {})) facesOf.set(fam, fs);
+  }
+  const ensureFontLoaded = async (stack, family, weight) => {
     const clean2 = family.replace(/['"]/g, "").trim();
-    if (!clean2 || /^(system-ui|sans-serif|serif|monospace)$/i.test(clean2)) return "Inter";
+    const installedFamily = installedOf.get(stack);
+    if (installedFamily) {
+      let names = [];
+      for (const face2 of facesOf.get(installedFamily) || []) {
+        const f = (0, import_node_fs3.readdirSync)(fontsDir).find((n) => n.includes(`-${face2.sha.slice(0, 12)}.`));
+        if (f) names = JSON.parse(design.load_font(new Uint8Array((0, import_node_fs3.readFileSync)((0, import_node_path3.join)(fontsDir, f)))));
+      }
+      if (!names.length) throw new Error(`"${stack}" is drawn with ${installedFamily}, installed on the computer, but its files aren't in figma/fonts \u2014 the browser didn't hand them over`);
+      return names.includes(installedFamily) ? installedFamily : names[0];
+    }
     const { face } = matchFace({ family: clean2, weight: String(weight), style: "normal", stretch: "normal" }, faces);
     const fUrl = face && faceFile(face);
     if (fUrl) {
@@ -3277,9 +3293,9 @@ async function runGenerate(job) {
     }
     return clean2;
   };
-  const displayFam = await ensureFontLoaded(domDesktop.headingFont, domDesktop.headingWeight || 700);
-  const bodyFam = await ensureFontLoaded(domDesktop.bodyFont, 400);
-  const monoFam = domDesktop.monoFont && /mono|code|courier/i.test(domDesktop.monoFont) ? await ensureFontLoaded(domDesktop.monoFont, 500) : "Inter";
+  const displayFam = await ensureFontLoaded(domDesktop.headingStack, domDesktop.headingFont, domDesktop.headingWeight || 700);
+  const bodyFam = await ensureFontLoaded(domDesktop.bodyStack, domDesktop.bodyFont, 400);
+  const monoFam = domDesktop.monoFont && /mono|code|courier/i.test(domDesktop.monoFont) ? await ensureFontLoaded(domDesktop.monoStack || domDesktop.monoFont, domDesktop.monoFont, 500) : "Inter";
   const isSerifDisplay = /palatino|georgia|caslon|playfair|garamond|baskerville|serif|cormorant|merriweather/i.test(displayFam);
   const isSerifBody = /palatino|georgia|caslon|serif|merriweather/i.test(bodyFam);
   const dL = Math.max(44, Math.min(72, domDesktop.h1Size || 57));

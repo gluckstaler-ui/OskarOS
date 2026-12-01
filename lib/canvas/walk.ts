@@ -4,15 +4,17 @@
 //
 // Runs INSIDE the page, in the page's own browser window (public/__canvas__/measure.js, bundled from
 // lib/canvas/measure-entry.ts; until 1 Dec 2026 a headless Chrome on the server ran it through
-// page.evaluate). Keep it self-contained: no imports, no references to module scope. It records every element's box and computed style, each text's runs
-// and line breaks, images, gradients, shadows and radii. Level 2 (the default) hands containers over
-// as auto layout so FigCraft's own layout places the boxes: flex → auto layout, grid → FigCraft grid,
+// page.evaluate); bundled now, so module-level helpers (drawnFamily) are fine. It records every
+// element's box and computed style, each text's runs and line breaks, images, gradients, shadows
+// and radii. Level 2 (the default) hands containers over as auto layout so FigCraft's own layout
+// places the boxes: flex → auto layout, grid → FigCraft grid,
 // block flow → vertical stacks (gaps from the measured boxes), absolute children keep their place,
 // content-driven stacks hug. Measured on three vibes at three widths (craft/F0-RESULTS.md, F0.3).
 //
 // Oskar's anchors ride every node as pluginData.oskar.*: selector (unique CSS path), tag, href, src,
 // and per text node the font it asks for (family|weight|style); the worker resolves that to the
-// @font-face file the browser used (oskar.fontFile).
+// @font-face file the browser used, or to the installed font's file the measuring tab handed over
+// (oskar.fontFile).
 //
 // Started from Claude Fable 5.2's level-one walk (craft/spike/walk.cjs), extended for level two.
 // ============================================================================
@@ -33,6 +35,33 @@ export interface WalkResult {
   W: number
   H: number
 }
+
+/** The family a text with this CSS stack is drawn in: the first of the stack the browser has — a web font
+ *  (@font-face) by its name; otherwise a font installed on the computer, which a page can't name for sure
+ *  (a generic like sans-serif, or the browser's default): then the STACK itself, which the tab that
+ *  measured resolves against the browser's own fonts and hands their files over (lib/canvas/measure-client.ts,
+ *  Local Font Access). No table of what a generic "usually" is. Runs in the page. */
+export function drawnFamily(stack: string): string {
+  const unq = (f: string) => f.trim().replace(/^["']|["']$/g, '')
+  const web = new Set(Array.from(document.fonts).map((f) => unq(f.family)))
+  const list: string[] = []
+  let d = 0, cur = ''
+  for (const ch of stack) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && d === 0) { list.push(unq(cur)); cur = '' } else cur += ch }
+  if (cur.trim()) list.push(unq(cur))
+  const c = document.createElement('canvas').getContext('2d')!
+  for (const f of list) {
+    if (web.has(f)) return f
+    if (GENERIC_FAMILIES.has(f.toLowerCase())) break
+    // installed? a family the computer has changes a text's width against both fallbacks
+    const installed = ['monospace', 'serif'].some((fb) => {
+      c.font = '72px ' + fb; const a = c.measureText('mmmmmmmmmmlli WQ').width
+      c.font = '72px "' + f + '", ' + fb; return c.measureText('mmmmmmmmmmlli WQ').width !== a
+    })
+    if (installed) break
+  }
+  return stack
+}
+export const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont'])
 
 export async function walkPage(opts: { level?: number; viewport?: number }): Promise<WalkResult> {
   const W = document.documentElement.clientWidth;
@@ -221,24 +250,10 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     if (cs.transform && cs.transform !== 'none' && !/^matrix\(1, 0, 0, 1, 0, 0\)$/.test(cs.transform)) stats.transforms++;
   }
 
-  const GENERIC = { 'sans-serif': 'Helvetica', serif: 'Times', monospace: 'Courier', 'system-ui': 'Helvetica Neue', '-apple-system': 'Helvetica Neue', BlinkMacSystemFont: 'Helvetica Neue', 'ui-sans-serif': 'Helvetica Neue', 'ui-serif': 'Times', 'ui-monospace': 'Menlo', cursive: 'Apple Chancery', fantasy: 'Papyrus' };
-  const webFamilies = new Set([...document.fonts].map(f => f.family.replace(/^["']|["']$/g, '')));
   const famCache = {};
   function family(cs) {
     const k = cs.fontFamily;
-    if (famCache[k]) return famCache[k];
-    const list = splitTop(k).map(f => f.replace(/^["']|["']$/g, ''));
-    let pick = null;
-    for (const f of list) {
-      if (GENERIC[f]) { pick = GENERIC[f]; break; }
-      if (webFamilies.has(f)) { pick = f; break; }
-      // installed font? compare its width with the fallback's
-      const c = document.createElement('canvas').getContext('2d');
-      c.font = '72px monospace'; const a = c.measureText('mmmmmmmmmmlli').width;
-      c.font = '72px "' + f + '", monospace'; const b = c.measureText('mmmmmmmmmmlli').width;
-      if (a !== b) { pick = f; break; }
-    }
-    return (famCache[k] = pick || 'Helvetica');
+    return famCache[k] || (famCache[k] = drawnFamily(k));
   }
   function tstyle(cs) {
     const fam = family(cs);

@@ -26,7 +26,17 @@ export interface PageMeasure {
   desktop: ExtractedDomData // at the first (widest) width
   signals: PageSignalsRaw // at the first width
   loadedFonts: { family: string; weight: string; style: string; stretch: string }[] // document.fonts, status loaded
+  /** CSS stacks the page draws with a font installed on the computer (no @font-face): the measuring tab
+   *  resolves each to the family the browser uses and hands that family's files over */
+  installedStacks: string[]
+  /** stack → installed family, and that family's faces, from the measuring tab (Local Font Access) */
+  installed?: Record<string, string>
+  installedFaces?: Record<string, InstalledFace[]>
+  fontsResolved?: boolean // the tab has handed the installed fonts over (or the page has none)
 }
+
+/** One face of an installed family, as the browser lists it; its file is in <session>/figma/fonts/. */
+export interface InstalledFace { family: string; style: string; fullName: string; postscript: string; sha: string }
 
 /** What the browser is asked to measure (handed to the window that runs measure.js). */
 export interface MeasureRequest {

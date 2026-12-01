@@ -14,7 +14,7 @@
 //
 // Built by `npm run build:measure` (esbuild, IIFE). Same-origin only.
 // ============================================================================
-import { walkPage } from './walk'
+import { walkPage, drawnFamily } from './walk'
 import { extractDesktop, pageSignals, typeSizes } from './ds-signals'
 import type { MeasuredWidth } from './measure-types'
 
@@ -79,15 +79,30 @@ async function main() {
       widths.push({ innerWidth, walk, type: typeSizes({ h1: 44, h2: 30, body: 16 }) })
       tell({ progress: `${widths.length} width${widths.length > 1 ? 's' : ''} measured (${innerWidth})` })
     }
+    // the stacks drawn with a font installed on the computer: the opener resolves and hands them over
+    const web = new Set(Array.from(document.fonts).map((f) => f.family.replace(/^['"]|['"]$/g, '')))
+    const installedStacks = new Set<string>()
+    const visit = (n: any) => {
+      if (n.type === 'TEXT') {
+        if (n.style?.fontFamily && !web.has(n.style.fontFamily)) installedStacks.add(n.style.fontFamily)
+        for (const o of Object.values(n.styleOverrideTable || {}) as any[]) if (o.fontFamily && !web.has(o.fontFamily)) installedStacks.add(o.fontFamily)
+      }
+      for (const c of n.children || []) visit(c)
+    }
+    for (const w of widths) {
+      visit((w.walk.file as any).document)
+      for (const v of Object.values(w.walk.runFonts || {})) if (!web.has(v.family)) installedStacks.add(v.family)
+    }
+    for (const s of [desktop.headingStack, desktop.bodyStack, desktop.monoStack]) if (s && !web.has(drawnFamily(s))) installedStacks.add(s)
     const loadedFonts = Array.from(document.fonts)
       .filter((f) => f.status === 'loaded')
       .map((f) => ({ family: f.family.replace(/^['"]|['"]$/g, ''), weight: f.weight, style: f.style, stretch: f.stretch }))
     const r = await fetch('/api/canvas/measure', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobId: job.jobId, index: job.index, href: location.href, title: document.title, widths, desktop, signals, loadedFonts }),
+      body: JSON.stringify({ jobId: job.jobId, index: job.index, href: location.href, title: document.title, widths, desktop, signals, loadedFonts, installedStacks: [...installedStacks] }),
     })
-    tell(r.ok ? { done: true } : { error: `the server refused the measurement (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}` })
+    tell(r.ok ? { done: true, installedStacks: [...installedStacks] } : { error: `the server refused the measurement (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}` })
   } catch (e) {
     tell({ error: e instanceof Error ? e.message : String(e) })
   }

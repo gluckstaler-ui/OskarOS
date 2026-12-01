@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { basename, dirname, extname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { ExtractedDomData, PageSignals } from '../lib/canvas/ds-signals'
-import type { PageMeasure } from '../lib/canvas/measure-types'
+import type { InstalledFace, PageMeasure } from '../lib/canvas/measure-types'
 import { faceFile, matchFace, parseFontFaces, type FontFace } from '../lib/canvas/font-match'
 import {
   buildRolesFromDefinedColors,
@@ -320,9 +320,28 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
     }
   }
 
-  const ensureFontLoaded = async (family: string, weight: number): Promise<string> => {
+  // fonts installed on the computer (no @font-face): the measuring tab resolved each stack to the family the
+  // browser draws it with and handed that family's files over (figma/fonts/, Local Font Access)
+  const installedOf = new Map<string, string>()
+  const facesOf = new Map<string, InstalledFace[]>()
+  for (const m of measures) {
+    if ((m.installedStacks || []).length && !m.fontsResolved) throw new Error(`${m.page} draws with fonts installed on the computer and the browser hasn't handed them over yet`)
+    for (const [st, fam] of Object.entries(m.installed || {})) installedOf.set(st, fam)
+    for (const [fam, fs] of Object.entries(m.installedFaces || {})) facesOf.set(fam, fs)
+  }
+  const ensureFontLoaded = async (stack: string, family: string, weight: number): Promise<string> => {
     const clean = family.replace(/['"]/g, '').trim()
-    if (!clean || /^(system-ui|sans-serif|serif|monospace)$/i.test(clean)) return 'Inter'
+    const installedFamily = installedOf.get(stack)
+    if (installedFamily) {
+      // every face of the family into the module; the family's name as FigCraft reads it from the files
+      let names: string[] = []
+      for (const face of facesOf.get(installedFamily) || []) {
+        const f = readdirSync(fontsDir).find((n) => n.includes(`-${face.sha.slice(0, 12)}.`))
+        if (f) names = JSON.parse(design.load_font(new Uint8Array(readFileSync(join(fontsDir, f))))) as string[]
+      }
+      if (!names.length) throw new Error(`"${stack}" is drawn with ${installedFamily}, installed on the computer, but its files aren't in figma/fonts — the browser didn't hand them over`)
+      return names.includes(installedFamily) ? installedFamily : names[0]
+    }
     // 1. Check @font-face rules
     const { face } = matchFace({ family: clean, weight: String(weight), style: 'normal', stretch: 'normal' }, faces)
     const fUrl = face && faceFile(face)
@@ -347,10 +366,10 @@ async function runGenerate(job: Extract<DsWorkerJob, { action: 'generate' }>) {
     return clean
   }
 
-  const displayFam = await ensureFontLoaded(domDesktop.headingFont, domDesktop.headingWeight || 700)
-  const bodyFam = await ensureFontLoaded(domDesktop.bodyFont, 400)
+  const displayFam = await ensureFontLoaded(domDesktop.headingStack, domDesktop.headingFont, domDesktop.headingWeight || 700)
+  const bodyFam = await ensureFontLoaded(domDesktop.bodyStack, domDesktop.bodyFont, 400)
   const monoFam = domDesktop.monoFont && /mono|code|courier/i.test(domDesktop.monoFont)
-    ? await ensureFontLoaded(domDesktop.monoFont, 500)
+    ? await ensureFontLoaded(domDesktop.monoStack || domDesktop.monoFont, domDesktop.monoFont, 500)
     : 'Inter'
 
   const isSerifDisplay = /palatino|georgia|caslon|playfair|garamond|baskerville|serif|cormorant|merriweather/i.test(displayFam)
