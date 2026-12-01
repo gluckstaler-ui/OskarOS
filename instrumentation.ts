@@ -51,49 +51,30 @@ export async function register() {
     console.error('[instrumentation] crm-boot failed:', err)
   }
 
-  // The background jobs — WhatsApp socket, scheduled sends, Consular autopilot — run in ONE process per
-  // install (WP-MAIN-REFACTOR-001 item 1): the one holding db/.background-jobs.lock. Every worker boots the
-  // CRM above (a second replay does no harm); a worker without the lock checks once a minute whether its
-  // owner is gone and then takes the jobs over.
-  const startJobs = async () => {
-    try {
-      const { getRuntime } = await import('./lib/wa-runtime')
-      await getRuntime().boot()
-    } catch (err) {
-      console.error('[instrumentation] wa-runtime boot failed:', err)
-    }
-
-    // Scheduled sends (Ralph 2026-08-22): fire due WhatsApp/email schedules by
-    // replaying the composer's payload into the same gated outbound routes.
-    // Node-local by design — see lib/scheduled-sends.ts.
-    try {
-      const { startScheduledSendTicker } = await import('./lib/scheduled-sends')
-      startScheduledSendTicker()
-    } catch (err) {
-      console.error('[instrumentation] scheduled-send ticker failed to start:', err)
-    }
-
-    // Consular auto-respond (Ralph 2026-08-22): every 15 min sweep mail and let
-    // the Consular answer new inbound on auto_respond-flagged prospects directly.
-    // No-op while no prospect carries the flag.
-    try {
-      const { startAutoRespondHeartbeat } = await import('./lib/auto-respond')
-      startAutoRespondHeartbeat()
-    } catch (err) {
-      console.error('[instrumentation] auto-respond heartbeat failed to start:', err)
-    }
+  try {
+    const { getRuntime } = await import('./lib/wa-runtime')
+    await getRuntime().boot()
+  } catch (err) {
+    console.error('[instrumentation] wa-runtime boot failed:', err)
   }
-  const { ownsBackgroundJobs, backgroundOwner } = await import('./lib/background-owner')
-  if (ownsBackgroundJobs()) {
-    await startJobs()
-  } else {
-    console.log(`[instrumentation] background jobs run in process ${backgroundOwner()}; process ${process.pid} waits`)
-    const wait = setInterval(() => {
-      if (!ownsBackgroundJobs()) return
-      clearInterval(wait)
-      console.log(`[instrumentation] process ${process.pid} takes the background jobs over`)
-      void startJobs()
-    }, 60_000)
-    wait.unref?.()
+
+  // Scheduled sends (Ralph 2026-08-22): fire due WhatsApp/email schedules by
+  // replaying the composer's payload into the same gated outbound routes.
+  // Node-local by design — see lib/scheduled-sends.ts.
+  try {
+    const { startScheduledSendTicker } = await import('./lib/scheduled-sends')
+    startScheduledSendTicker()
+  } catch (err) {
+    console.error('[instrumentation] scheduled-send ticker failed to start:', err)
+  }
+
+  // Consular auto-respond (Ralph 2026-08-22): every 15 min sweep mail and let
+  // the Consular answer new inbound on auto_respond-flagged prospects directly.
+  // No-op while no prospect carries the flag.
+  try {
+    const { startAutoRespondHeartbeat } = await import('./lib/auto-respond')
+    startAutoRespondHeartbeat()
+  } catch (err) {
+    console.error('[instrumentation] auto-respond heartbeat failed to start:', err)
   }
 }

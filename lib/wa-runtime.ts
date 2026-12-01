@@ -20,7 +20,6 @@
 // that a silent reconnect, not a re-pair.
 // ============================================================================
 import { join, dirname } from 'path'
-import { backgroundOwner, ownsBackgroundJobs } from './background-owner'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'fs'
 import QRCode from 'qrcode'
 import pino from 'pino'
@@ -305,12 +304,6 @@ class WaRuntime {
    */
   async start(opts: { forceQr?: boolean } = {}): Promise<void> {
     const forceQr = !!opts.forceQr
-    // one WhatsApp socket per install: only the process holding the background-jobs lock opens it
-    // (lib/background-owner.ts — a second worker would make WhatsApp drop one of two sockets on one login)
-    if (!ownsBackgroundJobs()) {
-      this.pushLog('warn', `start(): WhatsApp runs in Oskar process ${backgroundOwner()} — this process opens no second socket`)
-      return
-    }
 
     if (this.sock && !forceQr) {
       this.pushLog('debug', 'start(): socket already up — skipping')
