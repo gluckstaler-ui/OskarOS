@@ -46,8 +46,21 @@ say() { printf '\n\033[1;36m=== %s\033[0m\n' "$*"; }
 # node_modules in so the build resolves. The live `.next` is never touched →
 # your running `next dev` keeps its build + font cache.
 WT="$(mktemp -d "${TMPDIR:-/tmp}/oskar-deploy.XXXXXX")"
-cleanup() { rm -rf "$WT"; }
+# One deploy at a time, from any machine (2026-12-01: a SYNC-panel run and a terminal run overlapped; both
+# staged into the hub's .next.incoming → a mixed build served 500, then the second swap left the hub with
+# no .next). The lock is a folder on the hub; a lock older than an hour is a dead run's and is taken over.
+LOCK="$REMOTE_ROOT/.deploy.lock"
+locked=false
+cleanup() {
+  rm -rf "$WT"
+  if $locked; then "${SSH[@]}" "$HOST" "rm -rf ~/$LOCK" </dev/null || true; fi
+}
 trap cleanup EXIT
+if ! "${SSH[@]}" "$HOST" "cd ~ && { [ -d $LOCK ] && [ -n \"\$(find $LOCK -maxdepth 0 -mmin +60)\" ] && rm -rf $LOCK; mkdir $LOCK 2>/dev/null; }" </dev/null; then
+  echo "DEPLOY ALREADY RUNNING: ~/$LOCK exists on the hub (since $("${SSH[@]}" "$HOST" "stat -c %y ~/$LOCK 2>/dev/null | cut -c1-19" </dev/null)). Wait for it to finish."
+  exit 1
+fi
+locked=true
 
 # --- version: a number WE set; the deploy only READS it ---------------------
 # The version lives in db/version.json (gitignored runtime state) — NOT package.json.
