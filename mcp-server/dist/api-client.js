@@ -26,7 +26,8 @@
  * No timeouts. No process kills. No bridge-level interception. The
  * signal is unambiguous and CD's reasoning loop respects it.
  */
-const BASE_URL = process.env.OSKAR_BASE_URL || 'http://localhost:3000';
+import { ownUrl } from './own-url.js';
+const BASE_URL = ownUrl();
 /** Pretty-print the structured error so it survives JSON.stringify in tool results. */
 export function formatMcpError(err) {
     return `${err.code}: ${err.detail} | recovery: ${err.recovery}`;

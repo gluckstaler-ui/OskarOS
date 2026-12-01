@@ -22,6 +22,7 @@ import path from 'path'
 import { createHash } from 'crypto'
 import { enqueueBuild } from '@/lib/build-escrow'
 import { internalHeaders } from '@/lib/auth'
+import { ownUrl } from '@/lib/own-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest) {
     kind: 'generate_image',
     target: dedupTarget,
     runner: async ({ signal }) => {
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+      const baseUrl = ownUrl()
       let upstream: Response
       try {
         upstream = await fetch(`${baseUrl}/api/generate-image`, {

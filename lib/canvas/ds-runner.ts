@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import type { CanvasSyncDiff, DesignSystemMeta } from './m3-types'
 import { measurePages } from './measure-jobs'
 import type { MeasureRequest } from './measure-types'
+import { ownUrl } from '@/lib/own-url'
 
 const WORKER = join(process.cwd(), 'scripts', 'ds-worker.cjs')
 const inFlightGen = new Map<string, Promise<{ ok: boolean; ms: number; bytes: number; meta: DesignSystemMeta }>>()
@@ -70,7 +71,7 @@ export async function generateDesignSystem(params: {
   initiator: 'click' | 'server'
   jobId?: string
 }): Promise<{ ok: boolean; ms: number; bytes: number; meta: DesignSystemMeta; fonts: string[] } | { measure: MeasureRequest }> {
-  const base = params.baseUrl || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+  const base = params.baseUrl || ownUrl()
   const prod = productionPages(params.sessionId)
   const sourcePage = prod ? prod.pages[0] : params.sourcePage
   if (!sourcePage) throw new Error('sourcePage is required for a session that is not in production')

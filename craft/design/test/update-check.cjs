@@ -3,10 +3,10 @@
 //  2. the new editor starts on the canvas page and shows the vibe as frames. The editor's VERSION is part
 //     of a working copy's stamp, so this first open after a bump walks the page again: the walk, the
 //     capture worker and import_page run on the new engine too.
-// usage: node craft/design/test/update-check.cjs [--base=http://localhost:3000]    exit 0 = pass
+// usage: node craft/design/test/update-check.cjs [--base=http://localhost:$PORT]    exit 0 = pass (PORT: the server's, 3000 when unset)
 const fs = require('fs'), path = require('path')
 const ROOT = path.resolve(__dirname, '../../..')
-const BASE = (process.argv.find(a => a.startsWith('--base=')) || '--base=http://localhost:3000').slice(7)
+const BASE = (process.argv.find(a => a.startsWith('--base=')) || `--base=http://localhost:${process.env.PORT || '3000'}`).slice(7)
 const S = 'canvas-e2e', PAGE = 'vibe-1-qahwa-landing.html', FIG = path.join(ROOT, 'public', S, 'figma')
 const results = []
 const check = (ok, what, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${detail !== undefined ? '  · ' + JSON.stringify(detail).slice(0, 240) : ''}`) }
@@ -28,7 +28,8 @@ const check = (ok, what, detail) => { results.push(ok); console.log(`${ok ? 'PAS
 
   // 2 · the editor, on the canvas page (headless Chrome, WebGL through SwiftShader)
   const puppeteer = require(path.join(ROOT, 'node_modules/puppeteer'))
-  const b = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-webgl', '--enable-unsafe-webgpu'] })
+  // CHROMIUM_BIN: the browser lib/cli-paths.ts names first (the mini has no puppeteer download) — practice 7dd0768
+  const b = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_BIN || undefined, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-webgl', '--enable-unsafe-webgpu'] })
   try {
     const p = await b.newPage()
     await p.setViewport({ width: 1440, height: 900 })

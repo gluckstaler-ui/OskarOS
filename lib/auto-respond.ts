@@ -29,6 +29,7 @@
 
 import { getDb } from '@/lib/crm-boot'
 import { callConsularBridge } from '@/lib/consular-bridge-call'
+import { ownUrl } from '@/lib/own-url'
 
 const QUIET_WINDOW_MS = 3 * 60_000
 const HEARTBEAT_MS = 15 * 60_000
@@ -100,7 +101,7 @@ async function doRun(prospectId: string): Promise<void> {
   `).all(prospectId, mark.processed_until) as unknown as InboundRow[]
   if (inbound.length === 0) return
 
-  const base = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+  const base = ownUrl()
   const lines = inbound.map((m) => {
     const head = `[${m.timestamp}] ${m.type}${m.subject ? ` · subject: ${m.subject}` : ''}${m.email_message_id ? ` · message-id: ${m.email_message_id}` : ''}`
     return `${head}\n${m.notes || '(empty)'}`

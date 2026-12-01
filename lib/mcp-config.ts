@@ -23,6 +23,7 @@ import { randomUUID } from 'crypto'
 import { writeFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { internalHeaders } from './auth'
+import { ownUrl } from '@/lib/own-url'
 
 export const MCP_SERVER_NAME = 'orch' as const
 
@@ -69,7 +70,7 @@ export function ensureMcpConfig({ sessionId, cwd, agentRole = 'cd' }: McpConfigO
   if (!existsSync(cacheDir)) mkdirSync(cacheDir, { recursive: true })
   const configPath = join(cacheDir, `mcp-config-${sessionId}-${agentRole}.json`)
 
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+  const baseUrl = ownUrl()
   const instanceId = randomUUID()
   const url =
     `${baseUrl}/api/mcp/server` +

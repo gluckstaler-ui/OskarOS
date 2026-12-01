@@ -27,7 +27,9 @@
  * signal is unambiguous and CD's reasoning loop respects it.
  */
 
-const BASE_URL = process.env.OSKAR_BASE_URL || 'http://localhost:3000'
+import { ownUrl } from './own-url.js'
+
+const BASE_URL = ownUrl()
 
 /**
  * Typed error codes. The agent prompt knows these names.

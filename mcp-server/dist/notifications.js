@@ -15,7 +15,8 @@
  * The connection auto-reconnects on disconnect with backoff, so a Next.js
  * dev-server reload doesn't permanently sever the channel.
  */
-const BASE_URL = process.env.OSKAR_BASE_URL || 'http://localhost:3000';
+import { ownUrl } from './own-url.js';
+const BASE_URL = ownUrl();
 const SESSION_ID = process.env.OSKAR_SESSION_ID || '';
 export function startNotificationLoop(server) {
     if (!SESSION_ID) {

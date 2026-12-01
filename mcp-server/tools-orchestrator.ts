@@ -28,6 +28,7 @@
 
 import { postJson } from './api-client.js'
 import type { ToolCallContext } from './tools.js'
+import { ownUrl } from './own-url.js'
 
 export const ORCHESTRATOR_TOOL_DEFINITIONS = [
   {
@@ -691,7 +692,7 @@ export async function callOrchestratorTool(
       // We POST to /api/chat-stream with the same body shape the UI uses.
       // Since SSE is a long-lived stream, we drain it inside this tool and
       // return a structured summary. The agent doesn't see raw SSE chunks.
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+      const baseUrl = ownUrl()
       try {
         const streamRes = await fetch(`${baseUrl}/api/chat-stream`, {
           method: 'POST',

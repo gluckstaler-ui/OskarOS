@@ -18,6 +18,7 @@ import { openWorkingCopy, runWorker, workingCopyPath } from './open'
 import { diffCanvasWorkingCopy, publishDesignSystem } from './ds-runner'
 import { measurePages } from './measure-jobs'
 import type { CompareResult } from '../../scripts/canvas-worker-entry'
+import { ownUrl } from '@/lib/own-url'
 
 function paths(sessionId: string, page: string, opts?: { allowMissingCopy?: boolean }) {
   const dir = resolveSessionDir(sessionId)
@@ -75,7 +76,7 @@ export async function designCompare(sessionId: string, page: string) {
   // measurement is fresh; an unchanged page reuses its last one)
   const got = await measurePages({
     sessionId,
-    base: process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000',
+    base: ownUrl(),
     pages: [{ page, pageFile: file }],
     label: `Comparing ${page} with its canvas`,
     initiator: 'server',

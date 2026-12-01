@@ -41,6 +41,7 @@ import { existsSync } from 'fs'
 import path from 'path'
 import { createSession, getSession } from '@/lib/session'
 import { getImageManifestsAction } from '@/lib/session-actions'
+import { ownUrl } from '@/lib/own-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -80,7 +81,7 @@ function ensureState(sessionId: string, businessName: string): BackdoorState {
 // Helpers
 // ────────────────────────────────────────────────────────────────────────
 
-const BASE_URL = () => process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+const BASE_URL = () => ownUrl()
 
 function ok(data: Record<string, unknown>) {
   return NextResponse.json({ ok: true, ...data })

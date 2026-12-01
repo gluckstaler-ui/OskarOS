@@ -28,6 +28,7 @@ import {
 } from '@/lib/crm-store'
 import { writeSessionConfig } from '@/lib/session-config'
 import { internalHeaders } from '@/lib/auth'
+import { ownUrl } from '@/lib/own-url'
 
 // ─── F1 · Discovery Bridge ──────────────────────────────────────────────
 // Format the CRM-side context as a single message and inject it into CD's
@@ -86,10 +87,7 @@ async function injectCrmSeedToCD(args: {
   // Use OSKAR_BASE_URL / NEXT_PUBLIC_BASE_URL precedence; fall back to localhost
   // for dev. This route runs inside the Next.js process so localhost is
   // always reachable, but the env var lets prod override.
-  const baseUrl =
-    process.env.OSKAR_BASE_URL ||
-    process.env.NEXT_PUBLIC_BASE_URL ||
-    'http://localhost:3000'
+  const baseUrl = process.env.OSKAR_BASE_URL || ownUrl()
   try {
     const res = await fetch(`${baseUrl}/api/mcp/notify-agent`, {
       method: 'POST',

@@ -19,6 +19,7 @@ import { pageStamp } from './stamp'
 import { readSessionConfig } from '@/lib/session-config'
 import { measurePages, servedUrl, type MeasureOutcome } from './measure-jobs'
 import type { MeasureRequest } from './measure-types'
+import { ownUrl } from '@/lib/own-url'
 
 export type { CanvasResult, CanvasFont } from '../../scripts/canvas-worker-entry'
 
@@ -47,7 +48,7 @@ export function workingCopyPath(sessionDir: string, pageFile: string): string {
 /** How an open reaches the browser that measures: a click in Studio gets the request back and opens the
  *  window itself, then asks again with the jobId; a server job (an agent) waits for the session's tabs. */
 export interface MeasureVia { initiator: 'click' | 'server'; jobId?: string; base?: string }
-const baseOf = (via: MeasureVia) => via.base || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+const baseOf = (via: MeasureVia) => via.base || ownUrl()
 
 /**
  * Open (or make) a production session's site file. It stays as it is while every page's stamp matches
@@ -142,7 +143,7 @@ export async function openWorkingCopy(sessionId: string, sessionDir: string, pag
 
 /** The copy from the pages' measurements (no browser: the worker reads the files). */
 function build(sessionId: string, sessionDir: string, out: string, publicRoot: string, got: Extract<MeasureOutcome, { measured: unknown }>, multi: boolean): Promise<CanvasResult> {
-  const base = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+  const base = ownUrl()
   const pages = got.measured.map((m) => ({
     page: m.page,
     url: servedUrl(base, sessionId, m.page), // the worker resolves images against the URL the page was measured at

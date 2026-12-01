@@ -26,6 +26,7 @@
  * it with ctx.agentRole.
  */
 import { postJson } from './api-client.js';
+import { ownUrl } from './own-url.js';
 export const ORCHESTRATOR_TOOL_DEFINITIONS = [
     {
         name: 'notify_agent',
@@ -625,7 +626,7 @@ export async function callOrchestratorTool(name, args, ctx) {
             // We POST to /api/chat-stream with the same body shape the UI uses.
             // Since SSE is a long-lived stream, we drain it inside this tool and
             // return a structured summary. The agent doesn't see raw SSE chunks.
-            const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+            const baseUrl = ownUrl();
             try {
                 const streamRes = await fetch(`${baseUrl}/api/chat-stream`, {
                     method: 'POST',

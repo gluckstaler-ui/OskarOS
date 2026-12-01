@@ -17,8 +17,9 @@
  */
 
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { ownUrl } from './own-url.js'
 
-const BASE_URL = process.env.OSKAR_BASE_URL || 'http://localhost:3000'
+const BASE_URL = ownUrl()
 const SESSION_ID = process.env.OSKAR_SESSION_ID || ''
 
 export function startNotificationLoop(server: Server) {

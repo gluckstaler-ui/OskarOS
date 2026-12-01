@@ -25,6 +25,7 @@ import path from 'path'
 import { publish } from '@/lib/event-bus'
 import { internalHeaders } from '@/lib/auth'
 import { shootOwnPage } from '@/lib/capture-spawn'
+import { ownUrl } from '@/lib/own-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
   const frame = body.frame && FRAME_DIMS[body.frame] ? body.frame : 'desktop'
   const dims = FRAME_DIMS[frame]
   const sessionDir = path.join(process.cwd(), 'public', body.sessionId)
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'
+  const baseUrl = ownUrl()
 
   // Ralph 2026-05-25 · target resolution has TWO modes:
   //

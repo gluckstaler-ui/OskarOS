@@ -11,6 +11,7 @@ import { designSystemPaths, readDesignSystemMeta } from '@/lib/canvas/status'
 import { generateDesignSystem, productionPages, sessionFontUrls } from '@/lib/canvas/ds-runner'
 import { publish } from '@/lib/event-bus'
 import { logToChat } from '@/lib/chat-logger'
+import { ownUrl } from '@/lib/own-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
     }
 
     // the public address first: behind LiteSpeed the request names itself https://0.0.0.0:3000
-    const origin = process.env.NEXT_PUBLIC_BASE_URL || req.nextUrl.origin || 'http://localhost:3000'
+    const origin = ownUrl()
     const res = await generateDesignSystem({
       sessionId,
       sessionDir: dir,

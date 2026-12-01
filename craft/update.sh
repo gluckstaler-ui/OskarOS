@@ -30,7 +30,7 @@ phase() { echo; echo "=== $* ==="; }
 mib() { if [ -f "$1" ]; then awk -v b="$(wc -c < "$1")" 'BEGIN { printf "%.1f MiB", b / 1048576 }'; else echo "—"; fi; }
 set_pin() { sed -i '' "s/^$var=$1/$var=$2/" build.sh; }
 upstream_md() { # the pin's row in UPSTREAM.md: commit and its date
-  local d; d=$(git -C ".upstream/$repo" log -1 --format=%cd --date=format:'%-d %b %Y' "$1")
+  local d; d=$(LC_ALL=C git -C ".upstream/$repo" log -1 --format=%cd --date=format:'%-d %b %Y' "$1")
   sed -i '' "s#^| storytold/$repo | \`[0-9a-f]*\` ([^)]*)#| storytold/$repo | \`$1\` ($d)#" UPSTREAM.md
 }
 stand_on() { # drop our patches (build.sh puts them back), fetch main, check out $1
@@ -79,7 +79,7 @@ phase "build the design module"
 bash build.sh design || fail "the design module didn't build at $new"
 
 phase "test"
-node design/test/update-check.cjs --base="${OSKAR_BASE:-http://localhost:3000}" || fail "the update check failed (see above)"
+node design/test/update-check.cjs --base="${OSKAR_BASE:-http://localhost:${PORT:-3000}}" || fail "the update check failed (see above)"
 
 phase "keep"
 upstream_md "$new"
