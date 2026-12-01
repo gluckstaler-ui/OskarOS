@@ -199,6 +199,8 @@ The three left, each listed in the check with its cause:
   base: the worker resolves a font file per text layer (`keyInfo`, canvas-worker-entry.ts:551), not per run.
 - A text that is one `<span>` sits 2 px lower than in the browser. Was there before.
 
+(The last two are fixed: see "Whole families, fonts per run, inline frames" below.)
+
 Real pages, f2-check, differing pixels at 1440 / 768 / 390, before → after:
 
 | Vibe | before | after |
@@ -216,3 +218,57 @@ now the shapes are the browser's (italic small capitals), 0.72 against 0.70 in s
 Seen on the way, not touched: Bureau Paradiso's fonts are WOFF2 only with no OTF/TTF twin, so every text
 on its canvas is drawn in Arial; f2-check on Barbazza's `index.html` (22,678 px tall at 1440) stops at
 `render` with "nothing to draw".
+
+# Whole families, fonts per run, inline frames — results (1 December 2026, MacBook, engine e75a954; Fable 5.2)
+
+Ralph's rule (1 Dec): **FigCraft gets the whole family, not the faces one drawing happened to use.**
+`figma/fonts/` is the canvas's font list (the editor, the agents' reads and both checks load the folder).
+
+What changed, `lib/canvas/walk.ts` and `scripts/canvas-worker-entry.ts`:
+- **Whole family.** For every web family a text uses, every `@font-face` the page declares under that
+  name is loaded and copied to `figma/fonts/` (`loadFamily`; the result lists `families: {name: {faces,
+  loaded}}`). Installed families already came whole. FalCaMel: 4 files → 12 (Adobe Garamond Pro 6 of 6,
+  Adobe Caslon Pro 6 of 6). Sursee: Inter 5 of 5. Bureau Paradiso 0 of 7 and Barbazza's Google families
+  0 of 10: WOFF2 with no twin, still no converter.
+- **Fonts per run.** The walk records the font of every run set in another face than its text
+  (`runFonts`, with the run's element); the worker asks Chrome about that element and names the run by
+  the exact face (`faceOf`), as it does for the text's own.
+- **The question to Chrome.** `CSS.getPlatformFontsForNode` on an element counts the text of the tags
+  inside it too, and the worker took the most-used face: FalCaMel's bold headlines, mostly an italic
+  `<em>`, came back as Bold Italic. It went unnoticed only because that face wasn't loaded. The worker
+  now asks about the element's own text node.
+- **Inline frames.** A `<span>` that holds a whole text became a frame as tall as its glyphs, with the
+  text's line box sticking out above: the walk wrote a negative top padding, FigCraft takes none, the
+  text sat that much too low (2 px at 32/48; up to 4.5 px on the real pages). An inline frame with
+  nothing painted on it now takes the line box's height, limited to its parent's inner box
+  (`stats.inlineGrown`: FalCaMel 13, Silke 17, Barbazza vibe-21 8, Bureau 2, Sursee 1). Containers
+  without auto layout: unchanged on all five pages (3, 9, 17, 2, 4).
+- **Letter-spacing switches ligatures off.** Chrome drops `liga`, `clig` and `calt` as soon as a text
+  has letter-spacing, whatever `font-variant-ligatures` says; only `font-feature-settings` brings one back
+  (measured: "office fluffy" 505.6 px joined, 526.1 px with 1 px spacing taken off; "12:30 -> 3x4" in
+  Inter 588.0 → 604.7). FigCraft keeps them, so tracked headlines showed fi, fl and Th joined. The walk
+  writes them off.
+
+`features-check.cjs` (28 lines now): 25 pass, 3 listed as known (two for the 0.72 small-caps scale; one
+for a ligature forced by `font-feature-settings` in a spaced text, which Chrome spaces once and FigCraft
+once per letter).
+
+f2-check, differing pixels at 1440 / 768 / 390, yesterday's worker → today's, both on engine e75a954:
+
+| Vibe | before | after |
+|---|---|---|
+| FalCaMel | 1.88 / 2.14 / 3.00 % | 1.82 / 2.06 / 2.83 % |
+| Silke | 1.33 / 3.31 / 3.53 % | 1.32 / 3.28 / 3.44 % |
+| Sursee | 4.86 / 4.87 / 8.70 % | 4.86 / 4.86 / 8.70 % |
+| Bureau Paradiso | 5.50 / 6.07 / 25.84 % | 5.49 / 6.07 / 25.84 % |
+| Barbazza vibe-21 | 7.13 / 7.51 / 5.87 % | 7.14 / 7.51 / 5.91 % |
+
+Left open:
+- An inline element that paints its own box (a link with a border under it) keeps its glyph-high frame;
+  a text inside it still sits low (Silke: up to 3.7 px).
+- Where an inline frame grew, the container now hugs the text's line box like any block does: on
+  Barbazza vibe-21 at 390 one caption box's bottom border moved by 1 px (a 13.6 px line height rounds up).
+- The design-system worker loads three faces, not three families (`scripts/ds-worker-entry.ts`
+  `ensureFontLoaded`: heading weight, body 400, mono 500; normal style only; a TTF/OTF address only, no
+  twin lookup). Not changed: the file was under another agent's edit while this ran.
+- Bureau Paradiso at 390: 25.84 % differing, 18.61 % in solid areas. Not looked into.
