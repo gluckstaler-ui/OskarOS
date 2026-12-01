@@ -12,9 +12,12 @@ import path from 'path'
 import { buildSelectorPath } from '../director-css'
 import { applyDirectorEdits, type DirectorEdit } from '../director-surgery'
 
-const SESSION_DIR = path.join(process.cwd(), 'public', '2026-04-25-silke-lengler')
+// Real vibe markup, committed (WP-MAIN-REFACTOR-001 item 6): the test read a live session folder that only the
+// MacBook has (and that no longer holds root-level vibes). These are the FalCaMel test business's pages
+// (public/canvas-e2e), real Studio output with sections and a script.
+const SESSION_DIR = path.join(process.cwd(), 'lib', '__tests__', 'fixtures', 'director-vibes')
 
-// Every root-level vibe HTML in the live session — the real markup users edit.
+// Every vibe HTML in the fixture folder — the real markup users edit.
 function rootVibeFiles(): string[] {
   return readdirSync(SESSION_DIR)
     .filter((f) => /^vibe-.*\.html$/.test(f))

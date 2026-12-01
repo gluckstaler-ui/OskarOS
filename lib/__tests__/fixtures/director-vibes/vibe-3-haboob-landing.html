@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FalCaMel Café — Haboob</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', sans-serif; background: #2F2F2F; color: #FAEBD7; }
+
+    .hero {
+      height: 100vh;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: contrast(1.1) saturate(1.2);
+    }
+    .hero-overlay {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 4rem;
+      background: linear-gradient(transparent, rgba(47,47,47,0.95));
+    }
+    .hero h1 {
+      font-size: 4rem;
+      font-weight: 800;
+      color: #E07020;
+      text-transform: uppercase;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      font-size: 1.5rem;
+      margin-top: 1rem;
+    }
+
+    .chaos-banner {
+      background: #E07020;
+      color: #2F2F2F;
+      padding: 2rem;
+      text-align: center;
+      font-size: 1.3rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .menu {
+      padding: 5rem 2rem;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .menu h2 {
+      font-size: 2.5rem;
+      font-weight: 800;
+      color: #E07020;
+      margin-bottom: 2rem;
+    }
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 3rem;
+    }
+    .menu-category h3 {
+      font-size: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      color: #F4A460;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid #E07020;
+    }
+    .menu-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.6rem 0;
+      font-size: 1.1rem;
+    }
+    .menu-item .price {
+      color: #E07020;
+      font-weight: 600;
+    }
+
+    .residents {
+      background: #E07020;
+      color: #2F2F2F;
+      padding: 5rem 2rem;
+    }
+    .residents h2 {
+      text-align: center;
+      font-size: 2.5rem;
+      font-weight: 800;
+      margin-bottom: 3rem;
+    }
+    .residents-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2rem;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .resident {
+      text-align: center;
+    }
+    .resident img {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: cover;
+      border: 4px solid #2F2F2F;
+    }
+    .resident h4 {
+      margin-top: 1rem;
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+    .resident p {
+      font-size: 0.9rem;
+      opacity: 0.8;
+    }
+
+    .cta-section {
+      padding: 5rem 2rem;
+      text-align: center;
+    }
+    .cta-section h2 {
+      font-size: 3rem;
+      font-weight: 800;
+      color: #E07020;
+      margin-bottom: 1rem;
+    }
+    .cta-section p {
+      font-size: 1.3rem;
+      margin-bottom: 2rem;
+      color: #F4A460;
+    }
+    .cta-button {
+      display: inline-block;
+      padding: 1.2rem 3rem;
+      background: #E07020;
+      color: #2F2F2F;
+      text-decoration: none;
+      font-size: 1.2rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      transition: transform 0.2s;
+    }
+    .cta-button:hover {
+      transform: scale(1.05) rotate(-1deg);
+    }
+
+    footer {
+      background: #1a1a1a;
+      padding: 3rem 2rem;
+      text-align: center;
+    }
+    footer strong { color: #E07020; }
+    footer p { margin-bottom: 0.5rem; }
+  </style>
+</head>
+<body>
+  <section class="hero">
+    <img src="hero.jpg" data-slot="hero" alt="FalCaMel Café">
+    <div class="hero-overlay">
+      <h1 data-editable="headline">Chaos.<br>Caffeine.<br>Cats.</h1>
+      <p data-editable="subline">Not necessarily in that order.</p>
+    </div>
+  </section>
+
+  <div class="chaos-banner" data-editable="banner">
+    Warning: Shams will knock your drink over. We're not sorry.
+  </div>
+
+  <section class="menu">
+    <h2 data-editable="menu-title">Fuel for the Storm</h2>
+    <div class="menu-grid">
+      <div class="menu-category">
+        <h3>Liquid Courage</h3>
+        <div class="menu-item"><span>Qahwa</span><span class="price">15 SAR</span></div>
+        <div class="menu-item"><span>Karak Chai</span><span class="price">18 SAR</span></div>
+        <div class="menu-item"><span>Spanish Latte</span><span class="price">22 SAR</span></div>
+        <div class="menu-item"><span>Sunset Americano</span><span class="price">20 SAR</span></div>
+      </div>
+      <div class="menu-category">
+        <h3>Sugar Rush</h3>
+        <div class="menu-item"><span>Luqaimat</span><span class="price">25 SAR</span></div>
+        <div class="menu-item"><span>Date Cake</span><span class="price">30 SAR</span></div>
+        <div class="menu-item"><span>Kunafa Cheesecake</span><span class="price">35 SAR</span></div>
+      </div>
+      <div class="menu-category">
+        <h3>Cat Chaos</h3>
+        <div class="menu-item"><span>30 Min of Mayhem</span><span class="price">50 SAR</span></div>
+        <div class="menu-item"><span>Full Hour Frenzy</span><span class="price">80 SAR</span></div>
+        <div class="menu-item"><span>Take One Home</span><span class="price">Your Heart</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="residents">
+    <h2 data-editable="residents-title">THE TROUBLEMAKERS</h2>
+    <div class="residents-grid">
+      <div class="resident">
+        <img src="sultan.jpg" data-slot="sultan" alt="Sultan">
+        <h4>SULTAN</h4>
+        <p>Security detail</p>
+      </div>
+      <div class="resident">
+        <img src="haboob.jpg" data-slot="haboob" alt="Haboob">
+        <h4>HABOOB</h4>
+        <p>The big one</p>
+      </div>
+      <div class="resident">
+        <img src="qamar.jpg" data-slot="qamar" alt="Qamar">
+        <h4>QAMAR</h4>
+        <p>Sleeping on the job</p>
+      </div>
+      <div class="resident">
+        <img src="shams.jpg" data-slot="shams" alt="Shams">
+        <h4>SHAMS</h4>
+        <p>The one who started this</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta-section">
+    <h2 data-editable="cta-headline">READY FOR THE STORM?</h2>
+    <p data-editable="cta-subline">Haboob didn't get his name by being predictable.</p>
+    <a href="#book" class="cta-button" data-editable="cta-button">Bring It On</a>
+  </section>
+
+  <footer>
+    <p><strong>FalCaMel Café</strong></p>
+    <p>Tuwaiq Escarpment · Overlooking Six Flags Qiddiya</p>
+    <p>4pm - midnight · Best viewed at sunset (or after)</p>
+  </footer>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script>
+  (function() {
+    var directorModeEnabled = false;
+    var elementIdCounter = 0;
+    var currentSelectedElement = null;
+    var elementIdMap = {};
+
+    function getElementId(el) {
+      if (el.dataset && el.dataset.editable) return el.dataset.editable;
+      if (el.dataset && el.dataset.usage) return el.dataset.usage;
+      if (el.id) return el.id;
+      var id = el.tagName.toLowerCase() + '-' + (++elementIdCounter);
+      elementIdMap[id] = el;
+      return id;
+    }
+
+    function isEditable(el) {
+      if (!el || !el.tagName) return false;
+      var tag = el.tagName.toLowerCase();
+      if (tag === 'img') return true;
+      if (el.dataset && el.dataset.editable) return true;
+      var skipTags = ['html','body','head','script','style','meta','link','nav','header','footer','main','section','article','aside','ul','ol','table','tbody','thead','tr','form'];
+      if (skipTags.indexOf(tag) !== -1) return false;
+      var text = '';
+      for (var i = 0; i < el.childNodes.length; i++) {
+        if (el.childNodes[i].nodeType === 3) text += el.childNodes[i].textContent;
+      }
+      if (!text.trim()) text = el.textContent || '';
+      return text.trim().length > 0 && text.trim().length < 500;
+    }
+
+    window.addEventListener('message', function(event) {
+      var data = event.data;
+      if (data.type === 'SET_DIRECTOR_MODE') {
+        directorModeEnabled = data.enabled;
+        console.log('🎬 Director Mode:', directorModeEnabled ? 'ON' : 'OFF');
+        if (directorModeEnabled) {
+          document.body.classList.add('oskar-director-active');
+        } else {
+          document.body.classList.remove('oskar-director-active');
+          document.querySelectorAll('.oskar-selected').forEach(function(e) {
+            e.classList.remove('oskar-selected');
+          });
+          currentSelectedElement = null;
+        }
+      }
+      if (data.type === 'UPDATE_IMAGE') {
+        var el = currentSelectedElement || elementIdMap[data.usage];
+        if (!el) el = document.querySelector('[data-usage="' + data.usage + '"]');
+        if (!el) el = document.querySelector('img[src*="' + data.usage + '"]');
+        if (el && el.tagName === 'IMG') {
+          el.src = data.url;
+          console.log('🎬 Updated image:', data.usage);
+        }
+      }
+      if (data.type === 'UPDATE_TEXT') {
+        var el = currentSelectedElement || elementIdMap[data.id];
+        if (!el) el = document.querySelector('[data-editable="' + data.id + '"]');
+        if (!el) el = document.getElementById(data.id);
+        if (el) {
+          el.textContent = data.text;
+          console.log('🎬 Updated text:', data.id, '->', data.text.substring(0, 30) + '...');
+        } else {
+          console.log('🎬 Could not find element:', data.id);
+        }
+      }
+    });
+
+    document.addEventListener('click', function(e) {
+      if (!directorModeEnabled) return;
+      var target = e.target;
+      var el = target;
+      var maxWalk = 8;
+      console.log('🎬 Click on:', target.tagName, '| text:', (target.textContent || '').substring(0, 30));
+      while (el && !isEditable(el) && maxWalk > 0) {
+        console.log('🎬 Walking up:', el.tagName, '-> parent:', el.parentElement?.tagName);
+        el = el.parentElement;
+        maxWalk--;
+      }
+      if (!el || !isEditable(el)) {
+        console.log('🎬 No editable element found. Final el:', el?.tagName, '| isEditable:', isEditable(el));
+        return;
+      }
+      console.log('🎬 Found editable:', el.tagName, '| text:', (el.textContent || '').substring(0, 30));
+      e.preventDefault();
+      e.stopPropagation();
+      currentSelectedElement = el;
+      var rect = el.getBoundingClientRect();
+      var id = getElementId(el);
+      window.parent.postMessage({
+        type: 'ELEMENT_SELECTED',
+        elementType: el.tagName === 'IMG' ? 'image' : 'text',
+        id: id,
+        currentValue: el.tagName === 'IMG' ? el.src : el.textContent,
+        tagName: el.tagName,
+        rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
+      }, '*');
+      document.querySelectorAll('.oskar-selected').forEach(function(x) { x.classList.remove('oskar-selected'); });
+      el.classList.add('oskar-selected');
+    });
+
+    var style = document.createElement('style');
+    style.textContent = '.oskar-selected { outline: 3px solid #3b82f6 !important; outline-offset: 2px; cursor: pointer !important; }' +
+      '.oskar-director-active h1, .oskar-director-active h2, .oskar-director-active h3, .oskar-director-active h4, .oskar-director-active h5, .oskar-director-active h6,' +
+      '.oskar-director-active p, .oskar-director-active span, .oskar-director-active a, .oskar-director-active button,' +
+      '.oskar-director-active li, .oskar-director-active td, .oskar-director-active th, .oskar-director-active label,' +
+      '.oskar-director-active strong, .oskar-director-active em, .oskar-director-active b, .oskar-director-active i,' +
+      '.oskar-director-active [data-editable],' +
+      '.oskar-director-active img { cursor: pointer !important; transition: outline 0.15s ease; }' +
+      '.oskar-director-active h1:hover, .oskar-director-active h2:hover, .oskar-director-active h3:hover, .oskar-director-active h4:hover,' +
+      '.oskar-director-active p:hover, .oskar-director-active span:hover, .oskar-director-active a:hover, .oskar-director-active button:hover,' +
+      '.oskar-director-active li:hover, .oskar-director-active td:hover, .oskar-director-active label:hover,' +
+      '.oskar-director-active strong:hover, .oskar-director-active em:hover,' +
+      '.oskar-director-active [data-editable]:hover,' +
+      '.oskar-director-active img:hover { outline: 2px dashed #3b82f6; outline-offset: 2px; }';
+    document.head.appendChild(style);
+    window.parent.postMessage({ type: 'BRIDGE_READY' }, '*');
+    console.log('🎬 OskarOS Bridge Script loaded v2');
+  })();
+</script>
+
+</body>
+</html>

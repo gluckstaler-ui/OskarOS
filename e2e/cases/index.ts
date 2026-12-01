@@ -348,7 +348,8 @@ export const caseIndex: UICaseIndex = {
  * flow surfaces as an unused-import / dead-code warning rather than a
  * silent loss of coverage.
  */
-const FLOW_COUNT_EXPECTED = 19;
+// 18 since 2026-06-18: c8f6661 deleted the UnfinishedTodosPanel and its case 'todo-write-unfinished'
+const FLOW_COUNT_EXPECTED = 18;
 if (uiCases.length !== FLOW_COUNT_EXPECTED) {
   // eslint-disable-next-line no-console
   console.warn(

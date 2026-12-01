@@ -120,7 +120,8 @@ Line 5
 
   describe('formatCost', () => {
     it('formats costs under $0.01 as cents', () => {
-      expect(formatCost(0.005)).toBe('$0.50\u00A2') // 0.5 cents
+      // cents without a dollar sign: "$0.72¢" carried both markers (Ralph 2026-05-04, lib/usage-tracker.ts)
+      expect(formatCost(0.005)).toBe('0.50\u00A2') // 0.5 cents
     })
 
     it('formats costs over $0.01 as dollars', () => {
@@ -132,7 +133,7 @@ Line 5
     })
 
     it('formats zero cost', () => {
-      expect(formatCost(0)).toBe('$0.00\u00A2')
+      expect(formatCost(0)).toBe('0.00\u00A2')
     })
 
     it('formats large costs', () => {

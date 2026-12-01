@@ -3,7 +3,8 @@
  *
  * Locks structural invariants:
  *   - flow union exhaustively covered by registry entries (one per flow)
- *   - 19 entries exactly (matches FEATURE-X §1.4.4 spec)
+ *   - 18 entries exactly (FEATURE-X §1.4.4 listed 19; c8f6661, 2026-06-18, deleted the
+ *     UnfinishedTodosPanel with its case 'todo-write-unfinished')
  *   - id uniqueness
  *   - byId / byCategory / byFlow / byTier indexers behave
  *   - tier distribution is sane (at least one critical, at least one merge)
@@ -34,8 +35,8 @@ const ALL_FLOWS: CaseFlow[] = [
 ];
 
 describe('uiCases registry', () => {
-  it('contains exactly 19 cases', () => {
-    expect(uiCases).toHaveLength(19);
+  it('contains exactly 18 cases', () => {
+    expect(uiCases).toHaveLength(18);
   });
 
   it('every CaseFlow is covered by exactly one entry', () => {
@@ -73,7 +74,7 @@ describe('caseIndex', () => {
 
   it('byCategory returns all cases in a category', () => {
     const chats = caseIndex.byCategory('chat');
-    expect(chats.length).toBeGreaterThanOrEqual(4);
+    expect(chats.length).toBeGreaterThanOrEqual(3); // 3 since the todo panel's case went (c8f6661)
     expect(chats.every((c) => c.category === 'chat')).toBe(true);
   });
 

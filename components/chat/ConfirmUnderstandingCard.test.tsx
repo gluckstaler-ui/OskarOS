@@ -2,17 +2,36 @@
  * @vitest-environment jsdom
  *
  * Tests for components/chat/ConfirmUnderstandingCard.tsx.
- * Updated 2026-05-12 (Ralph): card rebuilt to mockup §3.5 — onBuild prop
- * replaced by onSubmit({action, freeformText}); button label changed to
- * "Looks right — build wireframes →". Tests track the new API.
+ * Updated 2026-11-23 for the unified single-state rebuild (Ralph 2026-05-15):
+ * all 9 Discovery slots render inline-editable always; CTA enables only when
+ * all 9/9 slots are populated and fires onSubmit with the structured inline
+ * state ({freeformText, distillation, mechanisms, pricing, weirdDetail,
+ * signatureMoment}).
  */
 
 import { describe, it, expect, vi } from 'vitest'
 import { render, fireEvent, screen } from '../../lib/test-dom'
 import { ConfirmUnderstandingCard } from './ConfirmUnderstandingCard'
 
+const FULL_DISTILLATION = {
+  business: 'Third-wave coffee bar',
+  location: "Vienna's 7th",
+  whoWeAre: 'Yemeni-Austrian roaster couple',
+  howItWorks: 'Walk-in counter & bean bags',
+  customers: 'Locals first',
+  voice: 'Spare, confident',
+}
+
+const FULL_PROPS = {
+  summary: 'All set.',
+  distillation: FULL_DISTILLATION,
+  conversion: { mechanisms: ['PHONE'] as Array<'PHONE'>, pricing: '€4 espresso · €18 beans' },
+  weirdDetail: "Falcon and camel — Yemeni-Austrian roaster's two homelands.",
+  signatureMoment: 'Late-night tourist orders cappuccino at 23:30 and gets Sanaani mocha with cardamom.',
+}
+
 describe('ConfirmUnderstandingCard', () => {
-  it('renders the summary as prose fallback when no distillation chips', () => {
+  it('renders the summary as prose fallback when no distillation slots are filled', () => {
     render(
       <ConfirmUnderstandingCard
         summary="A coffee bar in Vienna's 7th."
@@ -22,45 +41,45 @@ describe('ConfirmUnderstandingCard', () => {
     expect(screen.getByText(/coffee bar/i)).toBeTruthy()
   })
 
-  it('hides the build CTA when readyToGenerate=false', () => {
+  it('keeps the CTA locked and shows progress when fewer than 9 slots are filled (even if readyToGenerate=true)', () => {
     render(
       <ConfirmUnderstandingCard
         summary="Summary."
-        readyToGenerate={false}
+        readyToGenerate={true}
         onSubmit={vi.fn()}
       />,
     )
     expect(screen.queryByRole('button', { name: /build wireframes/i })).toBeNull()
+    const locked = screen.getByRole('button', { name: /discovery in progress · 0\/9/i }) as HTMLButtonElement
+    expect(locked.disabled).toBe(true)
   })
 
-  it('shows the build CTA when readyToGenerate=true', () => {
+  it('enables the build CTA when all 9 Discovery slots are populated', () => {
     render(
       <ConfirmUnderstandingCard
-        summary="Summary."
-        readyToGenerate={true}
+        {...FULL_PROPS}
         onSubmit={vi.fn()}
       />,
     )
-    expect(screen.getByRole('button', { name: /build wireframes/i })).toBeTruthy()
+    const button = screen.getByRole('button', { name: /looks right — build wireframes/i }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
   })
 
-  it('disables the CTA when onSubmit is missing even if readyToGenerate=true', () => {
+  it('disables the CTA when onSubmit is missing even if all 9 slots are populated', () => {
     render(
       <ConfirmUnderstandingCard
-        summary="Summary."
-        readyToGenerate={true}
+        {...FULL_PROPS}
       />,
     )
-    const button = screen.getByRole('button', { name: /build wireframes/i }) as HTMLButtonElement
+    const button = screen.getByRole('button', { name: /looks right — build wireframes/i }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
   })
 
-  it('fires onSubmit exactly once when clicked', () => {
+  it('fires onSubmit exactly once with the consolidated inline state when clicked', () => {
     const onSubmit = vi.fn()
     render(
       <ConfirmUnderstandingCard
-        summary="Summary."
-        readyToGenerate={true}
+        {...FULL_PROPS}
         onSubmit={onSubmit}
       />,
     )
@@ -68,14 +87,20 @@ describe('ConfirmUnderstandingCard', () => {
     fireEvent.click(button)
     fireEvent.click(button)
     expect(onSubmit).toHaveBeenCalledTimes(1)
-    expect(onSubmit).toHaveBeenCalledWith({ action: 'commit', freeformText: '' })
+    expect(onSubmit).toHaveBeenCalledWith({
+      freeformText: '',
+      distillation: FULL_DISTILLATION,
+      mechanisms: ['PHONE'],
+      pricing: '€4 espresso · €18 beans',
+      weirdDetail: FULL_PROPS.weirdDetail,
+      signatureMoment: FULL_PROPS.signatureMoment,
+    })
   })
 
-  it('changes the button label after click', () => {
+  it('changes the button label to Building… after click', () => {
     render(
       <ConfirmUnderstandingCard
-        summary="Summary."
-        readyToGenerate={true}
+        {...FULL_PROPS}
         onSubmit={vi.fn()}
       />,
     )
@@ -83,7 +108,7 @@ describe('ConfirmUnderstandingCard', () => {
     expect(screen.getByRole('button', { name: /building/i })).toBeTruthy()
   })
 
-  it('uses the "Where I am so far" header when readyToGenerate=false', () => {
+  it('uses the "Where I am so far" header with IN PROGRESS pill when incomplete', () => {
     render(
       <ConfirmUnderstandingCard
         summary="Still learning."
@@ -91,24 +116,24 @@ describe('ConfirmUnderstandingCard', () => {
       />,
     )
     expect(screen.getByText(/where i am so far/i)).toBeTruthy()
+    expect(screen.getByText('IN PROGRESS')).toBeTruthy()
   })
 
-  it('uses the "Ready to build" header when readyToGenerate=true', () => {
+  it('switches the header pill to READY when all 9 Discovery slots are filled', () => {
     render(
       <ConfirmUnderstandingCard
-        summary="All set."
-        readyToGenerate={true}
+        {...FULL_PROPS}
         onSubmit={vi.fn()}
       />,
     )
-    expect(screen.getByText(/ready to build/i)).toBeTruthy()
+    expect(screen.getByText(/where i am so far/i)).toBeTruthy()
+    expect(screen.getByText('READY')).toBeTruthy()
   })
 
-  it('renders the 4-chip distillation grid when supplied', () => {
+  it('renders the distillation grid values when supplied', () => {
     render(
       <ConfirmUnderstandingCard
         summary="fallback prose"
-        readyToGenerate={true}
         distillation={{
           business: 'Third-wave coffee bar',
           location: "Vienna's 7th",
@@ -128,7 +153,6 @@ describe('ConfirmUnderstandingCard', () => {
     render(
       <ConfirmUnderstandingCard
         summary="fallback"
-        readyToGenerate={true}
         weirdDetail="Falcon and camel — Yemeni-Austrian roaster's two homelands."
         onSubmit={vi.fn()}
       />,
@@ -137,31 +161,43 @@ describe('ConfirmUnderstandingCard', () => {
     expect(screen.getByText(/the weird detail/i)).toBeTruthy()
   })
 
-  it('passes freeformText to onSubmit when textarea has content', () => {
+  it('passes trimmed freeformText to onSubmit when bottom textarea has content', () => {
     const onSubmit = vi.fn()
     render(
       <ConfirmUnderstandingCard
-        summary="Summary."
-        readyToGenerate={true}
+        {...FULL_PROPS}
         onSubmit={onSubmit}
       />,
     )
-    const textarea = screen.getByPlaceholderText(/ship the brief/i) as HTMLTextAreaElement
-    fireEvent.change(textarea, { target: { value: 'nail the contrast' } })
+    const textarea = screen.getByPlaceholderText(/anything not in the fields above/i) as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: '  nail the contrast  ' } })
     fireEvent.click(screen.getByRole('button', { name: /build wireframes/i }))
-    expect(onSubmit).toHaveBeenCalledWith({ action: 'commit', freeformText: 'nail the contrast' })
+    expect(onSubmit).toHaveBeenCalledWith({
+      freeformText: 'nail the contrast',
+      distillation: FULL_DISTILLATION,
+      mechanisms: ['PHONE'],
+      pricing: '€4 espresso · €18 beans',
+      weirdDetail: FULL_PROPS.weirdDetail,
+      signatureMoment: FULL_PROPS.signatureMoment,
+    })
   })
 
-  it('renders the still-need list on the check-in variant', () => {
+  it('unlocks the build CTA inline once the final missing slot is filled', () => {
+    const onSubmit = vi.fn()
     render(
       <ConfirmUnderstandingCard
-        summary="Mid-discovery."
-        readyToGenerate={false}
-        stillNeed={['Customer profile', 'Offerings catalog']}
+        {...FULL_PROPS}
+        signatureMoment=""
+        onSubmit={onSubmit}
       />,
     )
-    expect(screen.getByText(/still need/i)).toBeTruthy()
-    expect(screen.getByText(/customer profile/i)).toBeTruthy()
-    expect(screen.getByText(/offerings catalog/i)).toBeTruthy()
+    expect((screen.getByRole('button', { name: /discovery in progress · 8\/9/i }) as HTMLButtonElement).disabled).toBe(true)
+    const sigBox = screen.getByPlaceholderText(/scene that proves the brand/i) as HTMLTextAreaElement
+    fireEvent.change(sigBox, { target: { value: 'Serves cardamom mocha at 23:30.' } })
+    const readyBtn = screen.getByRole('button', { name: /build wireframes/i }) as HTMLButtonElement
+    expect(readyBtn.disabled).toBe(false)
+    fireEvent.click(readyBtn)
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0][0].signatureMoment).toBe('Serves cardamom mocha at 23:30.')
   })
 })

@@ -37,16 +37,26 @@ describe('POST /api/mcp/confirm-understanding', () => {
     expect(publishMock).not.toHaveBeenCalled()
   })
 
-  it('returns 400 when readyToGenerate is missing', async () => {
+  // readyToGenerate is deprecated since 2026-05-15 (Ralph unified the two-state
+  // card; route.ts and the MCP schema in mcp-server/tools-cd.ts): optional,
+  // accepted for back-compat, defaults to false.
+  it('accepts a missing readyToGenerate and publishes it as false', async () => {
     const r = await POST(makeRequest({ sessionId: 's1', summary: 'x' }))
-    expect(r.status).toBe(400)
-    expect(publishMock).not.toHaveBeenCalled()
+    expect(r.status).toBe(200)
+    expect((await (r as Response).json()).readyToGenerate).toBe(false)
+    expect(publishMock).toHaveBeenCalledWith('s1', expect.objectContaining({
+      type: 'confirm_understanding',
+      readyToGenerate: false,
+    }))
   })
 
-  it('returns 400 when readyToGenerate is a non-bool/non-coercible value', async () => {
+  it('treats a non-bool/non-coercible readyToGenerate as false, never true', async () => {
     const r = await POST(makeRequest({ sessionId: 's1', summary: 'x', readyToGenerate: 'yes' }))
-    expect(r.status).toBe(400)
-    expect(publishMock).not.toHaveBeenCalled()
+    expect(r.status).toBe(200)
+    expect((await (r as Response).json()).readyToGenerate).toBe(false)
+    expect(publishMock).toHaveBeenCalledWith('s1', expect.objectContaining({
+      readyToGenerate: false,
+    }))
   })
 
   it('coerces "true"/"false" string values to boolean', async () => {

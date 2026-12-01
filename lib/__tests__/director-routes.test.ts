@@ -157,18 +157,25 @@ describe('/api/director/text-edit (e2e)', () => {
     expect(out).toContain('<script type="text/babel">const x = a < b && c > d; const s = "a&b";</script>')
   })
 
-  it('escapes HTML-special characters in the new text', async () => {
+  // Since the 2026-06-19 rewrite `newText` is the element's inner HTML as the
+  // browser serializes it (LivePreviewWithDirector.onFocusOut sends
+  // clone.innerHTML, so <em>/<br> survive) and the route splices it raw
+  // (`innerHtml`). A user typing "5 < 10 & rising" therefore arrives already
+  // escaped; the file must get it verbatim — not double-escaped, markup intact.
+  // (Taken from praxis-oppliger 68a1f24, WP-MAIN-REFACTOR-001 item 6.)
+  it('writes the browser-escaped inner HTML verbatim (no double-escaping, inline markup kept)', async () => {
     await writeVibe('vibe-6.html')
     await textEditPOST(
       req('http://t/api/director/text-edit', {
         sessionId: SESSION,
         pageFilename: 'vibe-6.html',
         oskarId: 'auto-' + SEL.h1,
-        newText: '5 < 10 & rising',
+        newText: '5 &lt; 10 &amp; <em>rising</em>',
       }) as never,
     )
     const out = await readFile(path.join(SESSION_DIR, 'vibe-6.html'), 'utf-8')
-    expect(out).toContain('<h1 data-editable="t1">5 &lt; 10 &amp; rising</h1>')
+    expect(out).toContain('<h1 data-editable="t1">5 &lt; 10 &amp; <em>rising</em></h1>')
+    expect(out).not.toContain('&amp;lt;')
   })
 
   it('④ persists a text edit to a SUBFOLDER vibe', async () => {

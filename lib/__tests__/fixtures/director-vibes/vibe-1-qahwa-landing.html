@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FalCaMel Café — Qahwa</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Georgia', serif; background: #F5E6D3; color: #2C1810; }
+
+    .hero {
+      height: 100vh;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .hero img {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+    }
+    .hero-content {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      color: white;
+      text-shadow: 0 2px 20px rgba(0,0,0,0.5);
+      padding: 2rem;
+    }
+    .hero h1 {
+      font-size: 4rem;
+      font-weight: 300;
+      letter-spacing: 0.05em;
+      margin-bottom: 1rem;
+    }
+    .hero p {
+      font-size: 1.5rem;
+      font-style: italic;
+      opacity: 0.9;
+    }
+
+    .section {
+      padding: 5rem 2rem;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    .menu {
+      background: #2C1810;
+      color: #F5E6D3;
+    }
+    .menu h2 {
+      font-size: 2.5rem;
+      text-align: center;
+      margin-bottom: 3rem;
+      font-weight: 300;
+    }
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 2rem;
+    }
+    .menu-category h3 {
+      font-size: 1.3rem;
+      margin-bottom: 1rem;
+      color: #D4A574;
+      border-bottom: 1px solid #D4A574;
+      padding-bottom: 0.5rem;
+    }
+    .menu-item {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 0.8rem;
+      font-size: 1.1rem;
+    }
+    .menu-item .price { color: #D4A574; }
+
+    .residents {
+      background: #F5E6D3;
+    }
+    .residents h2 {
+      font-size: 2.5rem;
+      text-align: center;
+      margin-bottom: 3rem;
+      color: #2C1810;
+    }
+    .residents-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 2rem;
+      text-align: center;
+    }
+    .resident img {
+      width: 150px;
+      height: 150px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 4px solid #8B4513;
+    }
+    .resident h4 { margin-top: 1rem; font-size: 1.3rem; }
+    .resident p { color: #666; font-style: italic; }
+
+    .cta-section {
+      background: #8B4513;
+      color: white;
+      text-align: center;
+      padding: 4rem 2rem;
+    }
+    .cta-section h2 {
+      font-size: 2.5rem;
+      margin-bottom: 1rem;
+    }
+    .cta-section p {
+      font-size: 1.2rem;
+      margin-bottom: 2rem;
+      opacity: 0.9;
+    }
+    .cta-button {
+      display: inline-block;
+      padding: 1rem 3rem;
+      background: #F5E6D3;
+      color: #2C1810;
+      text-decoration: none;
+      font-size: 1.2rem;
+      border-radius: 4px;
+      transition: transform 0.2s;
+    }
+    .cta-button:hover { transform: scale(1.05); }
+
+    footer {
+      background: #2C1810;
+      color: #F5E6D3;
+      padding: 3rem 2rem;
+      text-align: center;
+    }
+    footer p { margin-bottom: 0.5rem; }
+    .location { font-size: 1.1rem; opacity: 0.8; }
+  </style>
+</head>
+<body>
+  <section class="hero">
+    <img src="hero.jpg" data-slot="hero" alt="FalCaMel Café">
+    <div class="hero-content">
+      <h1 data-editable="headline">Still not ready to go home?</h1>
+      <p data-editable="subline">Neither are we.</p>
+    </div>
+  </section>
+
+  <section class="section menu">
+    <h2 data-editable="menu-title">What We're Pouring</h2>
+    <div class="menu-grid">
+      <div class="menu-category">
+        <h3>Drinks</h3>
+        <div class="menu-item"><span>Qahwa (Arabic Coffee)</span><span class="price">15 SAR</span></div>
+        <div class="menu-item"><span>Karak Chai</span><span class="price">18 SAR</span></div>
+        <div class="menu-item"><span>Spanish Latte</span><span class="price">22 SAR</span></div>
+        <div class="menu-item"><span>Sunset Americano</span><span class="price">20 SAR</span></div>
+      </div>
+      <div class="menu-category">
+        <h3>Sweets</h3>
+        <div class="menu-item"><span>Luqaimat</span><span class="price">25 SAR</span></div>
+        <div class="menu-item"><span>Date Cake</span><span class="price">30 SAR</span></div>
+        <div class="menu-item"><span>Kunafa Cheesecake</span><span class="price">35 SAR</span></div>
+      </div>
+      <div class="menu-category">
+        <h3>Cat Time</h3>
+        <div class="menu-item"><span>30 Minutes</span><span class="price">50 SAR</span></div>
+        <div class="menu-item"><span>1 Hour</span><span class="price">80 SAR</span></div>
+        <div class="menu-item"><span>Adopt Don't Shop</span><span class="price">Free</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section residents">
+    <h2 data-editable="residents-title">Meet the Residents</h2>
+    <div class="residents-grid">
+      <div class="resident">
+        <img src="sultan.jpg" data-slot="sultan" alt="Sultan">
+        <h4>Sultan</h4>
+        <p>The falcon. Judges everyone.</p>
+      </div>
+      <div class="resident">
+        <img src="haboob.jpg" data-slot="haboob" alt="Haboob">
+        <h4>Haboob</h4>
+        <p>The camel. Surprisingly gentle.</p>
+      </div>
+      <div class="resident">
+        <img src="qamar.jpg" data-slot="qamar" alt="Qamar">
+        <h4>Qamar</h4>
+        <p>Gray Persian. The chill one.</p>
+      </div>
+      <div class="resident">
+        <img src="shams.jpg" data-slot="shams" alt="Shams">
+        <h4>Shams</h4>
+        <p>Orange tabby. Chaos incarnate.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta-section">
+    <h2 data-editable="cta-headline">Haboob's getting impatient.</h2>
+    <p data-editable="cta-subline">He's been waiting all day. Don't make him wait any longer.</p>
+    <a href="#book" class="cta-button" data-editable="cta-button">Come say hello</a>
+  </section>
+
+  <footer>
+    <p><strong>FalCaMel Café</strong></p>
+    <p class="location">Tuwaiq Escarpment · Overlooking Six Flags Qiddiya</p>
+    <p>Open daily: 4pm - midnight</p>
+  </footer>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script>
+  (function() {
+    var directorModeEnabled = false;
+    var elementIdCounter = 0;
+    var currentSelectedElement = null;
+    var elementIdMap = {};
+
+    function getElementId(el) {
+      if (el.dataset && el.dataset.editable) return el.dataset.editable;
+      if (el.dataset && el.dataset.usage) return el.dataset.usage;
+      if (el.id) return el.id;
+      var id = el.tagName.toLowerCase() + '-' + (++elementIdCounter);
+      elementIdMap[id] = el;
+      return id;
+    }
+
+    function isEditable(el) {
+      if (!el || !el.tagName) return false;
+      var tag = el.tagName.toLowerCase();
+      if (tag === 'img') return true;
+      if (el.dataset && el.dataset.editable) return true;
+      var skipTags = ['html','body','head','script','style','meta','link','nav','header','footer','main','section','article','aside','ul','ol','table','tbody','thead','tr','form'];
+      if (skipTags.indexOf(tag) !== -1) return false;
+      var text = '';
+      for (var i = 0; i < el.childNodes.length; i++) {
+        if (el.childNodes[i].nodeType === 3) text += el.childNodes[i].textContent;
+      }
+      if (!text.trim()) text = el.textContent || '';
+      return text.trim().length > 0 && text.trim().length < 500;
+    }
+
+    window.addEventListener('message', function(event) {
+      var data = event.data;
+      if (data.type === 'SET_DIRECTOR_MODE') {
+        directorModeEnabled = data.enabled;
+        console.log('🎬 Director Mode:', directorModeEnabled ? 'ON' : 'OFF');
+        if (directorModeEnabled) {
+          document.body.classList.add('oskar-director-active');
+        } else {
+          document.body.classList.remove('oskar-director-active');
+          document.querySelectorAll('.oskar-selected').forEach(function(e) {
+            e.classList.remove('oskar-selected');
+          });
+          currentSelectedElement = null;
+        }
+      }
+      if (data.type === 'UPDATE_IMAGE') {
+        var el = currentSelectedElement || elementIdMap[data.usage];
+        if (!el) el = document.querySelector('[data-usage="' + data.usage + '"]');
+        if (!el) el = document.querySelector('img[src*="' + data.usage + '"]');
+        if (el && el.tagName === 'IMG') {
+          el.src = data.url;
+          console.log('🎬 Updated image:', data.usage);
+        }
+      }
+      if (data.type === 'UPDATE_TEXT') {
+        var el = currentSelectedElement || elementIdMap[data.id];
+        if (!el) el = document.querySelector('[data-editable="' + data.id + '"]');
+        if (!el) el = document.getElementById(data.id);
+        if (el) {
+          el.textContent = data.text;
+          console.log('🎬 Updated text:', data.id, '->', data.text.substring(0, 30) + '...');
+        } else {
+          console.log('🎬 Could not find element:', data.id);
+        }
+      }
+    });
+
+    document.addEventListener('click', function(e) {
+      if (!directorModeEnabled) return;
+      var target = e.target;
+      var el = target;
+      var maxWalk = 8;
+      console.log('🎬 Click on:', target.tagName, '| text:', (target.textContent || '').substring(0, 30));
+      while (el && !isEditable(el) && maxWalk > 0) {
+        console.log('🎬 Walking up:', el.tagName, '-> parent:', el.parentElement?.tagName);
+        el = el.parentElement;
+        maxWalk--;
+      }
+      if (!el || !isEditable(el)) {
+        console.log('🎬 No editable element found. Final el:', el?.tagName, '| isEditable:', isEditable(el));
+        return;
+      }
+      console.log('🎬 Found editable:', el.tagName, '| text:', (el.textContent || '').substring(0, 30));
+      e.preventDefault();
+      e.stopPropagation();
+      currentSelectedElement = el;
+      var rect = el.getBoundingClientRect();
+      var id = getElementId(el);
+      window.parent.postMessage({
+        type: 'ELEMENT_SELECTED',
+        elementType: el.tagName === 'IMG' ? 'image' : 'text',
+        id: id,
+        currentValue: el.tagName === 'IMG' ? el.src : el.textContent,
+        tagName: el.tagName,
+        rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
+      }, '*');
+      document.querySelectorAll('.oskar-selected').forEach(function(x) { x.classList.remove('oskar-selected'); });
+      el.classList.add('oskar-selected');
+    });
+
+    var style = document.createElement('style');
+    style.textContent = '.oskar-selected { outline: 3px solid #3b82f6 !important; outline-offset: 2px; cursor: pointer !important; }' +
+      '.oskar-director-active h1, .oskar-director-active h2, .oskar-director-active h3, .oskar-director-active h4, .oskar-director-active h5, .oskar-director-active h6,' +
+      '.oskar-director-active p, .oskar-director-active span, .oskar-director-active a, .oskar-director-active button,' +
+      '.oskar-director-active li, .oskar-director-active td, .oskar-director-active th, .oskar-director-active label,' +
+      '.oskar-director-active strong, .oskar-director-active em, .oskar-director-active b, .oskar-director-active i,' +
+      '.oskar-director-active [data-editable],' +
+      '.oskar-director-active img { cursor: pointer !important; transition: outline 0.15s ease; }' +
+      '.oskar-director-active h1:hover, .oskar-director-active h2:hover, .oskar-director-active h3:hover, .oskar-director-active h4:hover,' +
+      '.oskar-director-active p:hover, .oskar-director-active span:hover, .oskar-director-active a:hover, .oskar-director-active button:hover,' +
+      '.oskar-director-active li:hover, .oskar-director-active td:hover, .oskar-director-active label:hover,' +
+      '.oskar-director-active strong:hover, .oskar-director-active em:hover,' +
+      '.oskar-director-active [data-editable]:hover,' +
+      '.oskar-director-active img:hover { outline: 2px dashed #3b82f6; outline-offset: 2px; }';
+    document.head.appendChild(style);
+    window.parent.postMessage({ type: 'BRIDGE_READY' }, '*');
+    console.log('🎬 OskarOS Bridge Script loaded v2');
+  })();
+</script>
+
+</body>
+</html>

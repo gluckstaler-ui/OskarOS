@@ -15,7 +15,7 @@ out/
 # the design module craft/build.sh writes for the canvas worker (28 MB; shipped by deploy-server.sh, like .next)
 /scripts/craft/
 # the Camera Raw module craft/build.sh image writes for Node (the hub's saves; shipped by deploy-server.sh)
-/scripts/craft-image/
+# /scripts/craft-image/ is tracked (300 KB): lib/craft/camera-raw.test.ts runs against the module the deploy ships
 
 # Test output
 coverage/

@@ -210,7 +210,9 @@ describe('DiscoveryQuestionsCard — typed-question shape', () => {
       />,
     )
     expect(document.querySelectorAll('input[type="text"]').length).toBe(1)
-    expect(document.querySelectorAll('textarea').length).toBe(1)
+    // 1 question textarea inside .fields + 1 catch-all #discovery-freeform textarea
+    expect(document.querySelectorAll('.fields textarea').length).toBe(1)
+    expect(document.getElementById('discovery-freeform')).toBeTruthy()
     expect(document.querySelectorAll('input[type="radio"]').length).toBe(3)
     expect(document.querySelectorAll('select').length).toBe(1)
   })
@@ -225,7 +227,7 @@ describe('DiscoveryQuestionsCard — typed-question shape', () => {
     expect(screen.getByLabelText(/required/i)).toBeTruthy()
   })
 
-  it('blocks submit and shows a hint when a required field is empty', () => {
+  it('allows submit when a required field is empty and marks it "(no answer)" (no required-field gating since 2026-05-14)', () => {
     const onSubmit = vi.fn()
     render(
       <DiscoveryQuestionsCard
@@ -236,12 +238,14 @@ describe('DiscoveryQuestionsCard — typed-question shape', () => {
         onSubmit={onSubmit}
       />,
     )
-    // Fill the non-required so submit isn't trivially-disabled on all-empty.
+    // Fill the non-required field so submit isn't disabled on all-empty.
     const inputs = document.querySelectorAll('input[type="text"]')
     fireEvent.change(inputs[1], { target: { value: 'Nope' } })
     fireEvent.click(screen.getByRole('button', { name: /submit/i }))
-    expect(onSubmit).not.toHaveBeenCalled()
-    expect(screen.getByText(/required fields/i)).toBeTruthy()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    const payload = onSubmit.mock.calls[0][0] as string
+    expect(payload).toContain('1. **Business name?** — (no answer)')
+    expect(payload).toContain('2. **Anything else?** — Nope')
   })
 
   it('renders the optional progress chip when supplied', () => {
