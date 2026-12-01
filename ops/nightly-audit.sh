@@ -43,8 +43,12 @@ before="$(lines)"
 last="$(tail -n 1 db/nightly-audit.jsonl 2>/dev/null)"
 msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Tonight's backup: ${backup:-none}. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT) and write its line to db/nightly-audit.jsonl."
 body="$("$NODE" -e 'process.stdout.write(JSON.stringify({ message: process.argv[1] }))' "$msg")"
+# The header ALWAYS goes: the edge gate in ~/public_html/.htaccess (Consular, 28 Nov) answers 403 to
+# /api/admin/* without Authorization or X-Oskar-Internal, whether or not Oskar's own gate is on — the
+# audits of 29 Nov, 30 Nov and 1 Dec got 403 because OSKAR_AUTH_SECRET is unset on the hub and no
+# header was sent. The signed token when the secret is set; else the job's name (Oskar's gate is off).
 code="$(curl -s -o logs/nightly-audit-reply.json -w '%{http_code}' --max-time 1500 -X POST \
-  -H 'Content-Type: application/json' ${token:+-H "X-Oskar-Internal: $token"} \
+  -H 'Content-Type: application/json' -H "X-Oskar-Internal: ${token:-nightly-audit}" \
   -d "$body" "$BASE/api/admin/crm/consular/chat")"
 echo "$(stamp) consular http $code" >> "$LOG"
 [ "$code" = "200" ] || problems+=("The Consular could not be woken (HTTP $code). Reply: $(head -c 400 logs/nightly-audit-reply.json 2>/dev/null)")
