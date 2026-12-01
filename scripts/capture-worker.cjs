@@ -158,6 +158,13 @@ var CANDIDATE_PATHS = {
     (0, import_path.join)(HOME, ".npm-global/bin/gemini"),
     "gemini"
   ],
+  // Antigravity CLI — the Gemini brain's runtime (Ralph 2026-10-26: ~/.local/bin/agy, signed in there).
+  agy: [
+    process.env.AGY_BIN,
+    (0, import_path.join)(HOME, ".local/bin/agy"),
+    "/Applications/Gemini.app/Contents/Helpers/agy",
+    "agy"
+  ],
   // NOTE: the chromium resolver is defined here and READY, but the two Chromium
   // launchers (lib/thumbnail-generator.ts, app/api/mcp/screenshot/route.ts) are
   // deliberately NOT yet wired to it — that is WP-128 (split from WP-40).
@@ -392,6 +399,67 @@ function isRootLikePath(rest) {
 function isRejectPath(rest) {
   const low = rest.toLowerCase();
   return REJECT_PATHS.some((r) => low === r || low.startsWith(r + "/"));
+}
+async function fetchRenderedHtml(rawUrl, hardTimeoutMs = 2e4) {
+  const url = normalizeUrl(rawUrl);
+  if (!url) return null;
+  const guard = await ssrfGuard(url);
+  if (guard.ok === false) return null;
+  let browser = null;
+  try {
+    browser = await spawnBrowser();
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+    await page.setUserAgent(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"
+    );
+    const html = await Promise.race([
+      (async () => {
+        await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
+        await new Promise((r) => setTimeout(r, 2800));
+        return page.content();
+      })(),
+      new Promise((resolve) => setTimeout(() => resolve(null), hardTimeoutMs))
+    ]);
+    return html;
+  } catch {
+    return null;
+  } finally {
+    if (browser) {
+      try {
+        await Promise.race([browser.close(), new Promise((res) => setTimeout(res, 3e3))]);
+      } catch {
+      }
+      try {
+        const cp = browser.process();
+        if (cp && !cp.killed && cp.exitCode === null) cp.kill("SIGKILL");
+      } catch {
+      }
+    }
+  }
+}
+async function thumbnailPage(pageUrl, out) {
+  let browser = null;
+  try {
+    browser = await spawnBrowser();
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
+    await page.goto(pageUrl, { waitUntil: "networkidle0", timeout: 3e4 });
+    await new Promise((r) => setTimeout(r, 500));
+    await page.screenshot({ path: out, type: "png", clip: { x: 0, y: 0, width: 1280, height: 720 } });
+  } finally {
+    if (browser) {
+      try {
+        await Promise.race([browser.close(), new Promise((res) => setTimeout(res, 3e3))]);
+      } catch {
+      }
+      try {
+        const cp = browser.process();
+        if (cp && !cp.killed && cp.exitCode === null) cp.kill("SIGKILL");
+      } catch {
+      }
+    }
+  }
 }
 async function captureUrl(rawUrl, ctx) {
   const startedAt = Date.now();
@@ -889,9 +957,15 @@ async function main() {
     process.stderr.write("capture-worker: missing payload arg\n");
     process.exit(2);
   }
-  const { rawUrl, ctx, resultPath } = JSON.parse(arg);
-  const result = await captureUrl(rawUrl, ctx);
-  (0, import_node_fs.writeFileSync)(resultPath, JSON.stringify(result));
+  const job = JSON.parse(arg);
+  let result;
+  if ("thumbnail" in job) {
+    await thumbnailPage(job.thumbnail.url, job.thumbnail.out);
+    result = { out: job.thumbnail.out };
+  } else if ("rendered" in job) result = { html: await fetchRenderedHtml(job.rendered) };
+  else result = await captureUrl(job.rawUrl, job.ctx);
+  (0, import_node_fs.writeFileSync)(job.resultPath, JSON.stringify(result));
+  process.exit(0);
 }
 main().catch((e) => {
   process.stderr.write("capture-worker fatal: " + (e && e.stack ? e.stack : String(e)) + "\n");

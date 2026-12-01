@@ -479,9 +479,9 @@ export async function researchQueried(
       /__nuxt|__next_data__|ng-version|data-reactroot|id=["'](app|root|__nuxt|__next)["']/i.test(raw)
     if (looksLikeShell) {
       try {
-        // Lazy import — keeps puppeteer out of this module's bundle unless an
-        // SPA actually forces a render.
-        const { fetchRenderedHtml } = await import('@/lib/screenshot')
+        // The render runs in the puppeteer worker (lib/capture-spawn.ts): the Next
+        // server can't load puppeteer itself (open EEXIST on the hub).
+        const { fetchRenderedHtml } = await import('@/lib/capture-spawn')
         const rendered = await fetchRenderedHtml(url)
         if (rendered) return rendered.slice(0, 800_000)
       } catch { /* puppeteer unavailable → fall back to the raw shell */ }

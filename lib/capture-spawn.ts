@@ -1,11 +1,13 @@
 // ============================================================================
-// lib/capture-spawn.ts — captureUrl that runs in a CHILD process.
+// lib/capture-spawn.ts — every puppeteer job, run in a CHILD process.
 //
 // The Next server must NOT import lib/screenshot directly: turbopack
 // (externalImport) and webpack both throw `open EEXIST` loading puppeteer in the
 // long-running server. A fresh node process loads it cleanly (proven on the box),
-// so we spawn scripts/capture-worker.cjs and read back the result. Same signature
-// as the original captureUrl → callers (taste/route.ts) are unchanged.
+// so we spawn scripts/capture-worker.cjs and read back the result: Scout captures
+// (captureUrl), rendered HTML (fetchRenderedHtml) and vibe thumbnails (thumbnailPage,
+// 1 Dec 2026 — lib/thumbnail-generator.ts imported puppeteer and failed 850 times on the hub).
+// Same signatures as lib/screenshot, so callers only change the import.
 // ============================================================================
 import { execFile } from 'node:child_process'
 import { readFileSync, unlinkSync } from 'node:fs'
@@ -21,11 +23,27 @@ export type { ScoutCaptureCtx, CaptureResult } from './screenshot'
 const WORKER = join(process.cwd(), 'scripts', 'capture-worker.cjs')
 
 export function captureUrl(rawUrl: string, ctx: ScoutCaptureCtx): Promise<CaptureResult> {
-  // the capture starts Chrome: one at a time on the machine (lib/chrome-lock.ts)
-  return withChromeLock(() => captureNow(rawUrl, ctx))
+  return runJob<CaptureResult>({ rawUrl, ctx }, 150_000)
 }
 
-function captureNow(rawUrl: string, ctx: ScoutCaptureCtx): Promise<CaptureResult> {
+/** The page's DOM after its scripts ran (an SPA's cookie banner), or null. */
+export async function fetchRenderedHtml(rawUrl: string): Promise<string | null> {
+  try {
+    return (await runJob<{ html: string | null }>({ rendered: rawUrl }, 60_000)).html
+  } catch { return null }
+}
+
+/** A 1280×720 PNG of one of Oskar's own pages, written to `out`. Throws on failure. */
+export async function thumbnailPage(url: string, out: string): Promise<void> {
+  await runJob<{ out: string }>({ thumbnail: { url, out } }, 60_000)
+}
+
+// every job starts Chrome: one at a time on the machine (lib/chrome-lock.ts)
+function runJob<T>(job: object, timeout: number): Promise<T> {
+  return withChromeLock(() => runNow<T>(job, timeout))
+}
+
+function runNow<T>(job: object, timeout: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const resultPath = join(tmpdir(), `scout-capture-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
     const env = {
@@ -34,13 +52,13 @@ function captureNow(rawUrl: string, ctx: ScoutCaptureCtx): Promise<CaptureResult
       // doesn't carry LD_LIBRARY_PATH, so set it for the worker. Harmless on macOS.
       LD_LIBRARY_PATH: [join(process.env.HOME || '', 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
     }
-    execFile(process.execPath, [WORKER, JSON.stringify({ rawUrl, ctx, resultPath })],
-      { cwd: process.cwd(), env, timeout: 150_000, maxBuffer: 16 * 1024 * 1024 },
+    execFile(process.execPath, [WORKER, JSON.stringify({ ...job, resultPath })],
+      { cwd: process.cwd(), env, timeout, maxBuffer: 16 * 1024 * 1024 },
       (err, _stdout, stderr) => {
         try {
           const data = readFileSync(resultPath, 'utf8')
           try { unlinkSync(resultPath) } catch { /* best-effort */ }
-          resolve(JSON.parse(data) as CaptureResult)
+          resolve(JSON.parse(data) as T)
         } catch {
           reject(new Error('capture-worker produced no result (' + (err ? err.message : 'exit') + '): ' + String(stderr || '').slice(-600)))
         }
