@@ -208,6 +208,24 @@ if [ -f "$MAIN/public/__crm__/flight-deck.jsx" ]; then
   < "$MAIN/public/__crm__/flight-deck.jsx" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/public/__crm__/flight-deck.jsx"
 fi
 
+# Tracked files in public/ SUBFOLDERS (public/favicons/*.svg). The rsync above copies a subfolder's
+# entry but not its files (--dirs), so from 23 Nov to 1 Dec the hub had an EMPTY favicons/ and every
+# tab of awesome-ux.ch showed no icon. .gitignore keeps public/* out except hand-written assets, so a
+# tracked file in a subfolder is an app asset by definition; each lands by a server-side write.
+pub_sub="$(cd "$MAIN" && git ls-files 'public/*/*' | sed 's|^public/||')"
+if [ -n "$pub_sub" ]; then
+  say "ship tracked files in public/ subfolders"
+  "${SSH[@]}" "$HOST" "cd ~/$REMOTE_ROOT/public && mkdir -p $(printf '%s\n' $pub_sub | xargs -n1 dirname | sort -u | tr '\n' ' ')" </dev/null
+  for f in $pub_sub; do
+    < "$MAIN/public/$f" "${SSH[@]}" "$HOST" "cat > ~/$REMOTE_ROOT/public/$f"
+    echo "  $f"
+  done
+fi
+# A file that is 0600 on the Mac lands 0600 (rsync --no-perms keeps the sender's mode for a NEW file),
+# and LiteSpeed answers 403 for it: compaction-overlay.html and rejuvenation-overlay.html did until
+# 1 Dec. Everything the deploy put in public/ is made world-readable.
+"${SSH[@]}" "$HOST" "cd ~/$REMOTE_ROOT/public && find . -maxdepth 1 -type f ! -perm -o=r -exec chmod a+r {} + && chmod a+rX $(printf '%s\n' $pub_sub | xargs -n1 dirname | sort -u | tr '\n' ' ') $pub_sub" </dev/null
+
 # FigCraft's editor for the canvas page (F1.8): public/__figcraft__/, built on the MacBook by
 # `craft/build.sh editor`. Landed by server-side writes (the scanner eats rsync into the docroot),
 # only when the hub's VERSION differs; VERSION goes last, so an interrupted deploy ships it again.
