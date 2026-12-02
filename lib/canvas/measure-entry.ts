@@ -101,7 +101,7 @@ async function main() {
     for (const w of widths) {
       visit((w.walk.file as any).document)
       const ix = w.interact!
-      for (const st of [...ix.animations.flatMap((a) => a.snapshots.map((s) => s.walk)), ...ix.hovers.map((h) => h.walk), ...ix.states.flatMap((st) => (st.walk ? [st.walk] : [])), ...lookWalks(ix.data), ...(ix.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)), ...(ix.deck?.slides || []).flatMap((sl) => [sl.walk, ...(sl.over || [])])]) visit(st.file.document)
+      for (const st of [...ix.animations.flatMap((a) => a.snapshots.map((s) => s.walk)), ...ix.hovers.map((h) => h.walk), ...ix.states.flatMap((st) => (st.walk ? [st.walk] : [])), ...lookWalks(ix.data), ...(ix.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)), ...(ix.deck?.slides || []).flatMap((sl) => [sl.walk, ...(sl.over || []), ...(sl.beats || []).map((b) => b.walk)])]) visit(st.file.document)
       for (const [n] of ix.pack?.nodes || []) visit(n)
       for (const v of Object.values({ ...(w.walk.runFonts || {}), ...(ix.pack?.runFonts || {}) }) as { family: string }[]) if (!web.has(v.family)) installedStacks.add(v.family)
     }

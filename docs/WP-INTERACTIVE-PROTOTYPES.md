@@ -44,27 +44,27 @@ converter from what that taught → run it on everything → done only when all 
 - Oskar's walk (`lib/canvas/walk.ts`, in the page) already emits REST JSON; `design.import_page` imports it.
 → The converter's output is a Figma REST file — exactly what Figma's API returns for a prototyped file.
 
-## Architecture
-1. Capture (in the page, the measuring window; `lib/canvas/interact-capture.ts` bundled into measure.js):
-   per width — base walk, then discover behaviour: React fiber event props (onClick, onMouseEnter/Leave,
-   onDrag*, onDrop, onChange/onInput, onKeyDown…), CSS :hover/:active/:focus rules, Web Animations
-   (`document.getAnimations()`: keyframes, timing), CSS transitions (computed), autonomous changes (timers),
-   alert/confirm/open calls (hooked). Explore: fire a trigger, let it settle, walk the changed region,
-   diff, restore. Output: states + edges (trigger, hotspot identity, effect region, timing).
-2. Model (worker): stable layer names (identity, not tag) → smart animate matches; each behaviour gets the
-   Figma construct a designer would use:
-   - behaviour confined to one element/component (hover, press, toggle, card open, animation) → an
-     interactive component set with variants + Change to (nested components animate independently);
-   - whole-view change → a top-level frame + Navigate (smart animate, CSS timing);
-   - colour-only change of everything (theme) → variable collection with modes + Set variable mode;
-   - infinite CSS animation → variants at keyframes + After delay loops (smart animate, its easing);
-   - entry animation → "from"/"to" variants, After delay = its delay, its duration/easing;
-   - alert(msg) → overlay; open/location → Open link; scrollable boxes → overflow + fixed/sticky;
-   - typing and drag-drop → the patched player features.
-3. Build: REST JSON per width page (1440 / 768 / 390), flows starting at the base state; components
-   published into the project's design system library; `design.import_page` → `.figcraft`.
-4. Verify: replay the same interaction script on the HTML and in FigCraft's Present mode (Mac harness),
-   compare states (structure + screenshots).
+## Architecture (as built, 2 Dec — "frames first")
+1. **Measure** (the page in its own window, `lib/canvas/measure-entry.ts`): `interact/hook.ts` runs before the page's
+   scripts (listeners, a virtual clock, sound); `walk.ts` turns what the browser shows into layers; `interact/capture.ts`
+   finds out what the page does. One width for a deck and for a page with a fixed viewport width, else 1440/768/390.
+2. **What a page does** (capture.ts):
+   - clicks: from rest everything clickable is clicked; React's state is saved and put back through its own setters.
+     A change of much of the page is a SCREEN, a small one a state within its screen. What follows from React's state
+     (which hooks a click sets) is worked out instead of clicked. Nothing behind a modal is live.
+   - hovers, endless and entry animations, alert/confirm/links, scroll boxes;
+   - live data: what can be dragged where (and in which order the page keeps its lists), counts and sums, text fields,
+     what a search filters, what an empty list shows;
+   - a deck (`<deck-stage>`): every slide, how it comes in (a moment every 0.13 s while something moves), what stands over
+     the slides, and its keys, click zones and buttons — found by pressing them from two slides.
+   - `interact/pack.ts`: all walks share one table of layers; an entry's number is the look.
+3. **Build** (`interact/build.ts`, in the worker): every screen a frame, side by side, clicks NAVIGATE; a small change is a
+   component set bound to a string variable; a change inside an opened state is a part inside that state's variant; hovers
+   and loops are interactive components shared wherever they look the same. A deck: a frame per slide in one row, the
+   moments of its entrance under it, chained by After delay.
+4. **Player**: FigCraft's own, with Oskar's patch (`craft/figcraft-web/patches/z-proto-player.patch`, dev branch `oskar-port`):
+   per-instance animation, live data over whatever shows (`present/data.rs`), soundtracks, chains that keep their time.
+   Run its tests after every change: `cargo test -p figcraft-ui-egui --lib present` (148).
 
 ## Exemplars (hand conversion first)
 1. `territoryXfathom/flight-deck-demo.html` — hover cards, click → alert, slot buttons, infinite shimmer and
@@ -142,3 +142,21 @@ Everything else in both folders is these apps in other packagings, themes or ver
   frames are too many (40 MB), canvas particles not yet a video, the copy didn't start from the Intro.
 - Big measurements upload in ≤ 8 MB parts (proxy.ts buffers request bodies only up to 10 MB).
 - Not deployed to the hub yet.
+
+## Progress log, 2 Dec (day) — every HTML file of both folders, the decks for real
+- **Correction:** the night entry above says the decks matched. They did not: line drawings were broken (vibe-12's chart and
+  road, vibe-10's icons, vibe-9's masterplan and timeline), and the keys were only tried on one deck. Fixed and checked
+  since: every slide of all four compared with the page in real Chrome (Chromium has no H.264: a slide with a video shows
+  the picture under it there), and every key, zone and button pressed in Present.
+- **All 13 files** of territoryXfathom and CRMxTerritoryXfathom convert. Explorations: one width (its viewport says 1600);
+  its states nest (918,000 component layers → 177,000), and its links that stop their clicks are held on the way down.
+- **The walk draws more of CSS:** radial and tiled gradients, dashed and mixed-colour borders, clip-path and mask-image (mask
+  layers), scaled and turned elements, grid and flex alignment only where it reproduces the measured places, select
+  chevrons, list markers, ::before/::after with text or in the flow, repeated pictures, halos behind SVG labels, drawings
+  past their box, a line drawing itself in as the piece that shows (FigCraft lays dashes out from both ends).
+- **Fonts:** single characters borrowed from an installed font get that font's run; the colour emoji used become a small
+  font of their own (`glyph-fonts.ts`); italic text in a family without an italic gets a slanted face made from the page's
+  own file, as the browser draws it (`oblique-font.ts`).
+- **Not there yet:** a moved kanban card opens over its old column; a kanban's screens beyond 120 per width aren't reached;
+  the sound of the decks; endless loops on a slide stand still once it has come in; the calendar of vibe-11 slide 16;
+  components into the project's design system library; nothing of this is deployed to the hub.

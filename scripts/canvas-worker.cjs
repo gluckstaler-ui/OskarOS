@@ -208,7 +208,7 @@ function unpack(pack, at) {
 var layersOf = (n) => 1 + (n.children || []).reduce((a, c) => a + layersOf(c), 0);
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "27";
+var PROTO_VERSION = "32";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {
@@ -831,6 +831,7 @@ function buildWidth(cw, opts) {
     const zoneList = new Map(data.drag.zones.map((z) => [z.zone, z.list]));
     const computedAt = /* @__PURE__ */ new Map();
     for (const c of data.computed) computedAt.set(c.el, [...computedAt.get(c.el) || [], c]);
+    const emptyOf = new Map((data.empty || []).map((e) => [e.list, e]));
     const inputAt = new Map(data.inputs.map((i) => [i.el, i]));
     const filterOf = /* @__PURE__ */ new Map();
     for (const i of data.inputs) for (const [item, text] of Object.entries(i.filters?.items || {})) filterOf.set(item, { input: i.el, text });
@@ -851,9 +852,22 @@ function buildWidth(cw, opts) {
       if (zoneList.has(id)) mark(n, "dropList", zoneList.get(id));
       const f = filterOf.get(id);
       if (f) mark(n, "filter", JSON.stringify(f));
+      const layers = texts(n), one = layers.length === 1, perLayer = /* @__PURE__ */ new Map();
       for (const c of computedAt.get(id) || []) {
-        const t = texts(n)[Math.min(c.text, texts(n).length - 1)];
-        if (t) mark(t, "computed", JSON.stringify({ kind: c.kind, lists: c.lists, field: c.field, sep: c.format.sep, shown: !!c.shown }));
+        const t = layers[Math.min(c.text, layers.length - 1)];
+        if (t) perLayer.set(t, [...perLayer.get(t) || [], { kind: c.kind, lists: c.lists, field: c.field, sep: c.format.sep, shown: !!c.shown, nth: one ? c.nth || 0 : 0, ...c.words ? { one: c.words[0], many: c.words[1] } : {} }]);
+      }
+      for (const [t, specs] of perLayer) mark(t, "computed", JSON.stringify(specs));
+      const none = emptyOf.get(id);
+      if (none && n.type === "FRAME" && !(n.children || []).some((c) => c.pluginData?.oskar?.empty)) {
+        const e = docOf(none.walk), b = n.absoluteBoundingBox;
+        each(e, (k) => {
+          k.id = uid();
+        });
+        shift(e, b.x + none.x - e.absoluteBoundingBox.x, b.y + none.y - e.absoluteBoundingBox.y);
+        e.visible = false;
+        mark(e, "empty", "1");
+        (n.children ||= []).push(e);
       }
       if (looksOf.has(id)) mark(n, "looks", JSON.stringify(looksOf.get(id)));
       const inp = inputAt.get(id);
@@ -936,6 +950,7 @@ function alertFrame(kind, message, uid) {
 }
 function buildDeck(title, deck, uid) {
   const ids = deck.slides.map(() => uid());
+  const firsts = deck.slides.map((sl, i) => sl.beats?.length ? uid() : ids[i]);
   const morphs = deck.slides.map((sl) => {
     const m = /* @__PURE__ */ new Set();
     each(sl.walk.file.document, (n2) => {
@@ -948,7 +963,7 @@ function buildDeck(title, deck, uid) {
   const go = (k) => {
     const to = Math.max(0, Math.min(n - 1, k));
     const shared = [...morphs[from]].some((m) => morphs[to].has(m));
-    return { type: "NODE", destinationId: ids[to], navigation: "NAVIGATE", transition: shared ? smart(400, "ease") : null, preserveScrollPosition: false };
+    return { type: "NODE", destinationId: firsts[to], navigation: "NAVIGATE", transition: shared ? smart(400, "ease") : null, preserveScrollPosition: false };
   };
   const target = (m, i) => {
     const k = "by" in m ? i + m.by : m.to < 0 ? n - 1 : m.to;
@@ -958,13 +973,12 @@ function buildDeck(title, deck, uid) {
   const codeOf = (key) => CODE[key] ?? key.toUpperCase().charCodeAt(0);
   const keys = deck.keys?.length ? deck.keys : [["ArrowRight", 1], [" ", 1], ["PageDown", 1], ["ArrowLeft", -1], ["PageUp", -1]].map(([key, by]) => ({ key, move: { by } }));
   const zones = deck.zones?.length ? deck.zones : [{ from: 0, to: 1, move: { by: 1 } }];
-  const frames = deck.slides.map((sl, i) => {
+  const slideFrame = (i, walk, id, name, x, y) => {
     from = i;
-    const f = clone(sl.walk.file.document);
-    const at = f.absoluteBoundingBox, x0 = i * (deck.width + 200);
+    const sl = deck.slides[i], f = clone(walk.file.document), at = f.absoluteBoundingBox;
     const over = (sl.over || []).map((w) => clone(w.file.document));
     for (const o of over) if (o.absoluteBoundingBox) {
-      shift(o, x0 - at.x, -at.y);
+      shift(o, x - at.x, y - at.y);
       o.layoutPositioning = "ABSOLUTE";
     }
     each(f, (k) => {
@@ -973,12 +987,11 @@ function buildDeck(title, deck, uid) {
     for (const o of over) each(o, (k) => {
       k.id = uid();
     });
-    f.id = ids[i];
+    f.id = id;
     f.type = "FRAME";
-    f.name = `${String(i + 1).padStart(2, "0")} ${sl.label}`;
-    shift(f, x0 - at.x, -at.y);
-    f.absoluteBoundingBox.width = deck.width;
-    f.absoluteBoundingBox.height = deck.height;
+    f.name = name;
+    shift(f, x - at.x, y - at.y);
+    f.absoluteBoundingBox = { x, y, width: deck.width, height: deck.height };
     if (f.layoutMode) {
       f.primaryAxisSizingMode = "FIXED";
       f.counterAxisSizingMode = "FIXED";
@@ -989,20 +1002,21 @@ function buildDeck(title, deck, uid) {
     f.visible = true;
     f.opacity = 1;
     const ix = [];
+    const stay = { type: "NODE", destinationId: ids[i], navigation: "NAVIGATE", transition: null, preserveScrollPosition: false };
     for (const k of keys) {
       const to = target(k.move, i);
-      if (to != null) ix.push({ trigger: { type: "ON_KEY_DOWN", device: "KEYBOARD", keyCodes: [codeOf(k.key)] }, actions: [go(to)] });
+      ix.push({ trigger: { type: "ON_KEY_DOWN", device: "KEYBOARD", keyCodes: [codeOf(k.key)] }, actions: [to == null ? stay : go(to)] });
     }
     const click = (m) => {
       const to = target(m, i);
       return to == null ? null : { trigger: { type: "ON_CLICK" }, actions: [go(to)] };
     };
-    const whole = zones.length === 1 && zones[0].from <= 0 && zones[0].to >= 1 ? click(zones[0].move) : null;
+    const everywhere = zones.length === 1 && zones[0].from <= 0 && zones[0].to >= 1, whole = everywhere ? click(zones[0].move) : null;
     if (whole) ix.push(whole);
     f.interactions = ix;
-    const areas = whole || zones.length === 1 && zones[0].to >= 1 && zones[0].from <= 0 ? [] : zones.flatMap((z) => {
+    const areas = everywhere ? [] : zones.flatMap((z) => {
       const c = click(z.move);
-      return c ? [{ id: uid(), name: "by" in z.move ? z.move.by > 0 ? "Click: next" : "Click: back" : "Click: go", type: "RECTANGLE", visible: true, absoluteBoundingBox: { x: x0 + z.from * deck.width, y: 0, width: (z.to - z.from) * deck.width, height: deck.height }, fills: [], strokes: [], effects: [], layoutPositioning: "ABSOLUTE", interactions: [c] }] : [];
+      return c ? [{ id: uid(), name: "by" in z.move ? z.move.by > 0 ? "Click: next" : "Click: back" : "Click: go", type: "RECTANGLE", visible: true, absoluteBoundingBox: { x: x + z.from * deck.width, y, width: (z.to - z.from) * deck.width, height: deck.height }, fills: [], strokes: [], effects: [], layoutPositioning: "ABSOLUTE", interactions: [c] }] : [];
     });
     f.children = [...areas, ...f.children || [], ...over];
     for (const b of deck.buttons || []) {
@@ -1013,6 +1027,19 @@ function buildDeck(title, deck, uid) {
       if (it) el.interactions = [it];
     }
     return f;
+  };
+  const frames = deck.slides.flatMap((sl, i) => {
+    const x = i * (deck.width + 200), name = `${String(i + 1).padStart(2, "0")} ${sl.label}`;
+    const beats = sl.beats || [], bids = beats.map((_, k) => k ? uid() : firsts[i]);
+    const out = [slideFrame(i, sl.walk, ids[i], name, x, 0)];
+    beats.forEach((b, k) => {
+      const f = slideFrame(i, b.walk, bids[k], `${name} \xB7 ${(b.at / 1e3).toFixed(2)} s`, x, (k + 1) * (deck.height + 200));
+      const next = beats[k + 1], gap = Math.max(1, (next ? next.at : Math.max(sl.end || 0, b.at + 130)) - b.at);
+      const motion = b.moving || !!next?.moving, wait = motion && gap <= 400 ? 1 : motion ? gap - 130 : gap;
+      f.interactions.push({ trigger: afterDelay(wait), actions: [{ type: "NODE", destinationId: next ? bids[k + 1] : ids[i], navigation: "NAVIGATE", transition: motion && next ? smart(Math.max(1, gap - wait), "linear") : null, preserveScrollPosition: false }] });
+      out.push(f);
+    });
+    return out;
   });
   return {
     name: title,
@@ -1022,8 +1049,8 @@ function buildDeck(title, deck, uid) {
       type: "CANVAS",
       backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 },
       children: frames,
-      flowStartingPoints: [{ nodeId: ids[0], name: title }],
-      prototypeStartNodeID: ids[0],
+      flowStartingPoints: [{ nodeId: firsts[0], name: title }],
+      prototypeStartNodeID: firsts[0],
       prototypeDevice: { type: "CUSTOM", size: { width: deck.width, height: deck.height }, rotation: "NONE" }
     }] },
     components: {},
@@ -1061,7 +1088,8 @@ function buildPrototype(title, widths, sound, pageUrl) {
 // lib/canvas/interact/capture.ts
 var lookWalks = (d) => [
   ...Object.values(d?.drag.looks || {}).flatMap((byList) => Object.values(byList).map((l) => l.walk)),
-  ...(d?.inputs || []).flatMap((i) => i.focus ? [i.focus] : [])
+  ...(d?.inputs || []).flatMap((i) => i.focus ? [i.focus] : []),
+  ...(d?.empty || []).map((e) => e.walk)
 ];
 
 // lib/canvas/system-fonts.ts
@@ -2239,7 +2267,7 @@ async function main() {
           ...mw.interact.states.flatMap((st) => st.walk ? [st.walk] : []),
           ...lookWalks(mw.interact.data),
           ...(mw.interact.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)),
-          ...(mw.interact.deck?.slides || []).flatMap((sl) => [sl.walk, ...sl.over || []])
+          ...(mw.interact.deck?.slides || []).flatMap((sl) => [sl.walk, ...sl.over || [], ...(sl.beats || []).map((b) => b.walk)])
         ];
         const pack = mw.interact.pack;
         if (pack) {

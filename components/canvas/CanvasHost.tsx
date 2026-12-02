@@ -1704,6 +1704,8 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
     canvas.addEventListener('figcraft:ready', () => {
       editorReadyRef.current = true
       editorTheme(themeRef.current)
+      // a link clicked in a prototype opens, without asking first (most lead to another page of the session)
+      window.figcraft?.execute('proto.linkNotice', { show: false }).catch(() => {})
       pushHostCatalog(canvasStatusRef.current)
       if (recovering) {
         setStatus({ kind: 'ready' })

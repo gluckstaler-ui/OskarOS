@@ -581,6 +581,7 @@ export function buildWidth(cw: CapturedWidth, opts: BuildOpts): BuiltPage {
     const zoneList = new Map(data.drag.zones.map((z) => [z.zone, z.list]))
     const computedAt = new Map<string, N[]>()
     for (const c of data.computed) computedAt.set(c.el, [...(computedAt.get(c.el) || []), c])
+    const emptyOf = new Map((data.empty || []).map((e) => [e.list, e]))
     const inputAt = new Map(data.inputs.map((i) => [i.el, i]))
     const filterOf = new Map<string, { input: string; text: string }>()
     for (const i of data.inputs) for (const [item, text] of Object.entries(i.filters?.items || {})) filterOf.set(item, { input: i.el, text })
@@ -594,9 +595,21 @@ export function buildWidth(cw: CapturedWidth, opts: BuildOpts): BuiltPage {
       if (zoneList.has(id)) mark(n, 'dropList', zoneList.get(id)!)
       const f = filterOf.get(id)
       if (f) mark(n, 'filter', JSON.stringify(f))
+      // the element's texts are one layer, or one each; a layer may hold several numbers ("3/20 leads")
+      const layers = texts(n), one = layers.length === 1, perLayer = new Map<N, N[]>()
       for (const c of computedAt.get(id) || []) {
-        const t = texts(n)[Math.min(c.text, texts(n).length - 1)]
-        if (t) mark(t, 'computed', JSON.stringify({ kind: c.kind, lists: c.lists, field: c.field, sep: c.format.sep, shown: !!c.shown }))
+        const t = layers[Math.min(c.text, layers.length - 1)]
+        if (t) perLayer.set(t, [...(perLayer.get(t) || []), { kind: c.kind, lists: c.lists, field: c.field, sep: c.format.sep, shown: !!c.shown, nth: one ? c.nth || 0 : 0, ...(c.words ? { one: c.words[0], many: c.words[1] } : {}) }])
+      }
+      for (const [t, specs] of perLayer) mark(t, 'computed', JSON.stringify(specs))
+      const none = emptyOf.get(id)
+      if (none && n.type === 'FRAME' && !(n.children || []).some((c: N) => c.pluginData?.oskar?.empty)) {
+        const e = docOf(none.walk), b = n.absoluteBoundingBox
+        each(e, (k) => { k.id = uid() })
+        shift(e, b.x + none.x - e.absoluteBoundingBox.x, b.y + none.y - e.absoluteBoundingBox.y)
+        e.visible = false
+        mark(e, 'empty', '1')
+        ;(n.children ||= []).push(e)
       }
       if (looksOf.has(id)) mark(n, 'looks', JSON.stringify(looksOf.get(id)))
       const inp = inputAt.get(id)
@@ -660,6 +673,8 @@ function alertFrame(kind: 'alert' | 'confirm', message: string, uid: () => strin
  *  keys (→ Space PageDown: next, ← PageUp: back, Home, End, 1–9) and a click go to the slide they name. */
 function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
   const ids = deck.slides.map(() => uid())
+  // where a slide is entered: its first moment, or itself
+  const firsts = deck.slides.map((sl, i) => (sl.beats?.length ? uid() : ids[i]))
   // slides that share a morphing layer (the page's view-transition-name) go to each other with Smart animate
   const morphs = deck.slides.map((sl) => { const m = new Set<string>(); each(sl.walk.file.document as N, (n) => { if (n.pluginData?.oskar?.morph) m.add(n.pluginData.oskar.morph) }); return m })
   const n = ids.length
@@ -667,7 +682,8 @@ function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
   const go = (k: number) => {
     const to = Math.max(0, Math.min(n - 1, k))
     const shared = [...morphs[from]].some((m) => morphs[to].has(m))
-    return { type: 'NODE', destinationId: ids[to], navigation: 'NAVIGATE', transition: shared ? smart(400, 'ease') : null, preserveScrollPosition: false }
+    // (back to a slide: it comes in again, as on the page)
+    return { type: 'NODE', destinationId: firsts[to], navigation: 'NAVIGATE', transition: shared ? smart(400, 'ease') : null, preserveScrollPosition: false }
   }
   /** where a move leads from slide i; nowhere at the ends of the deck */
   const target = (m: DeckMove, i: number): number | null => { const k = 'by' in m ? i + m.by : m.to < 0 ? n - 1 : m.to; return k === i || k < 0 || k >= n ? null : k }
@@ -677,35 +693,36 @@ function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
   const keys: { key: string; move: DeckMove }[] = deck.keys?.length ? deck.keys : [['ArrowRight', 1], [' ', 1], ['PageDown', 1], ['ArrowLeft', -1], ['PageUp', -1]].map(([key, by]) => ({ key: key as string, move: { by: by as number } }))
   // a deck whose slides do nothing when clicked goes on at a click, as a presentation does
   const zones = deck.zones?.length ? deck.zones : [{ from: 0, to: 1, move: { by: 1 } as DeckMove }]
-  const frames = deck.slides.map((sl, i) => {
+  /** Slide i as it looks in `walk`, at (x, y): its frame, the page's furniture over it, its ways on. */
+  const slideFrame = (i: number, walk: CapturedDeck['slides'][number]['walk'], id: string, name: string, x: number, y: number): N => {
     from = i
-    const f = clone(sl.walk.file.document as N)
-    const at = f.absoluteBoundingBox, x0 = i * (deck.width + 200)
-    // the page's own furniture over the slide
+    const sl = deck.slides[i], f = clone(walk.file.document as N), at = f.absoluteBoundingBox
     const over = (sl.over || []).map((w) => clone(w.file.document as N))
-    for (const o of over) if (o.absoluteBoundingBox) { shift(o, x0 - at.x, -at.y); o.layoutPositioning = 'ABSOLUTE' }
+    for (const o of over) if (o.absoluteBoundingBox) { shift(o, x - at.x, y - at.y); o.layoutPositioning = 'ABSOLUTE' }
     each(f, (k) => { k.id = uid() })
     for (const o of over) each(o, (k) => { k.id = uid() })
-    f.id = ids[i]
+    f.id = id
     f.type = 'FRAME'
-    f.name = `${String(i + 1).padStart(2, '0')} ${sl.label}`
-    shift(f, x0 - at.x, -at.y)
-    f.absoluteBoundingBox.width = deck.width
-    f.absoluteBoundingBox.height = deck.height
+    f.name = name
+    shift(f, x - at.x, y - at.y)
+    f.absoluteBoundingBox = { x, y, width: deck.width, height: deck.height }
     // a slide is as tall as the deck, whatever it holds
     if (f.layoutMode) { f.primaryAxisSizingMode = 'FIXED'; f.counterAxisSizingMode = 'FIXED'; delete f.layoutSizingVertical; delete f.layoutSizingHorizontal }
     f.clipsContent = true
     f.visible = true
     f.opacity = 1
     const ix: N[] = []
-    for (const k of keys) { const to = target(k.move, i); if (to != null) ix.push({ trigger: { type: 'ON_KEY_DOWN', device: 'KEYBOARD', keyCodes: [codeOf(k.key)] }, actions: [go(to)] }) }
+    // a key that leads nowhere from here (on from the last slide) stays here, as on the page: without an answer of the
+    // slide's own, the player's arrow keys go through the file's frames
+    const stay = { type: 'NODE', destinationId: ids[i], navigation: 'NAVIGATE', transition: null, preserveScrollPosition: false }
+    for (const k of keys) { const to = target(k.move, i); ix.push({ trigger: { type: 'ON_KEY_DOWN', device: 'KEYBOARD', keyCodes: [codeOf(k.key)] }, actions: [to == null ? stay : go(to)] }) }
     const click = (m: DeckMove) => { const to = target(m, i); return to == null ? null : { trigger: { type: 'ON_CLICK' }, actions: [go(to)] } }
-    const whole = zones.length === 1 && zones[0].from <= 0 && zones[0].to >= 1 ? click(zones[0].move) : null
+    const everywhere = zones.length === 1 && zones[0].from <= 0 && zones[0].to >= 1, whole = everywhere ? click(zones[0].move) : null
     if (whole) ix.push(whole)
     f.interactions = ix
-    const areas: N[] = whole || (zones.length === 1 && zones[0].to >= 1 && zones[0].from <= 0) ? [] : zones.flatMap((z) => {
+    const areas: N[] = everywhere ? [] : zones.flatMap((z) => {
       const c = click(z.move)
-      return c ? [{ id: uid(), name: 'by' in z.move ? (z.move.by > 0 ? 'Click: next' : 'Click: back') : 'Click: go', type: 'RECTANGLE', visible: true, absoluteBoundingBox: { x: x0 + z.from * deck.width, y: 0, width: (z.to - z.from) * deck.width, height: deck.height }, fills: [], strokes: [], effects: [], layoutPositioning: 'ABSOLUTE', interactions: [c] }] : []
+      return c ? [{ id: uid(), name: 'by' in z.move ? (z.move.by > 0 ? 'Click: next' : 'Click: back') : 'Click: go', type: 'RECTANGLE', visible: true, absoluteBoundingBox: { x: x + z.from * deck.width, y, width: (z.to - z.from) * deck.width, height: deck.height }, fills: [], strokes: [], effects: [], layoutPositioning: 'ABSOLUTE', interactions: [c] }] : []
     })
     // under the slide's content: a button on it is clicked first
     f.children = [...areas, ...(f.children || []), ...over]
@@ -717,12 +734,27 @@ function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
       if (it) el.interactions = [it]
     }
     return f
+  }
+  // the slides side by side, as they stand; under each the moments of its entrance, which hand over to one another
+  // (Smart animate while something moves, a cut where the page only changed) and then to the slide
+  const frames = deck.slides.flatMap((sl, i) => {
+    const x = i * (deck.width + 200), name = `${String(i + 1).padStart(2, '0')} ${sl.label}`
+    const beats = sl.beats || [], bids = beats.map((_, k) => (k ? uid() : firsts[i]))
+    const out = [slideFrame(i, sl.walk, ids[i], name, x, 0)]
+    beats.forEach((b, k) => {
+      const f = slideFrame(i, b.walk, bids[k], `${name} · ${(b.at / 1000).toFixed(2)} s`, x, (k + 1) * (deck.height + 200))
+      const next = beats[k + 1], gap = Math.max(1, (next ? next.at : Math.max(sl.end || 0, b.at + 130)) - b.at)
+      const motion = b.moving || !!next?.moving, wait = motion && gap <= 400 ? 1 : motion ? gap - 130 : gap
+      f.interactions.push({ trigger: afterDelay(wait), actions: [{ type: 'NODE', destinationId: next ? bids[k + 1] : ids[i], navigation: 'NAVIGATE', transition: motion && next ? smart(Math.max(1, gap - wait), 'linear') : null, preserveScrollPosition: false }] })
+      out.push(f)
+    })
+    return out
   })
   return {
     name: title,
     document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: [{
       id: '0:1', name: 'Deck', type: 'CANVAS', backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 }, children: frames,
-      flowStartingPoints: [{ nodeId: ids[0], name: title }], prototypeStartNodeID: ids[0],
+      flowStartingPoints: [{ nodeId: firsts[0], name: title }], prototypeStartNodeID: firsts[0],
       prototypeDevice: { type: 'CUSTOM', size: { width: deck.width, height: deck.height }, rotation: 'NONE' },
     }] },
     components: {}, componentSets: {}, styles: {}, schemaVersion: 0,

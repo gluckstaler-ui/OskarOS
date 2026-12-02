@@ -51,7 +51,7 @@ index a7f765050..ffce8842e 100644
 +[target.'cfg(target_arch = "wasm32")'.dependencies]
 +web-sys = { version = "0.3", features = ["HtmlAudioElement", "HtmlMediaElement"] }
 diff --git a/crates/ui-egui/src/present.rs b/crates/ui-egui/src/present.rs
-index 9cd7e2836..af94ab5b7 100644
+index 9cd7e2836..f3d4df821 100644
 --- a/crates/ui-egui/src/present.rs
 +++ b/crates/ui-egui/src/present.rs
 @@ -42,6 +42,7 @@ use crate::widgets;
@@ -62,7 +62,7 @@ index 9cd7e2836..af94ab5b7 100644
  mod detail;
  mod device;
  mod draw;
-@@ -111,6 +112,31 @@ struct FrameTex {
+@@ -111,6 +112,34 @@ struct FrameTex {
      bounds: figcraft_geom::Rect,
  }
  
@@ -89,12 +89,15 @@ index 9cd7e2836..af94ab5b7 100644
 +    transition: Transition,
 +    dur: f64,
 +    easing: Easing,
++    /// That variant's timers as they were: the After delays that had run, and since when they count.
++    fired: HashSet<(NodeId, usize)>,
++    since: Option<f64>,
 +}
 +
  /// A transition in progress from a captured state to the current one.
  struct Anim {
      from_doc: Document,
-@@ -291,6 +317,13 @@ pub struct Presenter {
+@@ -291,6 +320,13 @@ pub struct Presenter {
      scroll_anim: Option<ScrollAnim>,
      anim: Option<Anim>,
      anim_tex: Option<egui::TextureHandle>,
@@ -108,7 +111,17 @@ index 9cd7e2836..af94ab5b7 100644
      temp: Option<Temp>,
      textures: HashMap<NodeId, FrameTex>,
      /// The part of the presented frame in view, drawn at device scale over the (capped) whole-frame
-@@ -391,6 +424,10 @@ impl Presenter {
+@@ -306,6 +342,9 @@ pub struct Presenter {
+     /// Small current-screen preview in the full-window bar, cached until its content changes.
+     bar_thumb: Option<(NodeId, usize, egui::TextureHandle)>,
+     arrived: f64,
++    /// When the last transition was over by its own timing (Oskar's patch: what follows it counts from there, not
++    /// from the frame that noticed).
++    settled: f64,
+     delays_fired: HashSet<(NodeId, usize)>,
+     /// When each instance last changed variant (Change to): its After delay timers count from then.
+     swapped: HashMap<NodeId, f64>,
+@@ -391,6 +430,10 @@ impl Presenter {
              scroll_anim: None,
              anim: None,
              anim_tex: None,
@@ -119,8 +132,16 @@ index 9cd7e2836..af94ab5b7 100644
              temp: None,
              textures: HashMap::new(),
              detail: None,
+@@ -399,6 +442,7 @@ impl Presenter {
+             last_view: None,
+             bar_thumb: None,
+             arrived: -1.0,
++            settled: 0.0,
+             delays_fired: HashSet::new(),
+             swapped: HashMap::new(),
+             waiting: Vec::new(),
 diff --git a/crates/ui-egui/src/present/actions.rs b/crates/ui-egui/src/present/actions.rs
-index 26528ec27..f2404247b 100644
+index 26528ec27..e0f55143e 100644
 --- a/crates/ui-egui/src/present/actions.rs
 +++ b/crates/ui-egui/src/present/actions.rs
 @@ -1,6 +1,6 @@
@@ -132,7 +153,7 @@ index 26528ec27..f2404247b 100644
  };
  
  #[derive(Clone, Copy)]
-@@ -60,7 +60,25 @@ impl Presenter {
+@@ -60,7 +60,29 @@ impl Presenter {
              Trigger::OnPress => Some(true),
              _ => None,
          };
@@ -155,18 +176,22 @@ index 26528ec27..f2404247b 100644
 +                .collect(),
 +            _ => Vec::new(),
 +        };
++        let timers: Vec<_> = match self.doc.as_ref() {
++            Some(doc) => prevs.iter().map(|(inst, _)| (self.delays_fired.iter().filter(|(id, _)| doc.is_ancestor(*inst, *id)).copied().collect(), self.swapped.get(inst).copied())).collect(),
++            None => Vec::new(),
++        };
 +        let snap = if temp.is_some() && !variant_only && self.temp.is_none() { self.snapshot() } else { None };
          let mut did = false;
          let first_link = self.urls.len();
          for a in &it.actions {
-@@ -77,9 +95,52 @@ impl Presenter {
+@@ -77,9 +99,62 @@ impl Presenter {
          if did && let (Some(press), Some(snap), Some(rect)) = (temp, snap, rect) {
              self.temp = Some(Temp { rect, press, snap, transition: it.transition, dur, easing: it.easing });
          }
 +        if did && variant_only && let (Some(press), Some(rect)) = (temp, rect) {
-+            for (inst, prev) in prevs {
++            for ((inst, prev), (fired, since)) in prevs.into_iter().zip(timers) {
 +                self.local_temps.retain(|t| t.inst != inst);
-+                self.local_temps.push(LocalTemp { inst, prev, rect, press, transition: it.transition, dur, easing: it.easing });
++                self.local_temps.push(LocalTemp { inst, prev, rect, press, transition: it.transition, dur, easing: it.easing, fired, since });
 +            }
 +        }
          did
@@ -206,13 +231,23 @@ index 26528ec27..f2404247b 100644
 +
 +    /// Oskar's patch: a hover or press on one instance ended: back to the variant it showed.
 +    pub(super) fn revert_local(&mut self, t: LocalTemp, now: f64) {
-+        self.change_variant(t.inst, t.prev, t.transition.reversed(), t.dur, t.easing, now);
++        if self.change_variant(t.inst, t.prev, t.transition.reversed(), t.dur, t.easing, now) {
++            // its timers go on from where they were: a hover neither restarts a delay nor runs one again
++            self.delays_fired.extend(t.fired);
++            if let Some(d) = self.design.as_ref() {
++                self.delays_fired.retain(|(id, _)| d.contains(*id)); // the hover variant's own layers are gone
++            }
++            match t.since {
++                Some(at) => self.swapped.insert(t.inst, at),
++                None => self.swapped.remove(&t.inst),
++            };
++        }
 +    }
 +
      /// Run the widget clicks the player took: each calls its plugin back on the player's copy (the
      /// prototype's own state of the widget), as on the canvas but without touching the file.
      /// Returns what went wrong, for a toast.
-@@ -205,30 +266,32 @@ impl Presenter {
+@@ -205,30 +280,32 @@ impl Presenter {
              }
              Action::ChangeTo { dest } => {
                  let Some(inst) = figcraft_engine::proto_run::change_to_target(&doc, node, *dest) else { return false };
@@ -262,12 +297,26 @@ index 26528ec27..f2404247b 100644
                  }
                  set
              }
+diff --git a/crates/ui-egui/src/present/behaviour_tests.rs b/crates/ui-egui/src/present/behaviour_tests.rs
+index 7fc8dc0a6..602a26e3f 100644
+--- a/crates/ui-egui/src/present/behaviour_tests.rs
++++ b/crates/ui-egui/src/present/behaviour_tests.rs
+@@ -466,7 +466,8 @@ fn interactive_components_change_in_place() {
+     for (k, want, why) in [(1.0, on_, "Off's click: changes to On"), (2.0, off, "On's click: back to Off")] {
+         assert!(p.fire(toggle, 0, None, k), "{why}");
+         assert_eq!((shows(&p), p.current), (Some(want), screen), "{why}");
+-        assert_eq!(p.anim.as_ref().map(|x| x.transition), Some(Transition::SmartAnimate), "{why}");
++        // Oskar's patch: the change plays on the instance alone, not over the whole screen
++        assert!(p.anim.is_none() && p.locals.iter().any(|a| a.inst == toggle), "{why}");
+     }
+ }
+ 
 diff --git a/crates/ui-egui/src/present/data.rs b/crates/ui-egui/src/present/data.rs
 new file mode 100644
-index 000000000..74d8bbc98
+index 000000000..3cde31bd2
 --- /dev/null
 +++ b/crates/ui-egui/src/present/data.rs
-@@ -0,0 +1,627 @@
+@@ -0,0 +1,687 @@
 +//! Oskar's patch (craft/figcraft-web/patches/z-proto-player.patch): live data in a prototype converted
 +//! from an HTML page (Oskar's WP-INTERACTIVE-PROTOTYPES). The converter marks layers with what the
 +//! page did, as plug-in data: `oskar.drag` (an item that can be dragged; the value is its rank in the
@@ -300,6 +349,8 @@ index 000000000..74d8bbc98
 +const INPUT: &str = "oskar.input";
 +const FILTER: &str = "oskar.filter";
 +const LOOKS: &str = "oskar.looks";
++/// What a list shows while nothing is in it.
++const EMPTY: &str = "oskar.empty";
 +
 +/// An item lifted by a drag: drawn under the pointer until it drops.
 +pub(super) struct Lift {
@@ -377,6 +428,27 @@ index 000000000..74d8bbc98
 +        NodeKind::Text(t) => Some(t.characters.clone()),
 +        _ => None,
 +    }
++}
++
++/// The `k`-th number in `s`, as [`number_in`] reads one.
++fn nth_number_in(s: &str, k: usize) -> Option<(usize, usize, i64, Option<char>)> {
++    let c: Vec<char> = s.chars().collect();
++    let mut from = 0;
++    for left in (0..=k).rev() {
++        let (a, b, n, sep) = number_in(&c[from..].iter().collect::<String>())?;
++        if left == 0 {
++            return Some((from + a, from + b, n, sep));
++        }
++        from += b;
++    }
++    None
++}
++
++/// What follows a count, for `n`: "lead" after one, "leads" after any other number.
++fn counted(rest: &str, one: &str, many: &str, n: i64) -> String {
++    let (long, short) = if one.len() >= many.len() { (one, many) } else { (many, one) };
++    let Some(stands) = [long, short].into_iter().find(|w| !w.is_empty() && rest.starts_with(*w)) else { return rest.to_string() };
++    format!("{}{}", if n == 1 { one } else { many }, &rest[stands.len()..])
 +}
 +
 +/// The first number in `s` (as the converter found it: "CHF 146'300" → 146300 with `'`): its char
@@ -546,7 +618,8 @@ index 000000000..74d8bbc98
 +    figcraft_engine::components::sync_instance(d, inst);
 +}
 +
-+/// Every computed number among `sub` (a screen's layers) again, from the items its lists hold now.
++/// Every computed number among `sub` (a screen's layers) again, from the items its lists hold now; what an empty list
++/// shows, shown where one is empty.
 +fn recompute(d: &mut Document, sub: &[NodeId]) {
 +    // the deepest layer of each identity: a part's instance holds its look, with the same identity
 +    let mut ids: std::collections::HashMap<&str, NodeId> = std::collections::HashMap::new();
@@ -557,29 +630,52 @@ index 000000000..74d8bbc98
 +    }
 +    let marked: Vec<(NodeId, Value)> = sub.iter().filter_map(|id| Some((*id, serde_json::from_str(data(d, *id, COMPUTED)?).ok()?))).collect();
 +    let mut writes: Vec<(NodeId, String)> = Vec::new();
-+    for (id, spec) in marked {
-+        let lists: Vec<NodeId> = spec["lists"].as_array().into_iter().flatten().filter_map(|l| ids.get(l.as_str()?).copied()).collect();
-+        if lists.is_empty() {
-+            continue;
-+        }
-+        let shown = spec["shown"].as_bool().unwrap_or(false);
-+        let all: Vec<NodeId> = lists.iter().flat_map(|l| items(d, *l, shown)).collect();
-+        let n = match spec["kind"].as_str() {
-+            Some("count") => all.len() as i64,
-+            Some("sum") => {
-+                let Some(field) = spec["field"].as_str() else { continue };
-+                all.iter().filter_map(|i| field_value(d, *i, field)).sum()
-+            }
-+            _ => continue,
++    for (id, specs) in marked {
++        // one number, or the numbers of one text ("3/20 leads")
++        let specs: Vec<Value> = match specs {
++            Value::Array(a) => a,
++            one => vec![one],
 +        };
-+        let Some(text) = text_of(d, id) else { continue };
-+        let Some((s, e, _, sep)) = number_in(&text) else { continue };
-+        let sep = spec["sep"].as_str().and_then(|s| s.chars().next()).or(sep);
-+        let chars: Vec<char> = text.chars().collect();
-+        writes.push((id, chars[..s].iter().collect::<String>() + &format_number(n, sep) + &chars[e..].iter().collect::<String>()));
++        let Some(mut text) = text_of(d, id) else { continue };
++        for spec in &specs {
++            let wanted = spec["lists"].as_array().map_or(0, Vec::len);
++            let lists: Vec<NodeId> = spec["lists"].as_array().into_iter().flatten().filter_map(|l| ids.get(l.as_str()?).copied()).collect();
++            // a screen that shows only some of the lists (an opened lead covers a column) keeps the number it was drawn with
++            if lists.is_empty() || lists.len() < wanted {
++                continue;
++            }
++            let shown = spec["shown"].as_bool().unwrap_or(false);
++            let all: Vec<NodeId> = lists.iter().flat_map(|l| items(d, *l, shown)).collect();
++            let n = match spec["kind"].as_str() {
++                Some("count") => all.len() as i64,
++                Some("sum") => {
++                    let Some(field) = spec["field"].as_str() else { continue };
++                    all.iter().filter_map(|i| field_value(d, *i, field)).sum()
++                }
++                _ => continue,
++            };
++            let nth = spec["nth"].as_u64().unwrap_or(0) as usize;
++            let Some((s, e, _, sep)) = nth_number_in(&text, nth).or_else(|| number_in(&text)) else { continue };
++            let sep = spec["sep"].as_str().and_then(|s| s.chars().next()).or(sep);
++            let chars: Vec<char> = text.chars().collect();
++            let mut rest: String = chars[e..].iter().collect();
++            if let (Some(one), Some(many)) = (spec["one"].as_str(), spec["many"].as_str()) {
++                rest = counted(&rest, one, many, n);
++            }
++            text = chars[..s].iter().collect::<String>() + &format_number(n, sep) + &rest;
++        }
++        writes.push((id, text));
 +    }
 +    for (id, to) in writes {
 +        set_text(d, id, &to);
++    }
++    let empties: Vec<(NodeId, bool)> = sub.iter().copied().filter(|i| data(d, *i, EMPTY).is_some()).filter_map(|i| Some((i, items(d, d.node(i)?.parent?, true).is_empty()))).collect();
++    for (id, show) in empties {
++        if let Some(n) = d.node_mut(id)
++            && n.visible != show
++        {
++            n.visible = show;
++        }
 +    }
 +}
 +
@@ -862,7 +958,8 @@ index 000000000..74d8bbc98
 +        println!("before: {:?}", screen_lists(&d, screen));
 +        let mv = std::env::var("OSKAR_LIVE_MOVE").unwrap();
 +        let (item, list) = mv.split_once(',').unwrap();
-+        let mut live = Live { touched: true, ..Live::default() };
++        let mut live = Live::default();
++        live.touched = true;
 +        live.moves.push((item.to_string(), list.to_string(), None));
 +        let t = std::time::Instant::now();
 +        let mut shown = d.clone();
@@ -894,12 +991,32 @@ index 000000000..74d8bbc98
 +        assert_eq!(number_in("11 leads").map(|n| n.2), Some(11));
 +        assert_eq!(format_number(146_300 + 2_500, Some('\'')), "148'800");
 +    }
++
++    #[test]
++    fn a_text_of_several_numbers_and_its_words() {
++        let t = "· 20/20 LEADS";
++        assert_eq!(nth_number_in(t, 0).map(|n| (n.0, n.1)), Some((2, 4)));
++        assert_eq!(nth_number_in(t, 1).map(|n| (n.0, n.1)), Some((5, 7)));
++        assert_eq!(nth_number_in(t, 2).map(|n| n.0), None);
++        assert_eq!(counted(" LEADS", " LEAD", " LEADS", 1), " LEAD");
++        assert_eq!(counted(" LEAD", " LEAD", " LEADS", 4), " LEADS");
++        assert_eq!(counted(" LEADS now", " LEAD", " LEADS", 2), " LEADS now");
++        assert_eq!(counted("%", " LEAD", " LEADS", 2), "%");
++    }
 +}
 diff --git a/crates/ui-egui/src/present/draw.rs b/crates/ui-egui/src/present/draw.rs
-index 952b51816..ad5fa133d 100644
+index 952b51816..527be94a3 100644
 --- a/crates/ui-egui/src/present/draw.rs
 +++ b/crates/ui-egui/src/present/draw.rs
-@@ -101,6 +101,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -13,6 +13,7 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+     if let Some(a) = &p.anim {
+         let raw = ((now - a.start) / a.dur.max(1e-3)).clamp(0.0, 1.0);
+         if raw >= 1.0 {
++            p.settled = a.start + a.dur;
+             p.anim = None;
+         } else {
+             ctx.request_repaint();
+@@ -101,6 +102,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
              on_clip.image(d.tex.id(), l.place.rect(d.bounds), uv, Color32::WHITE);
          }
      }
@@ -910,7 +1027,7 @@ index 952b51816..ad5fa133d 100644
      // Overlays (each with its background and opening transition); closing ones run it backwards.
      let mut ovs: Vec<(f64, OverlayState)> =
          p.overlays.iter().map(|o| (if o.dur > 0.0 { ((now - o.opened) / o.dur).clamp(0.0, 1.0) } else { 1.0 }, o.clone())).collect();
-@@ -135,6 +139,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -135,6 +140,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
      }
      // Finished closing animations go (after drawing, so they stayed paired with the layout).
      p.closing.retain(|(at, o)| now - at < o.dur);
@@ -919,7 +1036,7 @@ index 952b51816..ad5fa133d 100644
      // Hotspot flash after a click on nothing.
      if now < p.flash_until {
          let (root, place, clip) = l.active(p.current);
-@@ -173,3 +179,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
+@@ -173,3 +180,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
      const EPS: f64 = 1e-3;
      (a.x0 - b.x0).abs() < EPS && (a.y0 - b.y0).abs() < EPS && (a.x1 - b.x1).abs() < EPS && (a.y1 - b.y1).abs() < EPS
  }
@@ -977,7 +1094,7 @@ index 952b51816..ad5fa133d 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
-index 5f188449b..69b8e673b 100644
+index 5f188449b..c08934e3b 100644
 --- a/crates/ui-egui/src/present/input.rs
 +++ b/crates/ui-egui/src/present/input.rs
 @@ -93,13 +93,17 @@ fn hover(p: &mut Presenter, doc: &Document, root: NodeId, hits: &[(NodeId, Rect)
@@ -1017,7 +1134,7 @@ index 5f188449b..69b8e673b 100644
      let pinch = track_touch(p, ctx);
      let pressed = pressed && clicks && !pinch;
      // A press already in progress when the comment mode starts is dropped, so its release is no
-@@ -291,6 +297,18 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -291,6 +297,19 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              return;
          }
      }
@@ -1029,6 +1146,7 @@ index 5f188449b..69b8e673b 100644
 +        .filter(|(_, t)| if t.press { released || !down } else { pos.is_none_or(|q| !t.rect.contains(q)) })
 +        .map(|(i, _)| i)
 +        .collect();
++    let reverted = !ended.is_empty();
 +    for i in ended.into_iter().rev() {
 +        let t = p.local_temps.remove(i);
 +        p.revert_local(t, now);
@@ -1036,7 +1154,7 @@ index 5f188449b..69b8e673b 100644
      // The wheel scrolls the innermost frame under the pointer that can still move that way, else
      // pans a view bigger than the window. When it stops it coasts on, slowing down.
      if wheel != Vec2::ZERO
-@@ -319,6 +337,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -319,6 +338,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
      if hover(p, doc, root, &hits, now) {
          return;
      }
@@ -1047,6 +1165,46 @@ index 5f188449b..69b8e673b 100644
      // Press / drag / release.
      if pressed && pos.is_some() && over_area {
          p.press = pos;
+@@ -429,12 +452,33 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+             return;
+         }
+     }
+-    // After delay (timers start when the frame appears; not while animating).
+-    if p.anim.is_none()
+-        && let Some(((id, k), due)) = next_delay(p, doc, root, now)
+-        && due <= 0.0
+-    {
++    // After delay (timers start when the frame appears; not while animating). Oskar's patch: not in the frame a hover
++    // reverts in (`doc` still has the variant that went); each runs as of the moment it was due, and where drawing a
++    // frame took longer than a step the steps missed are passed over, so a chain of screens (a slide coming in, a film)
++    // keeps its time. A tab that was hidden goes on from where it was.
++    if reverted {
++        return;
++    }
++    for step in 0..64 {
++        if let Some(a) = &p.anim {
++            if now < a.start + a.dur || step == 0 {
++                return; // it plays, or draws its end in this frame
++            }
++            p.settled = a.start + a.dur;
++            p.anim = None;
++        }
++        let shown = if step == 0 { None } else { p.doc.clone() };
++        let (d, at_root) = match &shown {
++            Some(d) => (d, p.overlays.last().map_or(p.current, |o| o.id)),
++            None => (doc, root),
++        };
++        let Some(((id, k), due)) = next_delay(p, d, at_root, now).filter(|(_, due)| *due <= 0.0) else { return };
+         p.delays_fired.insert((id, k));
+-        p.fire(id, k, None, now);
++        let at = (now + due).max(p.settled).clamp(now - 0.5, now);
++        let before = p.current;
++        p.fire(id, k, None, at);
++        if p.current == before {
++            return; // not a step of a chain of screens
++        }
+     }
+ }
 diff --git a/crates/ui-egui/src/present/navigate.rs b/crates/ui-egui/src/present/navigate.rs
 index e748ef2b1..56f696e30 100644
 --- a/crates/ui-egui/src/present/navigate.rs

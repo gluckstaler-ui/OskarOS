@@ -222,6 +222,11 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     let i = 0; while (at >= d[i] - 1e-6 && i < d.length - 1) { at -= d[i]; i++; }
     const left = d[i] - at; // how far the dash or gap the line starts in still goes
     if (left >= L * 0.998) return i % 2 === 0 ? { solid: true } : { hidden: true };
+    // a few long pieces (a line drawing itself in, half there) are drawn as what they are: shorter lines. FigCraft, like
+    // Figma, lays dashes out alike from both ends of a line.
+    const seen = []; let from = 0, k2 = i, rest = left;
+    while (from < L - 1e-6 && seen.length < 4) { const to = Math.min(L, from + rest); if (k2 % 2 === 0 && to - from > 1e-3) seen.push([from, to]); from = to; k2 = (k2 + 1) % d.length; rest = d[k2]; }
+    if (from >= L - 1e-6 && seen.length < 4 && Math.max(...d) > L * 0.25) return seen.length ? { cut: seen } : { hidden: true };
     return { list: d.map(v => +v.toFixed(3)).join(' '), offset: +start.toFixed(3) };
   }
   function svgMarkup(el, w, h) {
@@ -230,6 +235,7 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     const props = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'opacity', 'font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'text-anchor', 'dominant-baseline', 'stop-color', 'stop-opacity', 'visibility'];
     const geometry = { circle: ['cx', 'cy', 'r'], ellipse: ['cx', 'cy', 'rx', 'ry'], rect: ['x', 'y', 'width', 'height', 'rx', 'ry'], image: ['x', 'y', 'width', 'height'] };
     const inDefs = o => !!o.closest('defs, clipPath, mask, marker, pattern, symbol, linearGradient, radialGradient, filter');
+    const cuts = []; // shapes of whose outline only a part shows
     src.forEach((o, i) => {
       if (!(o instanceof SVGElement)) return;
       const cs = getComputedStyle(o), t = dst[i], tag = o.tagName.toLowerCase();
@@ -239,6 +245,10 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
       for (const p of geometry[tag] || []) { const v = cs.getPropertyValue(p); if (/px$/.test(v)) t.setAttribute(p, String(parseFloat(v))); }
       const ds = dashes(o, cs);
       t.removeAttribute('pathLength'); t.removeAttribute('stroke-dasharray'); t.removeAttribute('stroke-dashoffset');
+      if (ds && ds.cut) {
+        const L = o.getTotalLength(), n = v => +v.toFixed(2);
+        cuts.push({ t, d: ds.cut.map(([a, b]) => { const steps = Math.max(2, Math.ceil((b - a) / L * 96)); return Array.from({ length: steps + 1 }, (_, i) => { const q = o.getPointAtLength(a + (b - a) * i / steps); return (i ? 'L' : 'M') + n(q.x) + ' ' + n(q.y); }).join(''); }).join('') });
+      }
       if (ds && ds.hidden) t.setAttribute('stroke', 'none');
       else if (ds && ds.list) { t.setAttribute('stroke-dasharray', ds.list); if (ds.offset) t.setAttribute('stroke-dashoffset', String(ds.offset)); }
       // where the browser draws it: its own transform, worked out from its place and its parent's
@@ -254,6 +264,13 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
       }
       if (tag === 'text' || tag === 'tspan') for (const c of t.childNodes) if (c.nodeType === 3) c.textContent = tcase(c.textContent, cs);
     });
+    for (const { t, d } of cuts) {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      for (const a of t.attributes) if (!/^(d|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|width|height|points|id|style|class)$/.test(a.name)) line.setAttribute(a.name, a.value);
+      line.setAttribute('d', d); line.setAttribute('fill', 'none');
+      t.parentNode.insertBefore(line, t.nextSibling);
+      t.setAttribute('stroke', 'none');
+    }
     // paint-order: stroke (a halo around a label): the shape with its outline, then the shape alone over it
     src.forEach((o, i) => {
       if (!(o instanceof SVGGraphicsElement) || o === el || inDefs(o) || o.tagName.toLowerCase() === 'tspan') return;

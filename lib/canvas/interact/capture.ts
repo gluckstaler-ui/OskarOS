@@ -48,13 +48,16 @@ export interface CapturedData {
    *  looks: an item as the page draws it in each other list (a lead card takes its stage's colours) */
   drag: { items: string[]; zones: { zone: string; list: string }[]; verified: boolean; rank?: Record<string, number>; looks?: Record<string, Record<string, { at: string; walk: StateWalk }>> }
   /** a text (its element, the index among that element's texts) whose number is a list's count or a field's sum */
-  computed: { el: string; text: number; kind: 'count' | 'sum'; lists: string[]; field?: string; format: { prefix: string; suffix: string; sep: string }; shown?: boolean }[]
+  computed: { el: string; text: number; kind: 'count' | 'sum'; lists: string[]; field?: string; format: { prefix: string; suffix: string; sep: string }; shown?: boolean; /** which number of the element's whole text it is */ nth?: number; /** the word after a single one, and after any other number */ words?: [string, string] }[]
+  /** what a list shows when nothing is in it, and where (from the list's corner) */
+  empty?: { list: string; x: number; y: number; walk: StateWalk }[]
   inputs: { el: string; placeholder: string; color: string; filters?: { list: string; items: Record<string, string> }; focus?: StateWalk }[]
 }
 /** The looks the live data walked (an item in another list, a focused field): taken like the states' walks. */
 export const lookWalks = (d?: CapturedData): StateWalk[] => [
   ...Object.values(d?.drag.looks || {}).flatMap((byList) => Object.values(byList).map((l) => l.walk)),
   ...(d?.inputs || []).flatMap((i) => (i.focus ? [i.focus] : [])),
+  ...(d?.empty || []).map((e) => e.walk),
 ]
 /** What a click sets going in time (a cinematic): the page walked at every beat, `at` ms after the click;
  *  `moving`: something animated into this beat (the step to it is motion, not a cut); the soundtrack it
@@ -68,7 +71,7 @@ export type DeckMove = { by: number } | { to: number }
  *  its keys, where a click on a slide leads (in parts of its width), its buttons. */
 export interface CapturedDeck {
   width: number; height: number
-  slides: { label: string; id: string; walk: StateWalk; over?: StateWalk[] }[]
+  slides: { label: string; id: string; walk: StateWalk; over?: StateWalk[]; /** how it comes in: the slide at moments of its entry (ms), each moving on to the next; `walk` is where it ends */ beats?: { at: number; moving: boolean; walk: StateWalk }[]; end?: number }[]
   keys?: { key: string; move: DeckMove }[]
   zones?: { from: number; to: number; move: DeckMove }[]
   buttons?: { id: string; slide?: number; move?: DeckMove; open?: string }[]
@@ -223,9 +226,9 @@ function changedRoots(page: any, rest: Map<string, string>): string[] | null {
 
 /** One state: the element `target`'s subtree (or, with a screen's `looks`, the elements that changed on their
  *  own when they are a small part of the page, else the whole page frame), with what its layers use. */
-async function walkState(width: number, target: string | null, looks?: Map<string, string>): Promise<StateWalk & { roots?: string[] | null; page?: any }> {
+async function walkState(width: number, target: string | null, looks?: Map<string, string>, level = 2): Promise<StateWalk & { roots?: string[] | null; page?: any }> {
   const one = target ? [...document.querySelectorAll('*')].find((e) => identity(e) === target) : null
-  const r: any = one ? await walkPage({ level: 2, viewport: width, root: one }) : await walkFull(width)
+  const r: any = one ? await walkPage({ level, viewport: width, root: one }) : await walkFull(width)
   const page = r.file.document.children[0].children[0]
   const byId = new Map<string, any>()
   const index = (n: any) => { const id = n.pluginData?.oskar?.id; if (id) byId.set(id, n); (n.children || []).forEach(index) }
@@ -637,15 +640,71 @@ async function captureDeck(width: number, stage: any, hook: any, log: (s: string
     for (const a of document.getAnimations()) { const t = a.effect?.getTiming(); if (t && t.iterations !== Infinity) a.finish(); else { a.pause(); a.currentTime = 0 } }
     await frames()
   }
-  for (let i = 0; i < slides.length; i++) {
+  /** Goes to slide i and walks it while it comes in: entrances, counters, lines that draw themselves, pictures that
+   *  follow each other — every 0.13 s while something moves, at every change else, until it has settled. */
+  const enter = async (i: number): Promise<{ beats: { at: number; moving: boolean; walk: StateWalk }[]; end: number }> => {
+    const s = slides[i], beats: { at: number; moving: boolean; walk: StateWalk }[] = []
+    if (!hook || !hook.clock) { stage.goTo(i); return { beats, end: 0 } }
+    const clock = hook.clock
+    if (!clock.virtual()) clock.start()
+    const background = new Set<number>(clock.list().map((t: any) => t.id))
+    const t0 = clock.now(), STEP = 130, CHANGE = 200
+    const born = new Map<Animation, number>()
+    let dirty = false, last = -Infinity, look = ''
+    const mo = new MutationObserver((recs) => { if (recs.some((r) => s.contains(r.target) && !(r.target instanceof HTMLCanvasElement))) dirty = true })
+    const watch = () => mo.observe(s, { subtree: true, attributes: true, childList: true, characterData: true })
+    const mine = (a: Animation) => { const t = (a.effect as KeyframeEffect | null)?.target; return !!t && s.contains(t) }
+    const endOf = (a: Animation) => { const t = a.effect!.getTiming(); return (Number(t.delay) || 0) + (Number(t.duration) || 0) * (Number(t.iterations) || 1) }
+    const finite = (a: Animation) => a.effect?.getTiming().iterations !== Infinity
+    let until = t0 + 4000
+    const pose = () => {
+      let moving = false
+      for (const a of document.getAnimations()) {
+        if (!born.has(a)) { born.set(a, clock.now()); if (mine(a) && finite(a)) until = Math.max(until, Math.min(t0 + 12000, clock.now() + endOf(a))) }
+        a.pause()
+        const into = clock.now() - born.get(a)!
+        if (finite(a)) { a.currentTime = Math.min(into, endOf(a)); const d = Number(a.effect!.getTiming().delay) || 0; if (mine(a) && into < endOf(a) && into >= d - STEP) moving = true } else a.currentTime = into
+      }
+      return moving
+    }
+    const walkBeat = async (moving: boolean) => {
+      mo.disconnect()
+      // every layer where it stands at this moment, without auto layout: the same layers from moment to moment
+      const walk = await walkState(width, identity(s), undefined, 1), now = JSON.stringify([walk.file.document, walk.svgs], (k, v) => (k === 'id' ? undefined : v))
+      if (now !== look) { beats.push({ at: Math.round(clock.now() - t0), moving, walk }); look = now }
+      else if (beats.length) beats[beats.length - 1].moving = beats[beats.length - 1].moving && moving
+      mo.takeRecords(); watch()
+      dirty = false; last = clock.now()
+    }
+    watch()
     stage.goTo(i)
+    await task(); await task()
+    let moving = pose()
+    await walkBeat(moving)
+    while (clock.now() < until && beats.length < 90) {
+      const timers = clock.list().filter((t: any) => !background.has(t.id) && !t.raf && t.every == null).map((t: any) => t.due as number)
+      // an entrance still waiting for its delay: time jumps to just before it
+      const starts = document.getAnimations().filter((a) => mine(a) && finite(a)).map((a) => born.get(a)! + (Number(a.effect!.getTiming().delay) || 0)).filter((t) => t > clock.now() + 1)
+      const soon = [...timers, ...starts, ...(moving ? [last + STEP] : []), ...(dirty ? [last + CHANGE] : []), clock.now() + (clock.list().some((t: any) => !background.has(t.id) && t.raf) ? STEP : 500)].filter((t) => t > clock.now() + 0.5)
+      clock.advance(Math.min(until, ...soon))
+      await task(); await task()
+      moving = pose()
+      if ((dirty || moving) && clock.now() - last >= STEP - 1) await walkBeat(moving)
+    }
+    mo.disconnect()
+    return { beats, end: Math.round(clock.now() - t0) }
+  }
+  // the deck stands on its first slide already: away from it and back, it comes in like the others
+  if (slides.length > 1) { stage.goTo(1); await settle() }
+  for (let i = 0; i < slides.length; i++) {
+    const { beats, end } = await enter(i)
     await settle()
     const s = slides[i]
     const label = s.getAttribute('data-label') || s.getAttribute('data-screen-label') || `Slide ${i + 1}`
     const over: StateWalk[] = []
     for (const e of furniture()) over.push(await walkState(width, identity(e)))
-    out.slides.push({ label, id: identity(s), walk: await walkState(width, identity(s)), ...(over.length ? { over } : {}) })
-    log(`slide ${i + 1}/${slides.length}: ${label}`)
+    out.slides.push({ label, id: identity(s), walk: await walkState(width, identity(s)), ...(over.length ? { over } : {}), ...(beats.length > 1 ? { beats, end } : {}) })
+    log(`slide ${i + 1}/${slides.length}: ${label}${beats.length > 1 ? ` (${beats.length} moments over ${(end / 1000).toFixed(1)} s)` : ''}`)
   }
 
   // ── how it is moved through: every key and every place of a slide tried from two slides
@@ -886,6 +945,8 @@ async function captureData(byIdentity: (id: string) => Element | null, withHandl
     }
     return out
   }
+  // which number of an element's whole text a text's is ("3/20 leads" is five texts and two numbers, one layer)
+  const nthOf = (el: Element, t: Text) => { let n = 0; for (const x of ownTexts(el)) { if (x === t) break; n += (x.data.match(/\d[\d'’.,\s]*/g) || []).length } return n }
   if (lists.length) {
     for (const el of document.querySelectorAll('body *')) {
       if (data.drag.items.some((i) => identity(el).startsWith(i))) continue // inside an item: its own data
@@ -898,18 +959,27 @@ async function captureData(byIdentity: (id: string) => Element | null, withHandl
         for (const scope of [near.length === 1 ? near : [], lists]) {
           if (!scope.length) continue
           const all = scope.flatMap(itemsIn)
-          if (all.length === num.n) { data.computed.push({ el: elId, text: k, kind: 'count', lists: scope, format: num }); return }
+          if (all.length === num.n) { data.computed.push({ el: elId, text: k, nth: nthOf(el, t), kind: 'count', lists: scope, format: num }); return }
           const fields = all.map(fieldNumbers)
           for (const f of new Set(fields.flatMap((x) => Object.keys(x)))) {
             // a field most items have, adding up to a real amount (not a stray 1)
             if (num.n < 10 || fields.filter((x) => x[f] != null).length * 2 < fields.length) continue
             const sum = fields.reduce((a, x) => a + (x[f] ?? 0), 0)
-            if (sum && sum === num.n) { data.computed.push({ el: elId, text: k, kind: 'sum', lists: scope, field: String(f), format: num }); return }
+            if (sum && sum === num.n) { data.computed.push({ el: elId, text: k, nth: nthOf(el, t), kind: 'sum', lists: scope, field: String(f), format: num }); return }
           }
         }
       })
     }
   }
+  // "1 lead", "4 leads": the words after a list's count, from lists that hold one and lists that hold more
+  const after = (c: CapturedData['computed'][number]) => (byIdentity(c.el)?.textContent || '').replace(/\s+/g, ' ').split(/\d[\d'’.,]*/).pop()!
+  const words = () => {
+    const counts = data.computed.filter((c) => c.kind === 'count' && c.lists.length === 1)
+    const read = counts.map((c) => ({ c, n: numberIn(byIdentity(c.el)?.textContent?.trim() || '')?.n, w: after(c) }))
+    const one = read.find((x) => x.n === 1 && x.w.trim())?.w, many = read.find((x) => x.n != null && x.n !== 1 && x.w.trim())?.w
+    if (one && many && one !== many) for (const c of counts) c.words = [one, many]
+  }
+  words()
   // text fields: their placeholder, and a list they filter (an item stays where its text holds what was typed)
   const setValue = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
@@ -943,6 +1013,20 @@ async function captureData(byIdentity: (id: string) => Element | null, withHandl
       const predicted = [...before].filter(([, t]) => t.toLowerCase().includes(probe)).map(([i]) => keyOf2(i))
       if (stayed.size < before.size && predicted.length === stayed.size && predicted.every((k) => stayed.has(k))) {
         entry.filters = { list: lists.join('|'), items: Object.fromEntries([...before].map(([i, t]) => [i, t.toLowerCase()])) }
+        words()
+        // nothing matches: what each list shows then
+        if (!data.empty) {
+          setValue(el, '\u2021no such\u2021')
+          await settleTransitions()
+          words()
+          data.empty = []
+          for (const list of lists) {
+            const l = byIdentity(list), first = l && !itemsIn(list).length ? [...l.children].find((c) => (c as HTMLElement).offsetHeight > 0) : null
+            if (!first) continue
+            const a = l!.getBoundingClientRect(), b = first.getBoundingClientRect()
+            data.empty.push({ list, x: b.x - a.x, y: b.y - a.y + l!.scrollTop, walk: await walkOf(identity(first)) })
+          }
+        }
       }
       setValue(el, '')
       await restAgain()

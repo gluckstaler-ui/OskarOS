@@ -641,7 +641,7 @@ async function main() {
           ...mw.interact.states.flatMap(st => (st.walk ? [st.walk] : [])),
           ...lookWalks(mw.interact.data),
           ...(mw.interact.timelines || []).flatMap(t => t.beats.map(b => b.walk)),
-          ...(mw.interact.deck?.slides || []).flatMap(sl => [sl.walk, ...(sl.over || [])]),
+          ...(mw.interact.deck?.slides || []).flatMap(sl => [sl.walk, ...(sl.over || []), ...(sl.beats || []).map(b => b.walk)]),
         ] as any[]
         // the walks share one table of layers (lib/canvas/interact/pack.ts): its entries are taken once
         const pack = mw.interact.pack
