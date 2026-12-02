@@ -77,7 +77,7 @@ subject="Oskar nightly audit $(TZ=Europe/Zurich date +%Y-%m-%d): action needed"
 text="$(printf '%s\n\n' "${problems[@]}")"
 from="$(envval OSKAR_MAIL_USER)"
 mail="From: Oskar <$from>
-To: $ALERT_TO
+To: ${ALERT_TO//,/, }
 Subject: $subject
 Content-Type: text/plain; charset=utf-8
 
@@ -89,10 +89,11 @@ if [ "$DRY" = 1 ] || [ -z "$ALERT_TO" ]; then
   [ "$DRY" = 1 ] && printf '%s\n' "$mail"
   exit 1
 fi
+rcpts=(); IFS=, read -ra _to <<< "$ALERT_TO"; for r in "${_to[@]}"; do rcpts+=(--mail-rcpt "${r// /}"); done   # OSKAR_ALERT_EMAIL: comma-separated
 port="$(envval OSKAR_MAIL_SMTP_PORT)"; scheme=smtp; [ "$port" = "465" ] && scheme=smtps   # 465 = TLS from the start, 587 = STARTTLS
 printf '%s\n' "$mail" | curl -s --ssl-reqd --max-time 60 \
   --url "$scheme://$(envval OSKAR_MAIL_SMTP_HOST):$port" \
-  --user "$from:$(envval OSKAR_MAIL_PASS)" --mail-from "$from" --mail-rcpt "$ALERT_TO" -T - \
+  --user "$from:$(envval OSKAR_MAIL_PASS)" --mail-from "$from" "${rcpts[@]}" -T - \
   && echo "$(stamp) alert mailed to $ALERT_TO" >> "$LOG" \
   || echo "$(stamp) alert mail FAILED: $text" >> "$LOG"
 exit 1
