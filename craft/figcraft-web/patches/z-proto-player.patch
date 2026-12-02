@@ -1,8 +1,24 @@
+diff --git a/crates/format/src/rest/proto.rs b/crates/format/src/rest/proto.rs
+index f6ee25601..a4c851c6c 100644
+--- a/crates/format/src/rest/proto.rs
++++ b/crates/format/src/rest/proto.rs
+@@ -155,6 +155,11 @@ impl Ctx<'_> {
+             self.warn("prototype interactions without supported actions were skipped");
+             return None;
+         }
++        // Oskar's patch: the interaction's own transition, for actions that have none in Figma's format
++        // (variables that change instances' variants: a drawer sliding open as a click sets its state).
++        if transition.is_none() {
++            transition = it.get("transition").filter(|t| t.is_object());
++        }
+         let (transition, duration_ms, easing) = match transition {
+             Some(t) => self.transition(t),
+             None => (Transition::Instant, DEFAULT_MS, Easing::default()),
 diff --git a/crates/ui-egui/src/present.rs b/crates/ui-egui/src/present.rs
-index 488f2c43..80ebdb82 100644
+index 9cd7e2836..bee6b7cce 100644
 --- a/crates/ui-egui/src/present.rs
 +++ b/crates/ui-egui/src/present.rs
-@@ -110,6 +110,31 @@ struct FrameTex {
+@@ -111,6 +111,31 @@ struct FrameTex {
      bounds: figcraft_geom::Rect,
  }
  
@@ -34,7 +50,7 @@ index 488f2c43..80ebdb82 100644
  /// A transition in progress from a captured state to the current one.
  struct Anim {
      from_doc: Document,
-@@ -290,6 +315,11 @@ pub struct Presenter {
+@@ -291,6 +316,11 @@ pub struct Presenter {
      scroll_anim: Option<ScrollAnim>,
      anim: Option<Anim>,
      anim_tex: Option<egui::TextureHandle>,
@@ -46,7 +62,7 @@ index 488f2c43..80ebdb82 100644
      temp: Option<Temp>,
      textures: HashMap<NodeId, FrameTex>,
      /// The part of the presented frame in view, drawn at device scale over the (capped) whole-frame
-@@ -382,6 +412,9 @@ impl Presenter {
+@@ -391,6 +421,9 @@ impl Presenter {
              scroll_anim: None,
              anim: None,
              anim_tex: None,
@@ -57,7 +73,7 @@ index 488f2c43..80ebdb82 100644
              textures: HashMap::new(),
              detail: None,
 diff --git a/crates/ui-egui/src/present/actions.rs b/crates/ui-egui/src/present/actions.rs
-index 86824ac0..43d2160f 100644
+index 26528ec27..f2404247b 100644
 --- a/crates/ui-egui/src/present/actions.rs
 +++ b/crates/ui-egui/src/present/actions.rs
 @@ -1,6 +1,6 @@
@@ -149,7 +165,7 @@ index 86824ac0..43d2160f 100644
      /// Run the widget clicks the player took: each calls its plugin back on the player's copy (the
      /// prototype's own state of the widget), as on the canvas but without touching the file.
      /// Returns what went wrong, for a toast.
-@@ -205,23 +266,7 @@ impl Presenter {
+@@ -205,30 +266,32 @@ impl Presenter {
              }
              Action::ChangeTo { dest } => {
                  let Some(inst) = figcraft_engine::proto_run::change_to_target(&doc, node, *dest) else { return false };
@@ -173,9 +189,34 @@ index 86824ac0..43d2160f 100644
 +                self.change_variant(inst, *dest, tr, dur, easing, now)
              }
              Action::SetVariable { variable, value, expr } => {
++                // Oskar's patch: instances whose variant the variable picks change on their own, with the
++                // interaction's transition (each animates in its area while the rest goes on)
++                let from_doc = if matches!(tr, Transition::SmartAnimate | Transition::Dissolve) && dur > 0.0 { self.display() } else { None };
                  let Some(d) = self.design.as_mut() else { return false };
+                 let before = d.clone();
+                 let set = figcraft_engine::proto_run::set_variable(d, node, variable, value, expr.as_ref());
+                 if set {
+                     self.settle(&before);
++                    if let (Some(from_doc), Some(after)) = (from_doc, self.design.as_ref()) {
++                        let changed: Vec<NodeId> = after
++                            .nodes()
++                            .filter_map(|n| match (&n.kind, before.node(n.id).map(|b| &b.kind)) {
++                                (NodeKind::Instance { component: c, .. }, Some(NodeKind::Instance { component: c0, .. })) if c != c0 => Some(n.id),
++                                _ => None,
++                            })
++                            .collect();
++                        for inst in changed {
++                            self.delays_fired.retain(|(id, _)| !after.is_ancestor(inst, *id));
++                            self.swapped.insert(inst, now + dur);
++                            self.locals.retain(|a| a.inst != inst);
++                            self.locals.push(LocalAnim { inst, from_doc: from_doc.clone(), start: now, dur, easing });
++                        }
++                    }
+                 }
+                 set
+             }
 diff --git a/crates/ui-egui/src/present/draw.rs b/crates/ui-egui/src/present/draw.rs
-index 952b5181..5ddb915f 100644
+index 952b51816..5ddb915f3 100644
 --- a/crates/ui-egui/src/present/draw.rs
 +++ b/crates/ui-egui/src/present/draw.rs
 @@ -101,6 +101,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
@@ -247,10 +288,29 @@ index 952b5181..5ddb915f 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
-index 793283d7..e8dd3d09 100644
+index 5f188449b..445687381 100644
 --- a/crates/ui-egui/src/present/input.rs
 +++ b/crates/ui-egui/src/present/input.rs
-@@ -231,6 +231,18 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -93,13 +93,17 @@ fn hover(p: &mut Presenter, doc: &Document, root: NodeId, hits: &[(NodeId, Rect)
+             return true;
+         }
+     }
+-    // The top-most layer that reacts to hovering, if the pointer just entered it.
++    // The top-most layer that reacts to hovering, if the pointer just entered it. Oskar's patch: a hover
++    // that only changed one instance's variant doesn't swallow a press or release in the same frame (a
++    // quick tap, or a pointer that arrives and clicks at once).
++    let local = p.local_temps.len();
+     p.temp.is_none()
+         && !entered.is_empty()
+         && hits
+             .iter()
+             .find_map(|(id, r)| find_trigger(doc, *id, |t| *t == Trigger::OnHover).map(|k| (*id, k, *r)))
+             .is_some_and(|(id, k, r)| entered.iter().any(|e| e.0 == id) && p.fire(id, k, Some(r), now))
++        && p.local_temps.len() == local
+ }
+ 
+ /// Scrolls the first of `targets` the wheel can still move, and smooths the wheel's speed over
+@@ -291,6 +295,18 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              return;
          }
      }
@@ -269,24 +329,8 @@ index 793283d7..e8dd3d09 100644
      // The wheel scrolls the innermost frame under the pointer that can still move that way, else
      // pans a view bigger than the window. When it stops it coasts on, slowing down.
      if wheel != Vec2::ZERO
-@@ -279,9 +291,13 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
-         && !entered.is_empty()
-         && let Some((id, k, r)) = pick(&|t| *t == Trigger::OnHover)
-         && entered.iter().any(|e| e.0 == id)
--        && p.fire(id, k, Some(r), now)
-     {
--        return;
-+        // Oskar's patch: a hover that only changed one instance's variant doesn't swallow a press or
-+        // release in the same frame (a quick tap, or a pointer that arrives and clicks at once).
-+        let local = p.local_temps.len();
-+        if p.fire(id, k, Some(r), now) && p.local_temps.len() == local {
-+            return;
-+        }
-     }
-     // Press / drag / release.
-     if pressed && pos.is_some() && over_area {
 diff --git a/crates/ui-egui/src/present/navigate.rs b/crates/ui-egui/src/present/navigate.rs
-index e748ef2b..e6770c55 100644
+index e748ef2b1..e6770c552 100644
 --- a/crates/ui-egui/src/present/navigate.rs
 +++ b/crates/ui-egui/src/present/navigate.rs
 @@ -42,6 +42,9 @@ impl Presenter {
@@ -320,7 +364,7 @@ index e748ef2b..e6770c55 100644
          self.relayout();
          self.arrive(now);
 diff --git a/crates/ui-egui/src/present/transition.rs b/crates/ui-egui/src/present/transition.rs
-index 09403c1f..a5b1badb 100644
+index 09403c1fd..a5b1badbd 100644
 --- a/crates/ui-egui/src/present/transition.rs
 +++ b/crates/ui-egui/src/present/transition.rs
 @@ -87,10 +87,27 @@ pub fn lerp_transform(a: Affine, sa: (f64, f64), b: Affine, sb: (f64, f64), size

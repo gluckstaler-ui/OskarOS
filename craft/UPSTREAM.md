@@ -2,7 +2,7 @@
 
 | Upstream | Commit | Checkout |
 |---|---|---|
-| storytold/figcraft | `e75a954` (1 Dec 2026) | `.upstream/figcraft` |
+| storytold/figcraft | `4281078` (1 Dec 2026) | `.upstream/figcraft` |
 | storytold/photocraft | `e81eeb0` (1 Dec 2026) | `.upstream/photocraft` |
 | storytold/craft-fonts | `16bbfc3` (30 Nov 2026) | `.upstream/craft-fonts` — the editor's built-in faces and UI font (Inter); FigCraft's `.cargo/config.toml` reads `../craft-fonts` |
 | storytold/craft-libs | as each upstream's Cargo.lock pins it (FigCraft `d00725a7`, PhotoCraft `0b064039`; Camera Raw's rev in `image/Cargo.toml` follows PhotoCraft's) | via cargo |

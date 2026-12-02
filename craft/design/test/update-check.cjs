@@ -29,7 +29,10 @@ const check = (ok, what, detail) => { results.push(ok); console.log(`${ok ? 'PAS
   // 2 · the editor, on the canvas page (headless Chrome, WebGL through SwiftShader)
   const puppeteer = require(path.join(ROOT, 'node_modules/puppeteer'))
   // CHROMIUM_BIN: the browser lib/cli-paths.ts names first (the mini has no puppeteer download) — practice 7dd0768
-  const b = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_BIN || undefined, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-webgl', '--enable-unsafe-webgpu'] })
+  // the same lookup as lib/cli-paths.ts (findBinary('chromium')), then puppeteer's own download
+  const executablePath = [process.env.CHROMIUM_BIN, '/Applications/Chromium.app/Contents/MacOS/Chromium', '/opt/homebrew/bin/chromium', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/snap/bin/chromium']
+    .find((p) => p && require('fs').existsSync(p))
+  const b = await puppeteer.launch({ headless: true, executablePath, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-webgl', '--enable-unsafe-webgpu'] })
   try {
     const p = await b.newPage()
     await p.setViewport({ width: 1440, height: 900 })
@@ -39,19 +42,16 @@ const check = (ok, what, detail) => { results.push(ok); console.log(`${ok ? 'PAS
     await p.goto(`${BASE}/canvas/${S}/${PAGE}?control&webgl`, { waitUntil: 'domcontentloaded', timeout: 60000 })
     let ready = false
     for (let i = 0; i < 240 && !ready; i++) {
-      ready = await p.evaluate(() => {
-        const gate = [...document.querySelectorAll('[role=dialog] button')].find(b => /OPEN WITHOUT/.test(b.innerText))
-        if (gate) gate.click() // headless can't grant the Mac's fonts: open without them, as the gate offers
-        return !!window.figcraft && !document.getElementById('canvas-status') && !document.querySelector('[role=dialog]')
-      }).catch(() => false)
+      ready = await p.evaluate(() => !!window.figcraft && !document.getElementById('canvas-status')).catch(() => false)
       if (!ready) await new Promise(r => setTimeout(r, 1000))
     }
     check(ready, 'the editor starts on the canvas page and opens the vibe', { secs: Math.round((Date.now() - t0) / 1000) })
     if (ready) {
       const info = await p.evaluate(async () => {
-        const doc = await window.figcraft.request('document.inspect')
+        const doc = await window.figcraft.request('document.inspect', { allPages: true, depth: 2 })
         const served = await (await fetch('/__figcraft__/VERSION', { cache: 'no-store' })).text()
-        return { frames: (doc.pages?.[0]?.children || []).map(c => c.name), served: served.trim() }
+        // one canvas page per width (WP-INTERACTIVE-PROTOTYPES): the page's first frame is that width's screen
+        return { frames: (doc.pages || []).map(pg => pg.children?.[0]?.name).filter(Boolean), served: served.trim() }
       })
       const built = fs.readFileSync(path.join(ROOT, 'public/__figcraft__/VERSION'), 'utf8').trim()
       check(info.served === built, 'the page serves the new editor', { served: info.served, built })
