@@ -192,7 +192,7 @@ function topFrames(doc, sitePage) {
 }
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "15";
+var PROTO_VERSION = "17";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {
@@ -785,9 +785,22 @@ function alertFrame(kind, message, uid) {
 }
 function buildDeck(title, deck, uid) {
   const ids = deck.slides.map(() => uid());
-  const go = (k) => ({ type: "NODE", destinationId: ids[Math.max(0, Math.min(ids.length - 1, k))], navigation: "NAVIGATE", transition: null, preserveScrollPosition: false });
+  const morphs = deck.slides.map((sl) => {
+    const m = /* @__PURE__ */ new Set();
+    each(sl.walk.file.document, (n) => {
+      if (n.pluginData?.oskar?.morph) m.add(n.pluginData.oskar.morph);
+    });
+    return m;
+  });
+  let from = 0;
+  const go = (k) => {
+    const to = Math.max(0, Math.min(ids.length - 1, k));
+    const shared = [...morphs[from]].some((m) => morphs[to].has(m));
+    return { type: "NODE", destinationId: ids[to], navigation: "NAVIGATE", transition: shared ? smart(400, "ease") : null, preserveScrollPosition: false };
+  };
   const key = (codes, k) => ({ trigger: { type: "ON_KEY_DOWN", device: "KEYBOARD", keyCodes: codes }, actions: [go(k)] });
   const frames = deck.slides.map((sl, i) => {
+    from = i;
     const f = clone(sl.walk.file.document);
     each(f, (n) => {
       n.id = uid();

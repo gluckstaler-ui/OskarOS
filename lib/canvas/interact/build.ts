@@ -571,9 +571,17 @@ function alertFrame(kind: 'alert' | 'confirm', message: string, uid: () => strin
  *  keys (→ Space PageDown: next, ← PageUp: back, Home, End, 1–9) and a click go to the slide they name. */
 function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
   const ids = deck.slides.map(() => uid())
-  const go = (k: number) => ({ type: 'NODE', destinationId: ids[Math.max(0, Math.min(ids.length - 1, k))], navigation: 'NAVIGATE', transition: null, preserveScrollPosition: false })
+  // slides that share a morphing layer (the page's view-transition-name) go to each other with Smart animate
+  const morphs = deck.slides.map((sl) => { const m = new Set<string>(); each(sl.walk.file.document as N, (n) => { if (n.pluginData?.oskar?.morph) m.add(n.pluginData.oskar.morph) }); return m })
+  let from = 0
+  const go = (k: number) => {
+    const to = Math.max(0, Math.min(ids.length - 1, k))
+    const shared = [...morphs[from]].some((m) => morphs[to].has(m))
+    return { type: 'NODE', destinationId: ids[to], navigation: 'NAVIGATE', transition: shared ? smart(400, 'ease') : null, preserveScrollPosition: false }
+  }
   const key = (codes: number[], k: number) => ({ trigger: { type: 'ON_KEY_DOWN', device: 'KEYBOARD', keyCodes: codes }, actions: [go(k)] })
   const frames = deck.slides.map((sl, i) => {
+    from = i
     const f = clone(sl.walk.file.document as N)
     each(f, (n) => { n.id = uid() })
     f.id = ids[i]

@@ -377,6 +377,11 @@ let deckTaken = false
 async function captureDeck(width: number, stage: any, hook: any, log: (s: string) => void): Promise<CapturedDeck> {
   const W = Number(stage.getAttribute('width')) || 1920, H = Number(stage.getAttribute('height')) || 1080
   stage.setAttribute('noscale', '')
+  // a deck that fits itself to the window by a transform (its own script's scale(innerWidth/1920)): the slides
+  // are measured at their authored size, never shrunk — the stage and what holds it are drawn unscaled
+  for (let e: HTMLElement | null = stage; e && e !== document.documentElement; e = e.parentElement) {
+    if (getComputedStyle(e).transform !== 'none') e.style.setProperty('transform', 'none', 'important')
+  }
   const slides = [...stage.children].filter((e: Element) => e.hasAttribute('data-slide') || e.tagName === 'SECTION' || e.tagName === 'ARTICLE') as HTMLElement[]
   const out: CapturedDeck = { width: W, height: H, slides: [] }
   const settle = async () => {

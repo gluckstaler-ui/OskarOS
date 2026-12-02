@@ -391,6 +391,8 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     const o = { selector: selectorOf(el), tag, id: identityOf(el) };
     if (tag === 'a' && el.getAttribute('href')) o.href = el.getAttribute('href');
     if (tag === 'img' && el.getAttribute('src')) o.src = el.getAttribute('src');
+    const morph = getComputedStyle(el).viewTransitionName;
+    if (morph && morph !== 'none' && morph !== 'auto') o.morph = morph;
     return { oskar: o };
   };
 
@@ -667,7 +669,10 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     const box = abs(r);
     stats.elements++;
     const st = stepOf(el);
-    const name = tag + (el.id ? '#' + el.id : '') + (el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '') + (st.key != null ? ' [' + st.key + ']' : st.nth > 1 ? ' ' + st.nth : '');
+    // an element the page morphs between views (view-transition-name) is named by it: Smart animate matches
+    // the layers of that name in the two frames, as the browser morphs the two elements
+    const vtName = getComputedStyle(el).viewTransitionName;
+    const name = vtName && vtName !== 'none' && vtName !== 'auto' ? vtName : tag + (el.id ? '#' + el.id : '') + (el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '') + (st.key != null ? ' [' + st.key + ']' : st.nth > 1 ? ' ' + st.nth : '');
     if (tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'canvas' || tag === 'picture') {
       if (r.width < 0.5 || r.height < 0.5) return null;
       const svgSrc = tag === 'img' && el.currentSrc && (/\.svg(\?|#|$)/i.test(el.currentSrc) || el.currentSrc.startsWith('data:image/svg'));

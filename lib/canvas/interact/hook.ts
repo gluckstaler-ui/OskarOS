@@ -132,6 +132,19 @@ type MediaNote = { src: string; at: number; until?: number; offset: number; volu
     },
   }
 
+  // ── view transitions: in virtual time the update runs at once (the capture walks the page it leads to; the
+  // prototype morphs between the frames with Smart animate, matching layers by their view-transition-name)
+  const startVT = (document as any).startViewTransition?.bind(document)
+  if (startVT) {
+    ;(document as any).startViewTransition = (arg: any) => {
+      if (!virtual) return startVT(arg)
+      const update = typeof arg === 'function' ? arg : arg?.update
+      const done = Promise.resolve().then(() => (update ? update() : undefined))
+      try { update && done } catch { /* the page's own error */ }
+      return { finished: done.then(() => undefined), ready: Promise.resolve(), updateCallbackDone: done.then(() => undefined), skipTransition() {}, types: new Set() }
+    }
+  }
+
   // ── sound ───────────────────────────────────────────────────────────────────────────────────────────
   const RealAC = w.AudioContext || w.webkitAudioContext
   const RATE = 44100, MAX_SECS = 240
