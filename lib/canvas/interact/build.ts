@@ -282,7 +282,9 @@ export function buildWidth(cw: CapturedWidth, opts: BuildOpts): BuiltPage {
     let e: CapturedEdge | undefined
     const inScreen = (x: CapturedEdge | undefined) => !!x?.to && stateOf.get(x.to)!.screen !== x.to
     // in a state of one of its parts: what that click changes there; anything else as on the screen itself
-    for (const s of states) if (s !== F.id && inScreen(edgesFrom.get(s)?.get(target))) { e = edgesFrom.get(s)!.get(target); break }
+    // (a part as the screen itself shows it: what the click does on the screen, whatever other states show it so too)
+    if (states.includes(F.id)) e = edgesFrom.get(F.id)?.get(target)
+    if (!e) for (const s of states) if (s !== F.id && inScreen(edgesFrom.get(s)?.get(target))) { e = edgesFrom.get(s)!.get(target); break }
     if (!e) e = edgesFrom.get(F.id)?.get(target)
     if (!e) for (const s of states) if (s !== F.id && (e = edgesFrom.get(s)?.get(target))) break
     if (!e && !screens.get('s0')!.states.some((x) => states.includes(x.id))) {
@@ -478,14 +480,17 @@ export function buildWidth(cw: CapturedWidth, opts: BuildOpts): BuiltPage {
    *  its first variant's component, or nothing while it is being built (it doesn't hold itself). */
   const setOf = (F: Screen, r: Region): string | undefined => {
     if (building.has(r.varId)) return undefined
-    const key = r.varId + '\u0002' + r.variants.map((v) => doesInside(F, { children: [v.tree] }, v.states)).join('\u0003')
+    // a part another screen changes, shared because it looks the same here: as it first looks, it does what this screen does
+    const borrowed = F.regions.get(r.id) !== r && !F.parts.includes(r)
+    const statesOf = (v: Region['variants'][number]) => (borrowed && v === r.variants[0] ? [F.id, ...v.states] : v.states)
+    const key = r.varId + '\u0002' + r.variants.map((v) => doesInside(F, { children: [v.tree] }, statesOf(v))).join('\u0003')
     if (setFor.has(key)) return setFor.get(key)
     building.add(r.varId)
     const variants: Variant[] = r.variants.map((v) => {
       const t = clone(v.tree)
       each(t, (n) => { n.id = uid() })
       const box = { children: [t] } as N // the part's own element too: what it does, and its click
-      wire(F, box, v.states)
+      wire(F, box, statesOf(v))
       return { props: { State: v.name }, tree: box.children[0], interactions: [] }
     })
     building.delete(r.varId)

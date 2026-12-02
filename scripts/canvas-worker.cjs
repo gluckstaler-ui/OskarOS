@@ -208,7 +208,7 @@ function unpack(pack, at) {
 var layersOf = (n) => 1 + (n.children || []).reduce((a, c) => a + layersOf(c), 0);
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "32";
+var PROTO_VERSION = "33";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {
@@ -505,9 +505,12 @@ function buildWidth(cw, opts) {
   const clicks = (F, target, states) => {
     let e;
     const inScreen = (x) => !!x?.to && stateOf.get(x.to).screen !== x.to;
-    for (const s of states) if (s !== F.id && inScreen(edgesFrom.get(s)?.get(target))) {
-      e = edgesFrom.get(s).get(target);
-      break;
+    if (states.includes(F.id)) e = edgesFrom.get(F.id)?.get(target);
+    if (!e) {
+      for (const s of states) if (s !== F.id && inScreen(edgesFrom.get(s)?.get(target))) {
+        e = edgesFrom.get(s).get(target);
+        break;
+      }
     }
     if (!e) e = edgesFrom.get(F.id)?.get(target);
     if (!e) {
@@ -730,7 +733,9 @@ function buildWidth(cw, opts) {
   const setFor = /* @__PURE__ */ new Map(), building = /* @__PURE__ */ new Set();
   const setOf = (F, r) => {
     if (building.has(r.varId)) return void 0;
-    const key = r.varId + "" + r.variants.map((v) => doesInside(F, { children: [v.tree] }, v.states)).join("");
+    const borrowed = F.regions.get(r.id) !== r && !F.parts.includes(r);
+    const statesOf = (v) => borrowed && v === r.variants[0] ? [F.id, ...v.states] : v.states;
+    const key = r.varId + "" + r.variants.map((v) => doesInside(F, { children: [v.tree] }, statesOf(v))).join("");
     if (setFor.has(key)) return setFor.get(key);
     building.add(r.varId);
     const variants = r.variants.map((v) => {
@@ -739,7 +744,7 @@ function buildWidth(cw, opts) {
         n.id = uid();
       });
       const box = { children: [t] };
-      wire(F, box, v.states);
+      wire(F, box, statesOf(v));
       return { props: { State: v.name }, tree: box.children[0], interactions: [] };
     });
     building.delete(r.varId);

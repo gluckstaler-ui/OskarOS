@@ -972,7 +972,10 @@ async function captureData(byIdentity: (id: string) => Element | null, withHandl
     }
   }
   // "1 lead", "4 leads": the words after a list's count, from lists that hold one and lists that hold more
-  const after = (c: CapturedData['computed'][number]) => (byIdentity(c.el)?.textContent || '').replace(/\s+/g, ' ').split(/\d[\d'’.,]*/).pop()!
+  const after = (c: CapturedData['computed'][number]) => {
+    const el = byIdentity(c.el), w = (el?.textContent || '').replace(/\s+/g, ' ').split(/\d[\d'’.,]*/).pop()!, how = el ? getComputedStyle(el).textTransform : ''
+    return how === 'uppercase' ? w.toUpperCase() : how === 'lowercase' ? w.toLowerCase() : w // as it is drawn
+  }
   const words = () => {
     const counts = data.computed.filter((c) => c.kind === 'count' && c.lists.length === 1)
     const read = counts.map((c) => ({ c, n: numberIn(byIdentity(c.el)?.textContent?.trim() || '')?.n, w: after(c) }))

@@ -861,6 +861,15 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     }
     else if (items.every(k => near(cOff(k), cSize - cOff(k) - cLen(k), 1.5)) && !items.every(k => near(cOff(k), 0))) cross = 'CENTER';
     props.counterAxisAlignItems = cross;
+    // what grows fills what is left, in equal parts: children the page let grow unequally (a search field with a
+    // max-width beside a spacer) keep their size but for the largest; where room is left over, nothing fills
+    if (cs.display.includes('flex')) {
+      const main = k => (horizontal ? bx(k).width : bx(k).height), growers = items.filter(k => k._grow > 0);
+      const left = (horizontal ? b.x + b.width - p.r : b.y + b.height - p.b) - e0(items[items.length - 1]);
+      const largest = growers.reduce((m, k) => (!m || main(k) > main(m) ? k : m), null);
+      if (growers.length && !growers.every(k => near(main(k), main(growers[0]), 1))) for (const k of growers) if (k !== largest) k._grow = 0;
+      if (left > 1.5) for (const k of growers) k._grow = 0;
+    }
     const children = items.map((k, i) => {
       const extra = i === 0 ? 0 : (mainAlign === 'SPACE_BETWEEN' ? 0 : spans[i - 1] - gap);
       const off = cross === 'MIN' ? cOff(k) : 0;
