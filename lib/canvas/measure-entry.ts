@@ -15,7 +15,7 @@
 // Built by `npm run build:measure` (esbuild, IIFE). Same-origin only.
 // ============================================================================
 import { drawnFamily } from './walk'
-import { captureWidth } from './interact/capture'
+import { captureWidth, lookWalks } from './interact/capture'
 import { screenHeight } from './interact/screen'
 import { PROTO_VERSION } from './interact/version'
 import { extractDesktop, pageSignals, typeSizes } from './ds-signals'
@@ -81,7 +81,7 @@ async function main() {
       await settle()
       // the page at rest, walked, and what it does (WP-INTERACTIVE-PROTOTYPES): every state walked too
       const cw = await captureWidth(innerWidth, (s) => tell({ progress: `${innerWidth}: ${s}` }))
-      widths.push({ innerWidth, walk: cw.base, type: typeSizes({ h1: 44, h2: 30, body: 16 }), interact: { version: PROTO_VERSION, animations: cw.animations, hovers: cw.hovers, states: cw.states, edges: cw.edges, truncated: cw.truncated } })
+      widths.push({ innerWidth, walk: cw.base, type: typeSizes({ h1: 44, h2: 30, body: 16 }), interact: { version: PROTO_VERSION, animations: cw.animations, hovers: cw.hovers, states: cw.states, edges: cw.edges, truncated: cw.truncated, data: cw.data, timelines: cw.timelines, deck: cw.deck } })
       tell({ progress: `${widths.length} width${widths.length > 1 ? 's' : ''} measured (${innerWidth})` })
     }
     // the stacks drawn with a font installed on the computer: the opener resolves and hands them over
@@ -97,7 +97,7 @@ async function main() {
     for (const w of widths) {
       visit((w.walk.file as any).document)
       const ix = w.interact!
-      for (const st of [...ix.animations.flatMap((a) => a.snapshots.map((s) => s.walk)), ...ix.hovers.map((h) => h.walk), ...ix.states.flatMap((st) => (st.walk ? [st.walk] : []))]) visit(st.file.document)
+      for (const st of [...ix.animations.flatMap((a) => a.snapshots.map((s) => s.walk)), ...ix.hovers.map((h) => h.walk), ...ix.states.flatMap((st) => (st.walk ? [st.walk] : [])), ...lookWalks(ix.data), ...(ix.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)), ...(ix.deck?.slides || []).map((sl) => sl.walk)]) visit(st.file.document)
       for (const v of Object.values(w.walk.runFonts || {})) if (!web.has(v.family)) installedStacks.add(v.family)
     }
     for (const s of [desktop.headingStack, desktop.bodyStack, desktop.monoStack]) if (s && !web.has(drawnFamily(s))) installedStacks.add(s)
@@ -105,9 +105,24 @@ async function main() {
       .filter((f) => f.status === 'loaded')
       .map((f) => ({ family: f.family.replace(/^['"]|['"]$/g, ''), weight: f.weight, style: f.style, stretch: f.stretch }))
     // gzipped: a page's states walked at three widths run to tens of megabytes of very repetitive JSON
+    // the page's own addresses: it was opened through /api/canvas/serve (the hook), its files are where they are
+    const serve = '/api/canvas/serve/'
     const json = JSON.stringify({ jobId: job.jobId, index: job.index, href: location.href, title: document.title, widths, desktop, signals, loadedFonts, installedStacks: [...installedStacks] })
+      .split(location.origin + serve).join(location.origin + '/').split('"' + serve).join('"/')
     const body = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
-    const r = await fetch('/api/canvas/measure', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Oskar-Encoding': 'gzip' }, body })
+    // in parts of at most 8 MB: the server's proxy (proxy.ts) buffers a request body only up to 10 MB and cuts
+    // the rest (a kanban's 150 states at three widths gzip past that); the last part's answer is the answer
+    const PART = 8 << 20, parts = Math.max(1, Math.ceil(body.byteLength / PART)), upload = crypto.randomUUID()
+    let r: Response | null = null
+    for (let i = 0; i < parts; i++) {
+      r = await fetch('/api/canvas/measure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Oskar-Encoding': 'gzip', ...(parts > 1 ? { 'X-Oskar-Upload': upload, 'X-Oskar-Part': `${i}/${parts}` } : {}) },
+        body: body.slice(i * PART, (i + 1) * PART),
+      })
+      if (!r.ok) break
+    }
+    r = r!
     tell(r.ok ? { done: true, installedStacks: [...installedStacks] } : { error: `the server refused the measurement (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}` })
   } catch (e) {
     tell({ error: e instanceof Error ? e.message : String(e) })

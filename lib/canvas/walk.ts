@@ -162,9 +162,12 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
 
   function gradient(s, w, h, tile) {
     const T = tile || { x: 0, y: 0, w, h };
-    const m = s.match(/^linear-gradient\((.*)\)$/s);
+    // repeating-linear-gradient (a hatch, stripes): Figma has no repeating gradient — the period is laid out
+    // again and again along the gradient line, as many stops as it takes
+    const m = s.match(/^(repeating-)?linear-gradient\((.*)\)$/s);
     if (!m) return null;
-    const parts = splitTop(m[1]);
+    const repeating = !!m[1];
+    const parts = splitTop(m[2]);
     let ang = 180;
     const first = parts[0];
     if (/deg$/.test(first)) { ang = parseFloat(first); parts.shift(); }
@@ -175,24 +178,36 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
       if (ang === undefined) return null;
       parts.shift();
     }
-    const stops = [];
+    const t = ang * Math.PI / 180, dx = Math.sin(t), dy = -Math.cos(t);
+    const L = Math.abs(T.w * Math.sin(t)) + Math.abs(T.h * Math.cos(t));
+    // a stop's positions (none, one, or two: "red 0 4px"), in % or px of the gradient line
+    let stops = [];
     for (const p of parts) {
       const c = color(p);
       if (!c) return null;
-      const rest = p.replace(/rgba?\([^)]*\)|color\([^)]*\)/, '').trim();
-      const pm = rest.match(/(-?[\d.]+)%/);
-      stops.push({ c, pos: pm ? parseFloat(pm[1]) / 100 : null });
+      const rest = p.replace(/rgba?\([^)]*\)|color\([^)]*\)|#[0-9a-f]+|^[a-z]+/i, '').trim();
+      const ps = [...rest.matchAll(/(-?[\d.]+)(%|px)?/g)].map((x) => (x[2] === 'px' ? parseFloat(x[1]) / Math.max(L, 1e-6) : x[2] === '%' ? parseFloat(x[1]) / 100 : parseFloat(x[1]) === 0 ? 0 : null)).filter((v) => v !== null);
+      if (!ps.length) stops.push({ c, pos: null });
+      for (const v of ps.slice(0, 2)) stops.push({ c, pos: v });
     }
     if (stops.length < 2) return null;
     if (stops[0].pos === null) stops[0].pos = 0;
-    if (stops[stops.length - 1].pos === null) stops[stops.length - 1].pos = 1;
+    if (stops[stops.length - 1].pos === null) stops[stops.length - 1].pos = repeating ? stops[0].pos + 1 : 1;
     for (let i = 1; i < stops.length - 1; i++) if (stops[i].pos === null) {
       let j = i; while (stops[j].pos === null) j++;
       const a = stops[i - 1].pos, b = stops[j].pos;
       for (let k = i; k < j; k++) stops[k].pos = a + (b - a) * (k - i + 1) / (j - i + 1);
     }
-    const t = ang * Math.PI / 180, dx = Math.sin(t), dy = -Math.cos(t);
-    const L = Math.abs(T.w * Math.sin(t)) + Math.abs(T.h * Math.cos(t));
+    for (let i = 1; i < stops.length; i++) if (stops[i].pos < stops[i - 1].pos) stops[i].pos = stops[i - 1].pos;
+    if (repeating) {
+      const p0 = stops[0].pos, period = stops[stops.length - 1].pos - p0;
+      if (period > 1e-4) {
+        const one = stops.map((st) => ({ c: st.c, pos: st.pos - p0 }));
+        const out = [];
+        for (let k = Math.floor(-p0 / period) - 1; p0 + k * period < 1 && out.length < 4000; k++) for (const st of one) out.push({ c: st.c, pos: p0 + k * period + st.pos });
+        stops = out.filter((st, i, a) => (st.pos >= 0 || (a[i + 1] && a[i + 1].pos > 0)) && (st.pos <= 1 || (a[i - 1] && a[i - 1].pos < 1)));
+      }
+    }
     const cx = T.x + T.w / 2, cy = T.y + T.h / 2;
     const s0 = { x: (cx - dx * L / 2) / w, y: (cy - dy * L / 2) / h }, e0 = { x: (cx + dx * L / 2) / w, y: (cy + dy * L / 2) / h };
     return {
@@ -267,13 +282,19 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
   }
 
   const famCache = {};
+  // the weight the text is drawn at: a variable font's "wght" setting wins over font-weight (a deck's
+  // headings settle from wght 100 to 900 while their font-weight stays 600)
+  function drawnWeight(cs) {
+    const v = /["']wght["']\s+(-?[\d.]+)/.exec(cs.fontVariationSettings || '');
+    return v ? Math.max(1, Math.min(1000, Math.round(parseFloat(v[1])))) : (parseInt(cs.fontWeight, 10) || 400);
+  }
   function family(cs) {
     const k = cs.fontFamily;
     return famCache[k] || (famCache[k] = drawnFamily(k));
   }
   function tstyle(cs) {
     const fam = family(cs);
-    const w = parseInt(cs.fontWeight, 10) || 400;
+    const w = drawnWeight(cs);
     const it = cs.fontStyle === 'italic' || cs.fontStyle.startsWith('oblique');
     fonts[fam + '|' + w + '|' + (it ? 'i' : 'n')] = (fonts[fam + '|' + w + '|' + (it ? 'i' : 'n')] || 0) + 1;
     const fs = px(cs.fontSize);
@@ -373,7 +394,7 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     return { oskar: o };
   };
 
-  const fontKey = s => [s.fontFamily, s.fontWeight, s.fontStyle, s.fontStretch].join('|');
+  const fontKey = s => [s.fontFamily, drawnWeight(s), s.fontStyle, s.fontStretch].join('|');
   function textNode(range, runs, cs, container, owner) {
     const rects = [...range.getClientRects()].filter(r => r.width > 0.5 && r.height > 0.5);
     if (!rects.length) return null;
@@ -619,7 +640,7 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
     const ph = placeholder ? getComputedStyle(el, '::placeholder') : cs;
     const span = document.createElement('span');
     const st = span.style;
-    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontVariant', 'fontFeatureSettings']) st[k] = cs[k];
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontVariant', 'fontFeatureSettings', 'fontVariationSettings']) st[k] = cs[k];
     st.color = ph.color; st.lineHeight = cs.lineHeight === 'normal' ? 'normal' : cs.lineHeight;
     st.position = 'fixed'; st.margin = '0'; st.padding = '0'; st.border = '0'; st.zIndex = '2147483647'; st.pointerEvents = 'none';
     st.whiteSpace = tag === 'textarea' ? 'pre-wrap' : 'pre'; st.overflow = 'hidden';
@@ -662,11 +683,13 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
       }
       const node = { id: id(), name, type: 'RECTANGLE', visible: true, absoluteBoundingBox: box, _z: zrank(cs), _abs: cs.position === 'absolute' || cs.position === 'fixed', _grow: px(cs.flexGrow), pluginData: anchor(el, tag) };
       paint(node, cs, r.width, r.height, el);
-      const src = tag === 'img' ? el.currentSrc : tag === 'video' ? el.poster : '';
+      // a <video> by its own file: FigCraft shows its first frame and plays it (muted, looping) when presented —
+      // an MP4 with H.264, as pages use; its poster where it has no file
+      const src = tag === 'img' ? el.currentSrc : tag === 'video' ? (el.currentSrc || el.src || el.querySelector('source')?.src || el.poster) : '';
       if (src) {
-        // the ORIGINAL file (a <video> by its poster), with its crop and position
+        // the ORIGINAL file, with its crop and position
         const k = key(src); images[k] = src; stats.images++;
-        const iw = tag === 'img' ? el.naturalWidth : 0, ih = tag === 'img' ? el.naturalHeight : 0;
+        const iw = tag === 'img' ? el.naturalWidth : tag === 'video' ? el.videoWidth : 0, ih = tag === 'img' ? el.naturalHeight : tag === 'video' ? el.videoHeight : 0;
         const p = imagePaint(k, cs.objectFit, cs.objectPosition, r.width, r.height, iw, ih);
         node.fills.push(p);
         if (cs.filter && cs.filter !== 'none') imageFilter(cs.filter, node, p);
@@ -753,7 +776,10 @@ export async function walkPage(opts: { level?: number; viewport?: number }): Pro
 
   const root = { id: id(), name: 'Desktop ' + W, type: 'FRAME', visible: true, absoluteBoundingBox: { x: 0, y: 0, width: W, height: H }, clipsContent: true, children: [], strokes: [], effects: [] };
   const hb = color(getComputedStyle(document.documentElement).backgroundColor), bb = color(getComputedStyle(document.body).backgroundColor);
-  root.fills = [solid(hb && hb.a > 0 ? hb : bb && bb.a > 0 ? bb : { r: 1, g: 1, b: 1, a: 1 })];
+  // the browser lays the page's background over white (a body of rgba(0,0,0,.88) shows near-black, not the
+  // canvas grey behind a see-through frame)
+  const pageBg = hb && hb.a > 0 ? hb : bb && bb.a > 0 ? bb : { r: 1, g: 1, b: 1, a: 1 };
+  root.fills = [solid({ r: pageBg.r * pageBg.a + (1 - pageBg.a), g: pageBg.g * pageBg.a + (1 - pageBg.a), b: pageBg.b * pageBg.a + (1 - pageBg.a), a: 1 })];
   const body = element(document.body);
   if (body) root.children.push(body);
   if (L2 && body && body.layoutMode === 'VERTICAL') {

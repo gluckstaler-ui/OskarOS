@@ -86,7 +86,59 @@ Everything else in both folders is these apps in other packagings, themes or ver
   Local FigCraft branch `oskar-dev-base` in craft/.upstream/figcraft (07d6e9dd = the 5 patches, then WIP
   commits); dev editor build: scratchpad `ix/dev-editor.sh` (fast profile, own target dir) served to the test
   browser only (`ix/devserve.cjs`, DEV=1) — Ralph's public/__figcraft__ untouched.
-- NEXT: patch → port to the pin the nightly moves to, then into patches/ + a real build; verification harness
-  (same mouse script on the HTML and in Present, region screenshots compared); exemplar 2 (index.html: state
-  changes need restore between captures), exemplar 3 (kanban: drop targets + typing patches).
-- Not deployed to the hub yet (its player is unpatched).
+- 2 Dec 00:30–01:20 — stage 2/3 (16a1d1d, b218a2f): clicks explore a STATE GRAPH (BFS depth 3, 150 states; React state set back
+  through its own setters; clock frozen; no rAF waits: 80 s → 2.5 s per width; measuring window at the device's
+  height per width, lib/canvas/interact/screen.ts, so 100vh apps lay out as they play). Model: ONE screen per
+  width; every element a state changes on its own is a REGION (nested allowed; an outer region's variants are
+  told apart by what its inner regions don't cover) = component set with a variant per look, its instance's
+  State bound to a string variable; a click = Set variable for each region whose variant differs between the
+  state it was captured in and the one it leads to (works from any state); whole-page changes stay frames.
+  Overview: 1 screen + 40 regions/variables per width; rows, triage cards, OPEN verified side by side.
+- Player patch additions: Set variable animates the instances it re-variants (per instance); interaction-level
+  `transition` read by the REST importer (Figma's format has none for Set variable); a variant-only hover no
+  longer swallows a click in the same frame.
+- FigCraft port (2 Dec 01:40, 0810a3e): all Oskar patches rebased onto upstream 4281078 (z-host-libraries-catalog
+  had 2 conflicts: library.add's doc string; relate_links now writes `path` itself → the virtual-path exclusion
+  moved into the new logic), player patch → patches/z-proto-player.patch; krilla rev → d45308b; update-check.cjs
+  finds the browser like lib/cli-paths.ts (puppeteer 25.19's Chrome 158 isn't in the Mac's cache), counts each
+  width's screen across canvas pages (document.inspect allPages) and no longer clicks the removed font gate.
+  `craft/update.sh figcraft 4281078` → 9/9, kept.
+- Live data (2 Dec 02:00–, PROTO_VERSION 10): the capture records the kanban's data — 20 draggable cards, 4
+  drop lists (verified by one real drop), the order the page keeps its lists in (every card dropped on every
+  other list once; ranks = a topological order of what sorts before what — the kanban sorts by due date),
+  counts and sums of the lists (and whether each follows the search filter: column headers do, the top totals
+  don't), the text fields (placeholder, colour, which items the search filters). The builder marks them as
+  pluginData `oskar.drag` (rank) / `dropList` / `computed` / `input` / `filter`. Player module
+  `present/data.rs` (in z-proto-player): lift on press+move (ghost under the pointer, the card faded in place),
+  drop by rank (else before the card below the pointer), typing with caret, filter, counts/sums recomputed.
+  The board is one component with a variant per opened card, so a card lives once per variant: every edit goes
+  to the layers that are the document's own in every variant and on the screen (never instance copies), then
+  instances sync — the dropped card stays dropped whichever variant shows next.
+- Harness trap: headless Chromium's measuring popup must have NO emulated viewport (puppeteer
+  `defaultViewport: null`), else `resizeTo` is pinned and only one width is measured; a measurement with the
+  current PROTO_VERSION is reused even if it has one width (delete its cache file to measure again).
+- Nightly 2 Dec: hub — FigCraft failed on the old z-host patch (now ported), PhotoCraft → 3f695b6; Mac — the
+  Consular (agy) couldn't reach 127.0.0.1:3000 or ~/backups/crm from its sandbox, so no update ran.
+- Known gaps: emoji (FigCraft can draw sbix/COLR via fallback faces; needs a subset of Apple Color Emoji
+  in figma/fonts — no font subsetter in Node yet); kanban drag/drop + typing (player features to build);
+  lead-detail variants differ only in text (merge into one variant with text variables to shrink files);
+  links (<a href>) to the other pages aren't captured yet.
+- Decks (2 Dec 03:00–03:50, Ralph: "the slide deck is an absolute must … in figma interactivities are delivered with
+  frames and jumping from one frame to the next"): a page with a <deck-stage> becomes ONE canvas page "Deck" with a
+  frame per slide at the deck's authored size (1920×1080, `noscale`), side by side, named "NN <data-label>"; every
+  frame has the deck's own keys (→ Space PageDown next, ← PageUp back, Home, End, 1–9) and a click to advance.
+  Capture: the deck's own goTo(i), the slide's entry run on the virtual clock (4 s), finite animations finished, the
+  slide walked. vibe-9 (16), vibe-10 (18), vibe-11 (19), vibe-12 (19 frames) convert; keys verified in Present.
+  Walk fixes found on the way: repeating-linear-gradient (hatches) unrolled into stops; <video> by its own MP4
+  (FigCraft plays it); the DRAWN weight (font-variation-settings "wght" beats font-weight: the deck's headings
+  settle to 900 while font-weight says 600); the page background laid over white (rgba body ≠ grey canvas);
+  a system-UI stack named by its first family the server has. FigCraft patch: key codes 33–36 (PageUp/Down,
+  End, Home) in the REST importer.
+- Hook (lib/canvas/interact/hook.ts → public/__canvas__/hook.js): measured pages open through
+  /api/canvas/serve/<path> with the hook first in <head> — plain addEventListener listeners, a virtual clock
+  (timers, rAF, performance.now, Date), the page's AudioContext redirected into an OfflineAudioContext and
+  <audio> play/pause noted → one WAV. Cinematic timelines (compaction.html: 402 beats over 53.6 s + 54.6 s of
+  sound) capture and build as beat frames chained by After delay; parked as nice-to-have (Ralph) — the beat
+  frames are too many (40 MB), canvas particles not yet a video, the copy didn't start from the Intro.
+- Big measurements upload in ≤ 8 MB parts (proxy.ts buffers request bodies only up to 10 MB).
+- Not deployed to the hub yet.

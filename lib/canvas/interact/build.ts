@@ -10,6 +10,7 @@
 // Layers are matched across the captured states by their identity (pluginData.oskar.id): every variant
 // names its layers alike, so Smart animate matches them.
 // ============================================================================
+import type { CapturedDeck } from './capture'
 import type { CapturedAnimation, CapturedEdge, CapturedHover, CapturedWidth } from './capture'
 
 type N = Record<string, any>
@@ -57,7 +58,7 @@ interface Behaviour { target: string; hover?: CapturedHover; anims: CapturedAnim
 export interface BuiltPage { canvas: N; components: Record<string, N>; componentSets: Record<string, N>; variables: N[] }
 
 /** One width's captured page → its canvas page: the screen, the component sets beside it, the overlays. */
-export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => string; pageId: string; collection: string; mode: string }): BuiltPage {
+export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => string; pageId: string; collection: string; mode: string; sound?: string }): BuiltPage {
   const { uid } = opts
   const base = clone((cw.base as any).document.children[0].children[0]) as N
   const rawBase = clone(base) // the page at rest as walked
@@ -141,6 +142,54 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
       r.of.set(st.id, v.name)
     }
     if (r.variants.length >= 2) regionOf.set(g, r)
+  }
+  // Looks the live data shows under a condition (the player's overlay picks them): an item as the page draws
+  // it in another list (a lead card in its stage's colours), a field with the focus. Each is a variant of the
+  // element's component — a region, made for an element without one (its look is the same in every state
+  // then) — and the element is marked with which variant shows when: pluginData oskar.looks
+  // {in: {<list>: <variant>}, focus: <variant>}.
+  const looksOf = new Map<string, { in: Record<string, string>; focus?: string }>()
+  if (cw.data) {
+    const extra = new Map<string, { name: string; tree: N }[]>()
+    const add = (g: string, name: string, tree: N) => {
+      const slot = restIndex.get(g)
+      if (!slot) return null
+      const t = clone(tree)
+      shift(t, slot.absoluteBoundingBox.x - t.absoluteBoundingBox.x, slot.absoluteBoundingBox.y - t.absoluteBoundingBox.y)
+      const list = extra.get(g) || (extra.set(g, []), extra.get(g)!)
+      list.push({ name, tree: t })
+      return name
+    }
+    const listName = (l: string, k: number) => l.match(/\[([^\]]+)\]/g)?.pop()?.slice(1, -1) || `list ${k + 1}`
+    for (const [item, byList] of Object.entries(cw.data.drag.looks || {})) {
+      for (const [list, look] of Object.entries(byList)) {
+        // walked where it was dropped: its layers named as where it stands at rest (fields are found by path)
+        const tree = clone(look.walk.file.document as N)
+        each(tree, (n) => { const id = idOf(n); if (id && id.startsWith(look.at)) n.pluginData.oskar.id = item + id.slice(look.at.length) })
+        const name = add(item, `In ${listName(list, cw.data.drag.zones.findIndex((z) => z.list === list))}`, tree)
+        if (name) { const m = looksOf.get(item) || { in: {} }; m.in[list] = name; looksOf.set(item, m) }
+      }
+    }
+    for (const i of cw.data.inputs) {
+      if (!i.focus || !add(i.el, 'Focus', i.focus.file.document as N)) continue
+      looksOf.set(i.el, { ...(looksOf.get(i.el) || { in: {} }), focus: 'Focus' })
+    }
+    for (const [g, looks] of extra) {
+      let r = regionOf.get(g)
+      if (!r) {
+        r = { id: g, varId: `VariableID:${uid()}`, name: `${restIndex.get(g)!.name} · ${W}`, variants: [{ name: 'Rest', tree: clone(restIndex.get(g)!), states: [] }], of: new Map() }
+        regionOf.set(g, r)
+      }
+      const used = new Set(r.variants.map((v) => v.name))
+      for (const l of looks) {
+        let name = l.name
+        for (let k = 2; used.has(name); k++) name = `${l.name} ${k}`
+        used.add(name)
+        const m = looksOf.get(g)
+        if (m && name !== l.name) { for (const [k, v] of Object.entries(m.in)) if (v === l.name) m.in[k] = name; if (m.focus === l.name) m.focus = name }
+        r.variants.push({ name, tree: l.tree, states: [] })
+      }
+    }
   }
   const regionAt = (id: string) => regionOf.get(id)
   const insideRegion = (id: string) => [...regionOf.keys()].find((g) => id === g || id.startsWith(g + '/'))
@@ -391,12 +440,72 @@ export function buildWidth(cw: CapturedWidth, opts: { title: string; uid: () => 
     componentize(f, [st.id], atRest)
     frames.push(f)
   })
+  // timelines (a click that sets the page going in time — a cinematic): a frame per beat, in a row below the
+  // screen, each handing over to the next once its time is up — with Smart animate over the beat's real
+  // duration where something moved in between, as a cut where the page only changed. A click on the trigger
+  // in the screen starts it; the first beat carries the soundtrack (oskar.sound, the player plays it).
+  for (const tl of cw.timelines || []) {
+    const ids = tl.beats.map(() => uid())
+    const y0 = screen.absoluteBoundingBox.y + screen.absoluteBoundingBox.height + 400
+    tl.beats.forEach((b, k) => {
+      const f = clone(b.walk.file.document as N)
+      each(f, (n) => { n.id = uid() })
+      f.id = ids[k]
+      f.name = `${screenName} · ${(b.at / 1000).toFixed(2)} s`
+      shift(f, k * (W + 200) - f.absoluteBoundingBox.x, y0 - f.absoluteBoundingBox.y)
+      const next = tl.beats[k + 1]
+      if (next) {
+        const gap = Math.max(1, next.at - b.at)
+        const motion = next.moving || b.moving
+        f.interactions = [{ trigger: afterDelay(motion ? 1 : gap), actions: [{ type: 'NODE', destinationId: ids[k + 1], navigation: 'NAVIGATE', transition: motion ? smart(gap, 'linear') : null, preserveScrollPosition: false }] }]
+      }
+      if (k === 0 && opts.sound) f.pluginData = { ...(f.pluginData || {}), oskar: { ...(f.pluginData?.oskar || {}), sound: opts.sound } }
+      frames.push(f)
+    })
+    // the trigger works from the first moment: on the screen and on the Intro that plays its entries
+    for (const f of [screen, ...(intro ? [intro] : [])]) {
+      const trig = find(f, tl.trigger)
+      if (trig && ids.length) trig.interactions = [...(trig.interactions || []), { trigger: { type: 'ON_CLICK' }, actions: [{ type: 'NODE', destinationId: ids[0], navigation: 'NAVIGATE', transition: null, preserveScrollPosition: false }] }]
+    }
+  }
   if (intro) {
     each(intro, (k) => { k.id = uid() })
     componentize(intro, ['s0'], (t) => startVariant.get(t)!)
     intro.name = `${screenName} · Intro`
     shift(intro, -(W + 200), 0)
     intro.interactions = [{ trigger: afterDelay(introMs + 50), actions: [{ type: 'NODE', destinationId: screen.id, navigation: 'NAVIGATE', transition: null, preserveScrollPosition: false }] }]
+  }
+
+  // live data (WP-INTERACTIVE-PROTOTYPES, kanban), for the player (Oskar's patch) to keep live: what can be
+  // dragged into which list, numbers that count or sum lists, text fields and the items they filter. Marked
+  // on the layers as pluginData.oskar.*; lists and fields go by the walk's identities (oskar.id).
+  const data = cw.data
+  if (data) {
+    const items = new Set(data.drag.items)
+    const zoneList = new Map(data.drag.zones.map((z) => [z.zone, z.list]))
+    const computedAt = new Map<string, N[]>()
+    for (const c of data.computed) computedAt.set(c.el, [...(computedAt.get(c.el) || []), c])
+    const inputAt = new Map(data.inputs.map((i) => [i.el, i]))
+    const filterOf = new Map<string, { input: string; text: string }>()
+    for (const i of data.inputs) for (const [item, text] of Object.entries(i.filters?.items || {})) filterOf.set(item, { input: i.el, text })
+    const rgb = (c: string) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = '1'] = m[1].split(/[ ,/]+/).filter(Boolean); return { r: +r / 255, g: +g / 255, b: +b / 255, a: +a } }
+    const mark = (n: N, k: string, v: string) => { n.pluginData = { ...(n.pluginData || {}), oskar: { ...(n.pluginData?.oskar || {}), [k]: v } } }
+    const texts = (n: N) => (n.children || []).filter((c: N) => c.type === 'TEXT')
+    for (const root of [screen, ...frames, ...(intro ? [intro] : []), ...sets]) each(root, (n) => {
+      const id = idOf(n)
+      if (!id) return
+      if (items.has(id)) mark(n, 'drag', String(data.drag.rank?.[id] ?? ''))
+      if (zoneList.has(id)) mark(n, 'dropList', zoneList.get(id)!)
+      const f = filterOf.get(id)
+      if (f) mark(n, 'filter', JSON.stringify(f))
+      for (const c of computedAt.get(id) || []) {
+        const t = texts(n)[Math.min(c.text, texts(n).length - 1)]
+        if (t) mark(t, 'computed', JSON.stringify({ kind: c.kind, lists: c.lists, field: c.field, sep: c.format.sep, shown: !!c.shown }))
+      }
+      if (looksOf.has(id)) mark(n, 'looks', JSON.stringify(looksOf.get(id)))
+      const inp = inputAt.get(id)
+      if (inp) { const t = texts(n)[0]; if (t) mark(t, 'input', JSON.stringify({ key: inp.el, placeholder: inp.placeholder, color: rgb(inp.color) })) }
+    })
   }
 
   // overlays below the screen
@@ -458,7 +567,46 @@ function alertFrame(kind: 'alert' | 'confirm', message: string, uid: () => strin
 }
 
 /** Every width of a captured page → one prototyped file: a canvas page per width. */
-export function buildPrototype(title: string, widths: CapturedWidth[]): N {
+/** A slide deck as Figma keeps one: a frame per slide at the deck's size, side by side; on every slide the deck's
+ *  keys (→ Space PageDown: next, ← PageUp: back, Home, End, 1–9) and a click go to the slide they name. */
+function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
+  const ids = deck.slides.map(() => uid())
+  const go = (k: number) => ({ type: 'NODE', destinationId: ids[Math.max(0, Math.min(ids.length - 1, k))], navigation: 'NAVIGATE', transition: null, preserveScrollPosition: false })
+  const key = (codes: number[], k: number) => ({ trigger: { type: 'ON_KEY_DOWN', device: 'KEYBOARD', keyCodes: codes }, actions: [go(k)] })
+  const frames = deck.slides.map((sl, i) => {
+    const f = clone(sl.walk.file.document as N)
+    each(f, (n) => { n.id = uid() })
+    f.id = ids[i]
+    f.type = 'FRAME'
+    f.name = `${String(i + 1).padStart(2, '0')} ${sl.label}`
+    shift(f, i * (deck.width + 200) - f.absoluteBoundingBox.x, -f.absoluteBoundingBox.y)
+    f.absoluteBoundingBox.width = deck.width
+    f.absoluteBoundingBox.height = deck.height
+    f.clipsContent = true
+    f.visible = true
+    f.opacity = 1
+    const ix: N[] = []
+    if (i < ids.length - 1) ix.push(key([39], i + 1), key([32], i + 1), key([34], i + 1), { trigger: { type: 'ON_CLICK' }, actions: [go(i + 1)] })
+    if (i > 0) ix.push(key([37], i - 1), key([33], i - 1), key([36], 0))
+    if (i < ids.length - 1) ix.push(key([35], ids.length - 1))
+    for (let d = 1; d <= Math.min(9, ids.length); d++) if (d - 1 !== i) ix.push(key([48 + d], d - 1))
+    f.interactions = ix
+    return f
+  })
+  return {
+    name: title,
+    document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: [{
+      id: '0:1', name: 'Deck', type: 'CANVAS', backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 }, children: frames,
+      flowStartingPoints: [{ nodeId: ids[0], name: title }], prototypeStartNodeID: ids[0],
+      prototypeDevice: { type: 'CUSTOM', size: { width: deck.width, height: deck.height }, rotation: 'NONE' },
+    }] },
+    components: {}, componentSets: {}, styles: {}, schemaVersion: 0,
+  }
+}
+
+export function buildPrototype(title: string, widths: CapturedWidth[], sound?: string): N {
+  const deck = widths.find((w) => w.deck)?.deck
+  if (deck) { let k = 0; return buildDeck(title, deck, () => `9000:${++k}`) }
   let n = 0
   const uid = () => `9000:${++n}` // the walks' ids are <walk>:<n> with small walk numbers
   const components: Record<string, N> = {}
@@ -466,7 +614,7 @@ export function buildPrototype(title: string, widths: CapturedWidth[]): N {
   const collection = 'VariableCollectionId:9000:0', mode = '9000:0'
   const variables: N[] = []
   const canvases = widths.map((cw, i) => {
-    const b = buildWidth(cw, { title, uid, pageId: `0:${i + 1}`, collection, mode })
+    const b = buildWidth(cw, { title, uid, pageId: `0:${i + 1}`, collection, mode, sound })
     Object.assign(components, b.components)
     Object.assign(componentSets, b.componentSets)
     variables.push(...b.variables)

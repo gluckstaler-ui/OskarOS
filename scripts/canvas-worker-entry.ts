@@ -28,7 +28,7 @@ import { matchFace, faceFiles, parseCssImports, parseFontFaces, type FontFace } 
 import { parseCopy, topFrames, type CopyDoc, type CopyNode } from '../lib/canvas/copy'
 import type { InstalledFace, PageMeasure } from '../lib/canvas/measure-types'
 import { buildPrototype, PROTO_VERSION } from '../lib/canvas/interact/build'
-import type { CapturedWidth } from '../lib/canvas/interact/capture'
+import { lookWalks, type CapturedWidth } from '../lib/canvas/interact/capture'
 import sharp from 'sharp'
 
 export interface CanvasJob {
@@ -634,6 +634,9 @@ async function main() {
           ...mw.interact.animations.flatMap(a => a.snapshots.map(sn => sn.walk)),
           ...mw.interact.hovers.map(hv => hv.walk),
           ...mw.interact.states.flatMap(st => (st.walk ? [st.walk] : [])),
+          ...lookWalks(mw.interact.data),
+          ...(mw.interact.timelines || []).flatMap(t => t.beats.map(b => b.walk)),
+          ...(mw.interact.deck?.slides || []).map(sl => sl.walk),
         ] as any[]
         for (const st of states) {
           await takeWalk(st, st.file.document as Node, `w${width}-s${++k}`)
@@ -785,8 +788,17 @@ async function main() {
   const canvases = multi
     ? walked.map((w, pi) => ({ id: `0:${pi + 1}`, name: `${w.page}${w.title ? ` — ${w.title}` : ''}`, type: 'CANVAS', backgroundColor: canvasBg, children: w.roots }))
     : [{ id: '0:1', name: title, type: 'CANVAS', backgroundColor: canvasBg, children: roots }]
+  // a timeline's soundtrack (WP-INTERACTIVE-PROTOTYPES, cinematics): one WAV beside the copy, played by the
+  // prototype from the timeline's first beat (the same sound at every width)
+  let sound: string | undefined
+  const track = captured.flatMap(c => c.timelines || []).find(t => t.sound)?.sound
+  if (track && job.out.startsWith(job.publicRoot + '/')) {
+    const wav = job.out.replace(/\.figcraft$/, '.sound.wav')
+    writeFileSync(wav, Buffer.from(track.wav, 'base64'))
+    sound = '/' + wav.slice(job.publicRoot.length + 1).split('/').map(encodeURIComponent).join('/')
+  }
   const file = proto
-    ? buildPrototype(title, captured)
+    ? buildPrototype(title, captured, sound)
     : { name: multi ? `${title} — site` : title, document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 }
 
   const imported: Uint8Array = design.import_page(JSON.stringify(file), images)

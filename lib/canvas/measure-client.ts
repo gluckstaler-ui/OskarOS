@@ -76,7 +76,10 @@ export async function runMeasure(req: MeasureRequest, onProgress?: (s: string) =
       onProgress?.(`Measuring ${p.page}${req.pages.length > 1 ? ` (${index + 1} of ${req.pages.length})` : ''}…`)
       // this tab's own origin: the server may name the page by another address of the same app
       const u = new URL(p.url, location.href)
-      const target = new URL(u.pathname + u.search, location.origin)
+      // a page file opens through /api/canvas/serve: the same page with Oskar's hook first in its <head>
+      // (lib/canvas/interact/hook.ts — its listeners, clock and sound for the capture)
+      const path = /\.html?$/i.test(u.pathname) ? `/api/canvas/serve${u.pathname}` : u.pathname
+      const target = new URL(path + u.search, location.origin)
       target.searchParams.set('measure', req.jobId)
       try { w.resizeTo(req.widths[0] + (w.outerWidth - w.innerWidth), w.outerHeight) } catch { /* the window keeps its size */ }
       w.location.href = target.href
@@ -146,8 +149,10 @@ function nameInstalled(req: MeasureRequest, doc: Document, stacks: string[], fam
       const target = sig(stack)
       fam = available.find((f) => sig(`"${f}"`) === target) ?? null
     }
-    if (!fam) throw new Error(`${req.label}: couldn't tell which installed font the browser draws "${stack}" with.`)
-    out[stack] = fam
+    // the system's own UI face (-apple-system, system-ui) has no file the server lists: the stack's first named
+    // family the server has stands in (Helvetica Neue for SF) — one face can't stop a page from opening
+    fam ??= splitStack(stack).map((f) => known.get(f.toLowerCase())).find(Boolean) ?? null
+    if (fam) out[stack] = fam
   }
   return out
 }
