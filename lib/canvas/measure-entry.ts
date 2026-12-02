@@ -74,14 +74,17 @@ async function main() {
     const desktop = extractDesktop()
     const signals = pageSignals()
     const widths: MeasuredWidth[] = []
-    for (const w of job.widths) {
+    // a page that says it is N px wide (<meta name="viewport" content="width=1600">) is that wide on a tablet and
+    // a phone too: it has one layout
+    const fixed = /(?:^|[\s,;])width\s*=\s*(\d+)/i.exec(document.querySelector('meta[name="viewport" i]')?.getAttribute('content') || '')
+    for (const w of fixed ? job.widths.filter((x, i) => i === 0 || x >= Number(fixed[1])) : job.widths) {
       await resizeContent(w)
       const innerWidth = window.innerWidth
       if (widths.some((m) => Math.abs(m.innerWidth - innerWidth) < 8)) continue // the window couldn't get there
       await settle()
       // the page at rest, walked, and what it does (WP-INTERACTIVE-PROTOTYPES): every state walked too
       const cw = await captureWidth(innerWidth, (s) => tell({ progress: `${innerWidth}: ${s}` }))
-      widths.push({ innerWidth, walk: cw.base, type: typeSizes({ h1: 44, h2: 30, body: 16 }), interact: { version: PROTO_VERSION, animations: cw.animations, hovers: cw.hovers, states: cw.states, edges: cw.edges, truncated: cw.truncated, data: cw.data, timelines: cw.timelines, deck: cw.deck } })
+      widths.push({ innerWidth, walk: cw.base, type: typeSizes({ h1: 44, h2: 30, body: 16 }), interact: { version: PROTO_VERSION, animations: cw.animations, hovers: cw.hovers, states: cw.states, edges: cw.edges, truncated: cw.truncated, data: cw.data, timelines: cw.timelines, deck: cw.deck, pack: cw.pack, restAt: cw.restAt } })
       tell({ progress: `${widths.length} width${widths.length > 1 ? 's' : ''} measured (${innerWidth})` })
     }
     // the stacks drawn with a font installed on the computer: the opener resolves and hands them over
@@ -98,7 +101,8 @@ async function main() {
       visit((w.walk.file as any).document)
       const ix = w.interact!
       for (const st of [...ix.animations.flatMap((a) => a.snapshots.map((s) => s.walk)), ...ix.hovers.map((h) => h.walk), ...ix.states.flatMap((st) => (st.walk ? [st.walk] : [])), ...lookWalks(ix.data), ...(ix.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)), ...(ix.deck?.slides || []).map((sl) => sl.walk)]) visit(st.file.document)
-      for (const v of Object.values(w.walk.runFonts || {})) if (!web.has(v.family)) installedStacks.add(v.family)
+      for (const [n] of ix.pack?.nodes || []) visit(n)
+      for (const v of Object.values({ ...(w.walk.runFonts || {}), ...(ix.pack?.runFonts || {}) }) as { family: string }[]) if (!web.has(v.family)) installedStacks.add(v.family)
     }
     for (const s of [desktop.headingStack, desktop.bodyStack, desktop.monoStack]) if (s && !web.has(drawnFamily(s))) installedStacks.add(s)
     const loadedFonts = Array.from(document.fonts)

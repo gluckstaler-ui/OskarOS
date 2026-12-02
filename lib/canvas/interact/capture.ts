@@ -14,6 +14,7 @@
 // @ts-nocheck — browser-side code
 
 import { walkPage } from '../walk'
+import { Packer, layersOf, type Pack, type WalkRef } from './pack'
 
 /** A walk of one state: the whole page (`document` = the page frame) or one element's subtree
  *  (`document` = that element), with what its layers need (images, SVG markup, run fonts). */
@@ -26,14 +27,20 @@ export interface CapturedAnimation {
   timing: Timing
   keyframes: { offset: number; easing: string; props: Record<string, string> }[]
   snapshots: { offset: number; walk: StateWalk }[] // the animated element walked at that offset
+  at?: WalkRef // the element at rest where it animates (its look and place)
 }
-export interface CapturedHover { target: string; walk: StateWalk; transition: { duration: number; easing: string } | null }
-/** A state of the page a click leads to (the first is the page at rest): the whole page walked. */
-/** `roots`: the elements that changed on their own (outermost), whose subtrees `walk` holds as the children of
- *  its document; none: `walk` holds the whole page. */
-export interface CapturedState { id: string; walk: StateWalk | null; path: string[]; explored?: string[]; roots?: string[] | null }
-/** A click on `target` in state `from`: the state it leads to, or what it calls instead. */
-export interface CapturedEdge { from: string; target: string; to?: string; call?: { alert?: string; confirm?: string; open?: string }; transition: { duration: number; easing: string } | null }
+/** `at`: the element where it was hovered (its look — its entry in the pack — and place): elsewhere it hovers so only
+ *  while it looks so. */
+export interface CapturedHover { target: string; at?: WalkRef; walk: StateWalk; transition: { duration: number; easing: string } | null }
+/** A state of the page a click leads to (the first is the page at rest). `screen`: the screen it belongs to —
+ *  itself when it is a screen of its own (a lead opened, another tab: `walk` holds the whole page, a frame in
+ *  Figma), else the screen it changes a small part of (a status button pressed): `walk` holds the elements that
+ *  changed (`roots`, outermost) as its document's children. `targets`: what can be clicked there. */
+export interface CapturedState { id: string; screen: string; walk: StateWalk | null; path: string[]; explored?: string[]; targets?: string[]; roots?: string[] | null; /** a panel over the whole window: what's behind it can't be clicked */ modal?: string }
+/** A click on `target` in state `from`: the state it leads to, or what it calls instead. `shared`: it changes only parts
+ *  that look the same on another screen, where it was captured (a chat box beside whatever lead is open): `to` is the
+ *  state there, its changed parts are this screen's too. */
+export interface CapturedEdge { from: string; target: string; to?: string; shared?: boolean; call?: { alert?: string; confirm?: string; open?: string }; transition: { duration: number; easing: string } | null }
 /** Data the page keeps live rather than as states (WP-INTERACTIVE-PROTOTYPES, kanban): what can be dragged where,
  *  numbers that count or sum a list, text fields and the lists they filter. Element identities throughout. */
 export interface CapturedData {
@@ -56,7 +63,7 @@ export interface CapturedTimeline { trigger: string; beats: { at: number; moving
 /** A slide deck (a <deck-stage>): every slide walked at the deck's authored size, as the deck shows it once its
  *  entry has run. In Figma a deck is its slides: one frame each, side by side, the keys going from one to the next. */
 export interface CapturedDeck { width: number; height: number; slides: { label: string; id: string; walk: StateWalk }[] }
-export interface CapturedInteractions { version?: string; animations: CapturedAnimation[]; hovers: CapturedHover[]; states: CapturedState[]; edges: CapturedEdge[]; truncated?: boolean; data?: CapturedData; timelines?: CapturedTimeline[]; deck?: CapturedDeck }
+export interface CapturedInteractions { version?: string; animations: CapturedAnimation[]; hovers: CapturedHover[]; states: CapturedState[]; edges: CapturedEdge[]; truncated?: boolean; data?: CapturedData; timelines?: CapturedTimeline[]; deck?: CapturedDeck; pack?: Pack; restAt?: WalkRef }
 export interface CapturedWidth extends CapturedInteractions { width: number; base: any }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -73,7 +80,7 @@ const propsOf = (el: Element) => {
 // ── React's state: recorded before a trigger, set back after it, so every trigger starts from the
 // same page (no reload). Each function component's useState/useReducer hooks are set back through
 // their own dispatch; a class component through setState.
-type Saved = { set: (v: unknown) => void; value: unknown; read: () => unknown }[]
+type Saved = { set: (v: unknown) => void; value: unknown; read: () => unknown }[] & { store?: [string, string][][] }
 function reactRoots(): any[] {
   const roots: any[] = []
   for (const el of document.querySelectorAll('*')) {
@@ -84,6 +91,9 @@ function reactRoots(): any[] {
 }
 export function saveReactState(): Saved {
   const out: Saved = []
+  // what the page keeps in the browser belongs to the state too (a dismissed card, the density) — and to the person
+  // whose browser this is: the capture leaves it as it was
+  out.store = [localStorage, sessionStorage].map((st) => Object.keys(st).map((k) => [k, st.getItem(k)!] as [string, string]))
   const seen = new Set<any>()
   const visit = (f: any) => {
     for (; f; f = f.sibling) {
@@ -95,7 +105,7 @@ export function saveReactState(): Saved {
             const q = h.queue
             if (q && typeof q.dispatch === 'function' && 'lastRenderedState' in q) {
               const hook = h, fiber = f
-              out.push({ set: q.dispatch, value: hook.memoizedState, read: () => currentHook(fiber, hook) })
+              out.push({ set: q.dispatch, value: currentHook(fiber, hook), read: () => currentHook(fiber, hook) })
             }
           }
         } else if (f.tag === 1 && f.stateNode && typeof f.stateNode.setState === 'function') {
@@ -106,7 +116,9 @@ export function saveReactState(): Saved {
       if (f.child) visit(f.child)
     }
   }
-  for (const r of reactRoots()) visit(r.current ? r.current : r)
+  // React keeps two trees and swaps them at every render; the container holds on to the first one it made. The
+  // live one is the root's `current` (reading the other gave a state back as it was one render ago).
+  for (const r of reactRoots()) visit(r.stateNode?.current || r.current || r)
   return out
 }
 /** A hook's value now (the fiber pair swaps on every render: read the queue's last rendered state). */
@@ -117,6 +129,12 @@ export async function restoreReactState(saved: Saved) {
   for (const s of saved) if (!Object.is(s.read(), s.value)) s.set(() => s.value)
   await frames()
   await frames()
+  // after the page's own effects have written theirs
+  ;[localStorage, sessionStorage].forEach((st, i) => {
+    const was = new Map(saved.store?.[i] || [])
+    for (const k of Object.keys(st)) if (!was.has(k)) st.removeItem(k)
+    for (const [k, v] of was) if (st.getItem(k) !== v) st.setItem(k, v)
+  })
 }
 
 /** The identity the walk gives an element (same rule as walk.ts: tag + React key, else place among same-tag siblings). */
@@ -193,10 +211,11 @@ function changedRoots(page: any, rest: Map<string, string>): string[] | null {
   return roots
 }
 
-/** One state: the element `target`'s subtree (or, with `restLooks`, the elements that changed on their
- *  own, else the whole page frame), with what its layers use. */
-async function walkState(width: number, target: string | null, restLooks?: Map<string, string>): Promise<StateWalk & { roots?: string[] | null }> {
-  const r: any = await walkFull(width)
+/** One state: the element `target`'s subtree (or, with a screen's `looks`, the elements that changed on their
+ *  own when they are a small part of the page, else the whole page frame), with what its layers use. */
+async function walkState(width: number, target: string | null, looks?: Map<string, string>): Promise<StateWalk & { roots?: string[] | null; page?: any }> {
+  const one = target ? [...document.querySelectorAll('*')].find((e) => identity(e) === target) : null
+  const r: any = one ? await walkPage({ level: 2, viewport: width, root: one }) : await walkFull(width)
   const page = r.file.document.children[0].children[0]
   const byId = new Map<string, any>()
   const index = (n: any) => { const id = n.pluginData?.oskar?.id; if (id) byId.set(id, n); (n.children || []).forEach(index) }
@@ -204,7 +223,12 @@ async function walkState(width: number, target: string | null, restLooks?: Map<s
   let roots: string[] | null = null
   let doc: any
   if (target) doc = byId.get(target)
-  else if (restLooks && (roots = changedRoots(page, restLooks))) doc = { type: 'FRAME', name: 'changed', children: roots.map((id) => byId.get(id)) }
+  else if (looks && (roots = changedRoots(page, looks))) {
+    const part = roots.map((id) => byId.get(id))
+    // more than a part of the page: a screen of its own
+    if (part.reduce((a, n) => a + layersOf(n), 0) > Math.max(60, layersOf(page) * 0.4)) { roots = null; doc = page }
+    else doc = { type: 'FRAME', name: 'changed', children: part }
+  }
   else doc = page
   if (!doc) return { file: { document: { type: 'FRAME', name: 'missing', children: [] } }, images: {}, svgs: {}, runFonts: {} }
   // only what these layers use
@@ -217,6 +241,7 @@ async function walkState(width: number, target: string | null, restLooks?: Map<s
   visit(doc)
   return {
     roots,
+    ...(target ? {} : { page }),
     file: { document: doc },
     images: Object.fromEntries(Object.entries(r.images).filter(([k]) => used.has(k))),
     svgs: Object.fromEntries(Object.entries(r.svgs).filter(([k]) => svgKeys.has(k))),
@@ -230,7 +255,35 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   const w = window as any
   w.alert = (m: unknown) => { calls.alert = String(m) }
   w.confirm = (m: unknown) => { calls.confirm = String(m); return true }
-  w.open = (u: unknown) => { calls.open = String(u); return null }
+  w.prompt = (m: unknown) => { calls.confirm = String(m ?? ''); return null } // a dialog too (asked and cancelled): left alone it would stop the page
+  w.print = () => {}
+  w.open = (u: unknown) => { calls.open = new URL(String(u), location.href).href; return null }
+  // a link the page lets through would take this window away: what it opens is noted instead. Held on the way
+  // down, before the page can stop the click from coming back up (a panel that keeps its clicks to itself);
+  // whether the page itself held the link back is known once its handlers have run.
+  const onLink = (e: MouseEvent) => {
+    const a = (e.target as Element)?.closest?.('a[href]') as HTMLAnchorElement | null
+    if (!a || (a.getAttribute('href') || '').startsWith('#')) return
+    let prevented = false
+    Event.prototype.preventDefault.call(e)
+    Object.defineProperty(e, 'preventDefault', { value: () => { prevented = true } })
+    Object.defineProperty(e, 'defaultPrevented', { get: () => prevented })
+    queueMicrotask(() => { if (!prevented && !a.hasAttribute('download')) calls.open = a.href })
+  }
+  window.addEventListener('click', onLink, true)
+  const onSubmit = (e: Event) => e.preventDefault()
+  window.addEventListener('submit', onSubmit, true)
+  // a link made on the spot and clicked without ever being on the page ("Download PNG", perhaps seconds later):
+  // no click event reaches the window, so its click itself is held
+  const linkClick = HTMLAnchorElement.prototype.click as any
+  if (!linkClick.__oskar) {
+    const held = function (this: HTMLAnchorElement) {
+      if (this.isConnected) return linkClick.call(this)
+      if (!this.hasAttribute('download') && this.href) calls.open = this.href
+    }
+    ;(held as any).__oskar = true
+    HTMLAnchorElement.prototype.click = held
+  }
 
   // the page's clock stands still while it's captured (a live clock or countdown would make every
   // moment a state of its own): the prototype shows the time it was captured at. With Oskar's hook
@@ -243,7 +296,7 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
     const base = await walkFull(width)
     const deck = deckTaken ? undefined : await captureDeck(width, stage, hook, log)
     deckTaken = true
-    return { width, base, animations: [], hovers: [], states: [{ id: 's0', walk: null, path: [] }], edges: [], deck }
+    return { width, base, animations: [], hovers: [], states: [{ id: 's0', screen: 's0', walk: null, path: [] }], edges: [], deck }
   }
   if (hook) hook.clock.start()
   else if (!(w.Date as any).__oskarFrozen) {
@@ -257,74 +310,174 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   await frames()
   const base = await walkFull(width)
 
-  // animations: a walk at each keyframe offset (the others stay at rest)
+  // every walk below goes into one table, identical parts once (pack.ts): `refs` = the looks of a screen's elements
+  const packer = new Packer()
+  const pageOf = (b: any) => b.file.document.children[0].children[0]
+  const restRefs = new Map<string, WalkRef>()
+  Object.assign(packer.pack.images, (base as any).images || {})
+  Object.assign(packer.pack.runFonts, (base as any).runFonts || {})
+  const restAt = packer.put(pageOf(base), (base as any).svgs || {}, restRefs)
+
+  // animations: a walk at each keyframe offset (the others stay at rest). Captured on the screen they run on:
+  // at rest, and where a click brings new ones.
   const animations: CapturedAnimation[] = []
-  for (const a of anims) {
-    const fx = a.effect as KeyframeEffect
-    const t = fx.getTiming()
-    const timing: Timing = { duration: Number(t.duration) || 0, delay: Number(t.delay) || 0, iterations: t.iterations === Infinity ? null : Number(t.iterations), direction: String(t.direction), easing: String(t.easing), fill: String(t.fill) }
-    const keyframes = fx.getKeyframes().map((k: any) => ({
-      offset: k.computedOffset ?? k.offset, easing: k.easing || 'linear',
-      props: Object.fromEntries(Object.entries(k).filter(([p]) => !['offset', 'computedOffset', 'easing', 'composite'].includes(p)).map(([p, v]) => [p, String(v)])),
-    }))
-    const snapshots: { offset: number; walk: StateWalk }[] = []
-    const target = identity(fx.target as Element)
-    for (const o of [...new Set(keyframes.map((k) => k.offset))]) {
-      a.currentTime = timing.delay + timing.duration * Math.min(o, 0.9999)
-      await frames()
-      snapshots.push({ offset: o, walk: await walkState(width, target) })
+  const animated = new Set<string>()
+  const takeAnimations = async (list: Animation[], refs: Map<string, WalkRef>) => {
+    for (const a of list) {
+      const fx = a.effect as KeyframeEffect
+      const target = identity(fx.target as Element)
+      const id = target + '|' + ((a as any).animationName || '')
+      if (animated.has(id)) continue
+      animated.add(id)
+      const t = fx.getTiming()
+      const timing: Timing = { duration: Number(t.duration) || 0, delay: Number(t.delay) || 0, iterations: t.iterations === Infinity ? null : Number(t.iterations), direction: String(t.direction), easing: String(t.easing), fill: String(t.fill) }
+      const keyframes = fx.getKeyframes().map((k: any) => ({
+        offset: k.computedOffset ?? k.offset, easing: k.easing || 'linear',
+        props: Object.fromEntries(Object.entries(k).filter(([p]) => !['offset', 'computedOffset', 'easing', 'composite'].includes(p)).map(([p, v]) => [p, String(v)])),
+      }))
+      const snapshots: { offset: number; walk: StateWalk }[] = []
+      for (const o of [...new Set(keyframes.map((k) => k.offset))]) {
+        a.currentTime = timing.delay + timing.duration * Math.min(o, 0.9999)
+        await frames()
+        snapshots.push({ offset: o, walk: packer.walk(await walkState(width, target)) })
+      }
+      rest([a])
+      animations.push({ name: (a as any).animationName || 'animation', target, timing, keyframes, snapshots, at: refs.get(target) })
+      log(`animation ${(a as any).animationName} on ${target}`)
     }
-    rest([a])
-    animations.push({ name: (a as any).animationName || 'animation', target: identity(fx.target as Element), timing, keyframes, snapshots })
-    log(`animation ${(a as any).animationName} on ${identity(fx.target as Element)}`)
   }
+  const running = () => document.getAnimations().filter((a) => a.constructor.name !== 'CSSTransition' && a.effect && (a.effect as KeyframeEffect).target)
+  await takeAnimations(anims, restRefs)
   await frames()
 
   const atRest = saveReactState()
-  const restAgain = async () => { await restoreReactState(atRest); rest(document.getAnimations().filter((a) => a.constructor.name !== 'CSSTransition')); await settleTransitions() }
+  const restAgain = async () => { await restoreReactState(atRest); rest(running()); await settleTransitions() }
 
-  // hovers: React's enter/leave, fired as React listens for them
-  const hovers: CapturedHover[] = []
   const byIdentity = (id: string) => [...document.querySelectorAll('*')].find((e) => identity(e) === id) || null
   const withHandler = (want: (p: any) => boolean) => [...document.querySelectorAll('*')].filter((e) => { const p = propsOf(e); return p && want(p) }).map(identity)
-  for (const hid of withHandler((p) => p.onMouseEnter || p.onMouseOver)) {
-    const el = byIdentity(hid)
-    if (!el) continue
-    el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
-    el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, relatedTarget: document.body }))
-    const transition = await settleTransitions()
-    hovers.push({ target: identity(el), walk: await walkState(width, identity(el)), transition })
-    el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
-    el.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, relatedTarget: document.body }))
-    await settleTransitions()
-    await restAgain()
+
+  // hovers: React's enter/leave, fired as React listens for them — once per element and look
+  const hovers: CapturedHover[] = []
+  const hovered = new Set<string>()
+  const takeHovers = async (refs: Map<string, WalkRef>, again: () => Promise<void>) => {
+    for (const hid of withHandler((p) => p.onMouseEnter || p.onMouseOver)) {
+      const at = refs.get(hid)
+      if (!at || hovered.has(hid + '|' + at.ref)) continue
+      hovered.add(hid + '|' + at.ref)
+      const el = byIdentity(hid)
+      if (!el) continue
+      const over = (types: string[]) => { for (const t of types) el.dispatchEvent(new MouseEvent(t, { bubbles: t === 'mouseover' || t === 'mouseout', relatedTarget: document.body })) }
+      over(['mouseover', 'mouseenter'])
+      const transition = await settleTransitions()
+      hovers.push({ target: hid, at, walk: packer.walk(await walkState(width, hid)), transition })
+      over(['mouseout', 'mouseleave'])
+      await settleTransitions()
+      await again()
+    }
   }
+  await takeHovers(restRefs, restAgain)
   log(`${hovers.length} hovers`)
 
-  // clicks: the innermost element with a handler; what it called, or whether the page changed
-  // clicks: a graph of the page's states. From the page at rest every element with a click handler is
-  // clicked; a click that changes the page leads to a state (known again by its DOM), walked once. From
-  // another state, the elements new in it are clicked (and the one that led there: a toggle); the rest are
-  // taken to do there what they do at rest. Each state is reached again through React's own state, no reload.
-  const MAX_STATES = 150, MAX_DEPTH = 3
-  const restLooks = indexLooks((base as any).file.document.children[0].children[0])
+  // ── clicks: the graph of the page's states ──────────────────────────────────────────────────────────
+  // From the page at rest everything clickable is clicked (React's onClick, links). A click that changes the
+  // page leads to a state, known again by its DOM and reached again through React's own state, no reload. Two
+  // kinds: a change of much of the page is a SCREEN (a lead opened, another tab) — a frame in Figma; a change of
+  // a small part is a state within its screen (a status button, a star) — a component's variant there.
+  // From another screen are clicked: what is new on it, the click that led to it (a toggle), and what changes
+  // something else than that click did (the density while a lead is open): which of React's state a click sets
+  // tells. Everything else does there what it does at rest, with the rest of the screen's state as it is.
+  const MAX_SCREENS = 120, MAX_STATES = 450
   const hash = () => { let h = 0; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h + ':' + t.length }
-  const states: CapturedState[] = [{ id: 's0', walk: null, path: [] }]
+  const clickable = () => [...new Set([...withHandler((p) => p.onClick), ...[...document.querySelectorAll('a[href]')].filter((a) => !(a.getAttribute('href') || '').startsWith('#')).map(identity)])]
+  // React's state as values by hook: what a click set, and whether a state with given values is known
+  const hookNo = new Map<unknown, number>(), objNo = new WeakMap<object, string>(), valueNo = new Map<string, string>()
+  const short = (k: string) => { if (!valueNo.has(k)) valueNo.set(k, String(valueNo.size)); return valueNo.get(k)! } // a value by a number: a hook may hold all the data
+  const valueKey = (v: any): string => {
+    if (v === null || typeof v !== 'object') return short(typeof v + ':' + (typeof v === 'function' ? '' : String(v)))
+    let k = objNo.get(v)
+    if (!k) { try { k = short('j' + JSON.stringify(v)) } catch { k = short('o' + objNo) } objNo.set(v, k) }
+    return k
+  }
+  const sigOf = (sv: Saved) => new Map(sv.map((h) => { if (!hookNo.has(h.set)) hookNo.set(h.set, hookNo.size); return [hookNo.get(h.set)!, valueKey(h.value)] as [number, string] }))
+  const restSig = sigOf(atRest)
+  const rootHooks = [...restSig.keys()]
+  const sigs = new Map<string, Map<number, string>>([['s0', restSig]])
+  const delta = (st: string) => rootHooks.filter((h) => sigs.get(st)!.has(h) && sigs.get(st)!.get(h) !== restSig.get(h))
+  /** which of React's state a state of a screen has set otherwise than the screen itself */
+  const setBy = (screen: string, st: string) => { const a = sigs.get(screen)!, b = sigs.get(st)!; return [...new Set([...a.keys(), ...b.keys()])].filter((h) => a.get(h) !== b.get(h)).sort((x, y) => x - y) }
+  const choice = new Map<string, { same: number; other: number }>() // clicks that set the same thing as the state they're made in: to what the click does on the screen itself, or to something else
+  const sigKey = (g: Map<number, string>) => rootHooks.map((h) => g.get(h) ?? '-').join('\u0001')
+
+  /** the fixed element that takes every click of the window (a dialog with its backdrop, a fullscreen view), if one does */
+  const modalNow = (): string | undefined => {
+    let top: Element | null = null
+    for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.04, 0.5, 0.96]) {
+      let hit: Element | null = null
+      for (let e = document.elementFromPoint(innerWidth * fx, innerHeight * fy); e && e !== document.body; e = e.parentElement) {
+        if (getComputedStyle(e).position !== 'fixed') continue
+        const r = e.getBoundingClientRect()
+        if (r.left <= 1 && r.top <= 1 && r.right >= innerWidth - 1 && r.bottom >= innerHeight - 1) hit = e
+      }
+      if (!hit || (top && top !== hit)) return undefined
+      top = hit
+    }
+    return top ? identity(top) : undefined
+  }
+  const states: CapturedState[] = [{ id: 's0', screen: 's0', walk: null, path: [] }]
   const saved = new Map<string, Saved>([['s0', atRest]])
+  const looksOf = new Map<string, Map<string, string>>([['s0', indexLooks(pageOf(base))]])
+  const refsOf = new Map<string, Map<string, WalkRef>>([['s0', restRefs]])
+  /** clicks that changed a small part of a screen, by what was clicked: elsewhere they do the same where those parts look the same */
+  const within = new Map<string, { screen: string; to: string; roots: string[]; transition: CapturedEdge['transition'] }[]>()
   const seen = new Map<string, string>([[hash(), 's0']])
   const edges: CapturedEdge[] = []
-  const restTargets = new Set(withHandler((p) => p.onClick))
-  let truncated = false
+  const edgeOf = new Map<string, CapturedEdge>()
+  const addEdge = (e: CapturedEdge) => { edges.push(e); edgeOf.set(e.from + '|' + e.target, e) }
+  const restTargets = new Set(clickable())
+  let truncated = false, screens = 1, clicked = 0
+  const beyond = new Set<string>() // at the limit: clicks that lead to yet another screen
   for (let qi = 0; qi < states.length; qi++) {
-    const st = states[qi]
-    const back = async () => { await restoreReactState(saved.get(st.id)!); await settleTransitions() }
+    const st = states[qi], own = st.screen === st.id
+    const back = async () => { await restoreReactState(saved.get(st.id)!); rest(running()); await settleTransitions() }
     await back()
-    if (st.path.length >= MAX_DEPTH) { st.explored = []; truncated = true; continue }
-    const targets = withHandler((p) => p.onClick).filter((t) => st.id === 's0' || !restTargets.has(t) || t === st.path[st.path.length - 1])
-    st.explored = targets
-    for (const tid of targets) {
+    if (own && st.id !== 's0') st.modal = modalNow()
+    const targets = st.modal ? clickable().filter((t) => t === st.modal || t.startsWith(st.modal + '/')) : clickable()
+    st.targets = targets
+    const led = st.path[st.path.length - 1], mine = delta(st.id)
+    const screenTargets = new Set(own ? [] : states.find((x) => x.id === st.screen)!.targets || [])
+    const explore = targets.filter((t) => {
+      if (st.id === 's0' || t === led) return true
+      if (own) {
+        const here = refsOf.get(st.id)!
+        const same = (within.get(t) || []).find((x) => x.roots.every((r) => here.has(r) && here.get(r)!.ref === refsOf.get(x.screen)!.get(r)?.ref))
+        if (same) { addEdge({ from: st.id, target: t, to: same.to, shared: true, transition: same.transition }); return false }
+      }
+      if (!own) {
+        if (!screenTargets.has(t)) return true
+        const e = edgeOf.get(st.screen + '|' + t), to = e?.to !== undefined ? states.find((x) => x.id === e.to)! : null
+        if (!to || to.screen !== st.screen) return false
+        // setting something else than this state did is a state of another part: each part has its own
+        const its = setBy(st.screen, to.id), here = setBy(st.screen, st.id)
+        if (its.length && here.length && !its.some((h) => here.includes(h))) return false
+        // one choice among many (a row of a list, a tab): seen often enough that it just replaces the other, it always does
+        const how = choice.get(its.join() + '>' + here.join())
+        if (how && how.other === 0 && how.same >= 8) { addEdge({ from: st.id, target: t, to: to.id, transition: e!.transition }); return false }
+        return true
+      }
+      if (!restTargets.has(t)) return true
+      const e = edgeOf.get('s0|' + t)
+      if (!e?.to) return false
+      const its = delta(e.to)
+      return its.length > 0 && mine.length > 0 && !its.some((h) => mine.includes(h)) && screens < MAX_SCREENS
+    })
+    st.explored = explore
+    for (const tid of explore) {
+      // no room for more states: what a click leads to is worked out below from the clicks that were made
+      if (!own && states.length >= MAX_STATES && tid !== led) { truncated = true; continue }
+      if (screens >= MAX_SCREENS && beyond.has(tid)) continue
       const el = byIdentity(tid)
       if (!el) continue
+      if (++clicked % 100 === 0) log(`${screens} screens, ${clicked} clicks…`)
       for (const k of Object.keys(calls)) delete (calls as any)[k]
       const before = hash()
       ;(el as HTMLElement).click()
@@ -332,25 +485,83 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
       const after = hash()
       const call = Object.keys(calls).length ? { ...calls } : undefined
       if (after === before) {
-        if (call) edges.push({ from: st.id, target: tid, call, transition: null })
+        if (call) addEdge({ from: st.id, target: tid, call, transition: null })
         continue
       }
       let to = seen.get(after)
+      if (!own && screenTargets.has(tid)) {
+        const e = edgeOf.get(st.screen + '|' + tid)
+        if (e?.to !== undefined && tid !== led) { const k = setBy(st.screen, e.to).join() + '>' + setBy(st.screen, st.id).join(), c = choice.get(k) || { same: 0, other: 0 }; if (to === e.to) c.same++; else c.other++; choice.set(k, c) }
+      }
       if (!to) {
-        if (states.length >= MAX_STATES) { truncated = true; await back(); continue }
+        // within a screen, only what newly appeared (a menu's entries) leads on to further states: every
+        // combination of its toggles comes from its parts' own variables
+        if (states.length >= MAX_STATES || (!own && screenTargets.has(tid))) { truncated ||= states.length >= MAX_STATES; await back(); continue }
+        rest(running())
+        const refs = new Map<string, WalkRef>()
+        const sw = await walkState(width, null, looksOf.get(st.screen)!)
+        if (!sw.roots && screens >= MAX_SCREENS) { truncated = true; beyond.add(tid); await back(); continue }
         to = 's' + states.length
         seen.set(after, to)
-        const sw = await walkState(width, null, restLooks)
-        states.push({ id: to, walk: sw, roots: sw.roots ?? null, path: [...st.path, tid] })
-        saved.set(to, saveReactState())
+        const page = sw.page
+        delete sw.page
+        states.push({ id: to, screen: sw.roots ? st.screen : to, walk: packer.walk(sw, refs), roots: sw.roots ?? null, path: [...st.path, tid] })
+        const sv = saveReactState()
+        saved.set(to, sv)
+        sigs.set(to, sigOf(sv))
+        if (sw.roots && own) within.set(tid, [...(within.get(tid) || []), { screen: st.id, to, roots: sw.roots, transition }])
+        if (!sw.roots) {
+          screens++
+          refsOf.set(to, refs)
+          looksOf.set(to, indexLooks(page))
+          // what moves and what answers the pointer on this screen, where it isn't what rest already has
+          await takeAnimations(running(), refs)
+          const here = async () => { await restoreReactState(sv); rest(running()); await settleTransitions() }
+          await takeHovers(refs, here)
+        }
       }
-      edges.push({ from: st.id, target: tid, to, call, transition })
+      addEdge({ from: st.id, target: tid, to, call, transition })
       await back()
     }
   }
-  log(`${states.length} states, ${edges.length} clicks${truncated ? ' (state limit reached)' : ''}`)
+  // what wasn't clicked on a screen does there what it does at rest, to the screen's own state
+  const bySig = new Map<string, string>()
+  for (const st of [...states].sort((a, b) => Number(a.screen !== a.id) - Number(b.screen !== b.id))) { const k = sigKey(sigs.get(st.id)!); if (!bySig.has(k)) bySig.set(k, st.id) }
+  for (const st of states) {
+    if (st.id === 's0' || st.screen !== st.id) continue
+    for (const t of st.targets || []) {
+      const e = edgeOf.get('s0|' + t)
+      if (!e || st.explored!.includes(t) || edgeOf.has(st.id + '|' + t)) continue
+      if (!e.to) { addEdge({ ...e, from: st.id }); continue }
+      const want = new Map(sigs.get(st.id)!)
+      for (const h of delta(e.to)) want.set(h, sigs.get(e.to)!.get(h)!)
+      const to = bySig.get(sigKey(want)) || (states.find((x) => x.id === e.to)!.screen === e.to ? e.to : undefined)
+      if (to && to !== st.id) addEdge({ from: st.id, target: t, to, transition: e.transition })
+    }
+  }
+  // and within a screen: a click made in another state of it, setting the same there from the same, does it here too
+  const made = new Map<string, CapturedEdge[]>()
+  for (const e of edges) if (e.to) { if (!made.has(e.target)) made.set(e.target, []); made.get(e.target)!.push(e) }
+  for (const st of states) {
+    if (st.screen === st.id) continue
+    const mine = sigs.get(st.id)!
+    for (const t of st.targets || []) {
+      if (edgeOf.has(st.id + '|' + t)) continue
+      for (const e of made.get(t) || []) {
+        const a = sigs.get(e.from)!, b = sigs.get(e.to!)!, set = [...b.keys()].filter((h) => a.get(h) !== b.get(h))
+        if (!set.length || set.some((h) => a.get(h) !== mine.get(h))) continue
+        const want = new Map(mine)
+        for (const h of set) want.set(h, b.get(h)!)
+        const to = bySig.get(sigKey(want))
+        if (!to || to === st.id || states.find((x) => x.id === to)!.screen !== st.screen) continue
+        addEdge({ from: st.id, target: t, to, transition: e.transition })
+        break
+      }
+    }
+  }
+  log(`${screens} screens, ${states.length - screens} states within them, ${edges.length} clicks${truncated ? ' (limit reached)' : ''}`)
   await restAgain()
-  const data = await captureData(byIdentity, withHandler, restAgain, async () => { await restoreReactState(atRest); await frames() }, (id) => walkState(width, id))
+  const data = await captureData(byIdentity, withHandler, restAgain, async () => { await restoreReactState(atRest); await frames() }, async (id) => packer.walk(await walkState(width, id)))
   log(`data: ${data.drag.items.length} draggable, ${data.drag.zones.length} drop zones, ${data.computed.length} computed numbers, ${data.inputs.length} inputs`)
   await restAgain()
   // a click that a plain listener handles (not React's): it changes the page for good, so it's taken last,
@@ -358,7 +569,9 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   const timelines: CapturedTimeline[] = []
   if (hook) {
     const gestures = /^(click|pointerdown|pointerup|mousedown|mouseup|touchstart|touchend)$/
-    const plain = [...document.querySelectorAll('body *')].filter((e) => !propsOf(e)?.onClick && ((e as any).onclick || hook.listeners(e).some((t: string) => gestures.test(t))))
+    // (React listens for everything on its root: that's no button)
+    const react = (e: Element) => Object.keys(e).some((k) => k.startsWith('__reactContainer$') || k.startsWith('_reactListening'))
+    const plain = [...document.querySelectorAll('body *')].filter((e) => !propsOf(e) && !react(e) && ((e as any).onclick || hook.listeners(e).some((t: string) => gestures.test(t))))
     const first = plain.find((e) => (e as HTMLElement).offsetParent !== null || getComputedStyle(e).position === 'fixed')
     if (first) {
       const tl = await captureTimeline(width, identity(first), first as HTMLElement, hook, log)
@@ -366,7 +579,10 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
     }
     hook.clock.stop()
   }
-  return { width, base, animations, hovers, states, edges, truncated, data, timelines }
+  window.removeEventListener('click', onLink, true)
+  window.removeEventListener('submit', onSubmit, true)
+  for (const tl of timelines) for (const b of tl.beats) b.walk = packer.walk(b.walk)
+  return { width, base, animations, hovers, states, edges, truncated, data, timelines, pack: packer.pack, restAt }
 }
 
 let soundTaken = false

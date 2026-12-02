@@ -52,10 +52,14 @@ async function loaded(w: Window, href: string, ms = 60_000) {
 /** The page's own report: progress, done (with the stacks it draws in installed fonts), or why it couldn't measure. */
 function reply(jobId: string, index: number, onProgress?: (s: string) => void, ms = 180_000): Promise<string[]> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { stop(); reject(new Error('the page did not finish measuring within 3 minutes')) }, ms)
+    // a page with many screens takes its time and says how far it is: only silence counts
+    const giveUp = () => setTimeout(() => { stop(); reject(new Error('the page has said nothing for 3 minutes while it was measured')) }, ms)
+    let timer = giveUp()
     const on = (e: MessageEvent) => {
       const d = e.data
       if (e.origin !== location.origin || !d || d.oskarMeasure !== jobId || d.index !== index) return
+      clearTimeout(timer)
+      timer = giveUp()
       if (d.progress) onProgress?.(String(d.progress))
       if (d.error) { stop(); reject(new Error(String(d.error))) }
       else if (d.done) { stop(); resolve(Array.isArray(d.installedStacks) ? d.installedStacks : []) }

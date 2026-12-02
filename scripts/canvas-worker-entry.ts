@@ -29,6 +29,8 @@ import { parseCopy, topFrames, type CopyDoc, type CopyNode } from '../lib/canvas
 import type { InstalledFace, PageMeasure } from '../lib/canvas/measure-types'
 import { buildPrototype, PROTO_VERSION } from '../lib/canvas/interact/build'
 import { lookWalks, type CapturedWidth } from '../lib/canvas/interact/capture'
+import { installedFaces, familyFaces } from '../lib/canvas/system-fonts'
+import { emojiFont, hasGlyph } from '../lib/canvas/glyph-fonts'
 import sharp from 'sharp'
 
 export interface CanvasJob {
@@ -551,6 +553,7 @@ async function main() {
   const sheetsRead = new Set<string>()
   const keyInfo = new Map<string, { selector: string; family: string; weight: number; italic: boolean }>()
   let title = 'Vibe'
+  let pageHref: string | undefined // the page's address in the browser that measured it
   let seq = 0
   // states of the page's behaviour (WP-INTERACTIVE-PROTOTYPES): their walks, and the capture per width
   const stateRoots: Node[] = []
@@ -566,6 +569,7 @@ async function main() {
     for (const [fam, faces] of Object.entries(m.installedFaces || {})) facesOf.set(fam, faces)
     const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || '', roots: [] as Node[] }
     const pageUrl = m.url || pj.url // what the browser loaded: its image addresses resolve against it
+    pageHref ??= pageUrl
     walked.push(entry)
     // one walk (the page at a width, or one state of an element) into the file's terms: ids unique across
     // the file, SVG keys likewise, its images read, the fonts its texts ask for noted
@@ -638,7 +642,15 @@ async function main() {
           ...(mw.interact.timelines || []).flatMap(t => t.beats.map(b => b.walk)),
           ...(mw.interact.deck?.slides || []).map(sl => sl.walk),
         ] as any[]
+        // the walks share one table of layers (lib/canvas/interact/pack.ts): its entries are taken once
+        const pack = mw.interact.pack
+        if (pack) {
+          const layers = { type: 'FRAME', children: pack.nodes.map(([n]) => n) } as unknown as Node
+          await takeWalk(pack, layers, `w${width}`)
+          stateRoots.push(layers)
+        }
         for (const st of states) {
+          if ((st.file.document as any).ref !== undefined) continue
           await takeWalk(st, st.file.document as Node, `w${width}-s${++k}`)
           stateRoots.push(st.file.document as Node)
         }
@@ -773,6 +785,68 @@ async function main() {
     }
   })
 
+  // ---- single characters the browser borrowed from an installed font (an arrow, a star, an emoji): the first
+  // family it can have been that has the character on this machine, its file beside the others, its own run in the text
+  {
+    const texts: Node[] = []
+    for (const root of [...roots, ...stateRoots]) walkTree(root, n => { if (n.type === 'TEXT' && n.pluginData?.oskar?.lent) texts.push(n) })
+    const machine = texts.length ? installedFaces() : []
+    const faceFor = new Map<string, { family: string; file: string } | null>()
+    const lender = (cp: number, families: string[]) => {
+      const k = cp + '|' + families.join()
+      if (!faceFor.has(k)) {
+        let hit: { family: string; file: string } | null = null
+        for (const fam of families) { const f = familyFaces(fam, machine).find(x => /^(regular|book|roman)?$/i.test(x.style)) || familyFaces(fam, machine)[0]; if (f && hasGlyph(f.file, cp)) { hit = { family: f.family, file: f.file }; break } }
+        faceFor.set(k, hit)
+      }
+      return faceFor.get(k)!
+    }
+    const emoji = new Map<string, Set<number>>() // an emoji font's file → the emoji used
+    const plain = new Map<string, string>() // another font's file → its family
+    const runs: { n: Node; at: Map<string, string> }[] = []
+    for (const n of texts) {
+      const lent = JSON.parse(n.pluginData.oskar.lent) as Record<string, string[]>
+      delete n.pluginData.oskar.lent
+      const at = new Map<string, string>()
+      for (const [ch, fams] of Object.entries(lent)) {
+        const cp = ch.codePointAt(0)!, f = lender(cp, fams)
+        if (!f) continue
+        at.set(ch, f.family)
+        if (/emoji/i.test(f.family)) { if (!emoji.has(f.file)) emoji.set(f.file, new Set()); emoji.get(f.file)!.add(cp) } else plain.set(f.file, f.family)
+      }
+      if (at.size) runs.push({ n, at })
+    }
+    mkdirSync(fontDir, { recursive: true })
+    const keep = async (name: string, bytes: Buffer) => { const p = join(fontDir, name); if (!existsSync(p)) writeFileSync(p, bytes); await load(p, () => readFileSync(p)) }
+    for (const [file, family] of plain) await keep(`${family.replace(/[^A-Za-z0-9]+/g, '-')}-${createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 12)}${extname(file).toLowerCase()}`, readFileSync(file))
+    for (const [file, cps] of emoji) {
+      // one emoji font per session, growing: what its pages used so far and what this one uses
+      const list = join(fontDir, 'emoji.json')
+      const all = new Set<number>([...(existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')) as number[] : []), ...cps])
+      const font = emojiFont(file, [...all])
+      if (!font) continue
+      const p = join(fontDir, 'Apple-Color-Emoji-used.ttf')
+      writeFileSync(p, font); writeFileSync(list, JSON.stringify([...all].sort((a, b) => a - b)))
+      await load(p, () => readFileSync(p))
+    }
+    for (const { n, at } of runs) {
+      const table = n.styleOverrideTable = n.styleOverrideTable || {}
+      const over: number[] = n.characterStyleOverrides?.length ? n.characterStyleOverrides : Array(n.characters.length).fill(0)
+      const ids = new Map<string, number>()
+      let i = 0
+      for (const ch of n.characters as string) {
+        const fam = at.get(ch)
+        if (fam) {
+          const k = over[i] + '|' + fam
+          if (!ids.has(k)) { const id = Math.max(0, ...Object.keys(table).map(Number)) + 1; table[id] = { ...(over[i] ? table[over[i]] : { fontSize: n.style.fontSize, letterSpacing: n.style.letterSpacing }), fontFamily: fam, fontStyle: 'Regular', fontWeight: 400, italic: false }; ids.set(k, id) }
+          for (let k2 = 0; k2 < ch.length; k2++) over[i + k2] = ids.get(k)!
+        }
+        i += ch.length
+      }
+      n.characterStyleOverrides = over
+    }
+  }
+
   // ---- a captured page becomes a prototype: each width its own canvas page with its own flow
   const proto = captured.length > 0
   // ---- else the widths side by side, 160 px apart (per canvas page)
@@ -798,7 +872,7 @@ async function main() {
     sound = '/' + wav.slice(job.publicRoot.length + 1).split('/').map(encodeURIComponent).join('/')
   }
   const file = proto
-    ? buildPrototype(title, captured, sound)
+    ? buildPrototype(title, captured, sound, pageHref)
     : { name: multi ? `${title} — site` : title, document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 }
 
   const imported: Uint8Array = design.import_page(JSON.stringify(file), images)

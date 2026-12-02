@@ -163,7 +163,8 @@ function build(sessionId: string, sessionDir: string, out: string, publicRoot: s
     measure: m.path,
     ...(m.page.startsWith('/') ? {} : { pageFile: join(sessionDir, m.page) }),
   }))
-  return runWorker<CanvasResult>({ out, publicRoot, pages, multi }, 120_000 + pages.length * 60_000)
+  // a page with many screens at three widths is a large file to build
+  return runWorker<CanvasResult>({ out, publicRoot, pages, multi }, 600_000 + pages.length * 60_000)
 }
 
 /** One job in the canvas worker: a build from measurements, or a read of a working copy for the agents. */
