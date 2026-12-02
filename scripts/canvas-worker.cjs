@@ -208,7 +208,7 @@ function unpack(pack, at) {
 var layersOf = (n) => 1 + (n.children || []).reduce((a, c) => a + layersOf(c), 0);
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "25";
+var PROTO_VERSION = "27";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {
@@ -938,39 +938,80 @@ function buildDeck(title, deck, uid) {
   const ids = deck.slides.map(() => uid());
   const morphs = deck.slides.map((sl) => {
     const m = /* @__PURE__ */ new Set();
-    each(sl.walk.file.document, (n) => {
-      if (n.pluginData?.oskar?.morph) m.add(n.pluginData.oskar.morph);
+    each(sl.walk.file.document, (n2) => {
+      if (n2.pluginData?.oskar?.morph) m.add(n2.pluginData.oskar.morph);
     });
     return m;
   });
+  const n = ids.length;
   let from = 0;
   const go = (k) => {
-    const to = Math.max(0, Math.min(ids.length - 1, k));
+    const to = Math.max(0, Math.min(n - 1, k));
     const shared = [...morphs[from]].some((m) => morphs[to].has(m));
     return { type: "NODE", destinationId: ids[to], navigation: "NAVIGATE", transition: shared ? smart(400, "ease") : null, preserveScrollPosition: false };
   };
-  const key = (codes, k) => ({ trigger: { type: "ON_KEY_DOWN", device: "KEYBOARD", keyCodes: codes }, actions: [go(k)] });
+  const target = (m, i) => {
+    const k = "by" in m ? i + m.by : m.to < 0 ? n - 1 : m.to;
+    return k === i || k < 0 || k >= n ? null : k;
+  };
+  const CODE = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, Enter: 13, Backspace: 8 };
+  const codeOf = (key) => CODE[key] ?? key.toUpperCase().charCodeAt(0);
+  const keys = deck.keys?.length ? deck.keys : [["ArrowRight", 1], [" ", 1], ["PageDown", 1], ["ArrowLeft", -1], ["PageUp", -1]].map(([key, by]) => ({ key, move: { by } }));
+  const zones = deck.zones?.length ? deck.zones : [{ from: 0, to: 1, move: { by: 1 } }];
   const frames = deck.slides.map((sl, i) => {
     from = i;
     const f = clone(sl.walk.file.document);
-    each(f, (n) => {
-      n.id = uid();
+    const at = f.absoluteBoundingBox, x0 = i * (deck.width + 200);
+    const over = (sl.over || []).map((w) => clone(w.file.document));
+    for (const o of over) if (o.absoluteBoundingBox) {
+      shift(o, x0 - at.x, -at.y);
+      o.layoutPositioning = "ABSOLUTE";
+    }
+    each(f, (k) => {
+      k.id = uid();
+    });
+    for (const o of over) each(o, (k) => {
+      k.id = uid();
     });
     f.id = ids[i];
     f.type = "FRAME";
     f.name = `${String(i + 1).padStart(2, "0")} ${sl.label}`;
-    shift(f, i * (deck.width + 200) - f.absoluteBoundingBox.x, -f.absoluteBoundingBox.y);
+    shift(f, x0 - at.x, -at.y);
     f.absoluteBoundingBox.width = deck.width;
     f.absoluteBoundingBox.height = deck.height;
+    if (f.layoutMode) {
+      f.primaryAxisSizingMode = "FIXED";
+      f.counterAxisSizingMode = "FIXED";
+      delete f.layoutSizingVertical;
+      delete f.layoutSizingHorizontal;
+    }
     f.clipsContent = true;
     f.visible = true;
     f.opacity = 1;
     const ix = [];
-    if (i < ids.length - 1) ix.push(key([39], i + 1), key([32], i + 1), key([34], i + 1), { trigger: { type: "ON_CLICK" }, actions: [go(i + 1)] });
-    if (i > 0) ix.push(key([37], i - 1), key([33], i - 1), key([36], 0));
-    if (i < ids.length - 1) ix.push(key([35], ids.length - 1));
-    for (let d = 1; d <= Math.min(9, ids.length); d++) if (d - 1 !== i) ix.push(key([48 + d], d - 1));
+    for (const k of keys) {
+      const to = target(k.move, i);
+      if (to != null) ix.push({ trigger: { type: "ON_KEY_DOWN", device: "KEYBOARD", keyCodes: [codeOf(k.key)] }, actions: [go(to)] });
+    }
+    const click = (m) => {
+      const to = target(m, i);
+      return to == null ? null : { trigger: { type: "ON_CLICK" }, actions: [go(to)] };
+    };
+    const whole = zones.length === 1 && zones[0].from <= 0 && zones[0].to >= 1 ? click(zones[0].move) : null;
+    if (whole) ix.push(whole);
     f.interactions = ix;
+    const areas = whole || zones.length === 1 && zones[0].to >= 1 && zones[0].from <= 0 ? [] : zones.flatMap((z) => {
+      const c = click(z.move);
+      return c ? [{ id: uid(), name: "by" in z.move ? z.move.by > 0 ? "Click: next" : "Click: back" : "Click: go", type: "RECTANGLE", visible: true, absoluteBoundingBox: { x: x0 + z.from * deck.width, y: 0, width: (z.to - z.from) * deck.width, height: deck.height }, fills: [], strokes: [], effects: [], layoutPositioning: "ABSOLUTE", interactions: [c] }] : [];
+    });
+    f.children = [...areas, ...f.children || [], ...over];
+    for (const b of deck.buttons || []) {
+      if (b.slide != null && b.slide !== i) continue;
+      const el = find(f, b.id);
+      if (!el) continue;
+      const it = b.open ? { trigger: { type: "ON_CLICK" }, actions: [{ type: "URL", url: b.open, openInNewTab: false }] } : b.move ? click(b.move) : null;
+      if (it) el.interactions = [it];
+    }
     return f;
   });
   return {
@@ -1338,6 +1379,391 @@ function emojiFont(file, cps, family = "Apple Color Emoji") {
   } finally {
     (0, import_node_fs2.closeSync)(fd);
   }
+}
+
+// lib/canvas/oblique-font.ts
+var SLANT = 0.25;
+var f2 = (v) => Math.max(-32768, Math.min(32767, Math.round(v * 16384)));
+function obliqueFont(src, weight, style) {
+  const tables = /* @__PURE__ */ new Map();
+  for (let i = 0, n = src.readUInt16BE(4); i < n; i++) {
+    const o = 12 + i * 16, off = src.readUInt32BE(o + 8);
+    tables.set(src.toString("latin1", o, o + 4), src.subarray(off, off + src.readUInt32BE(o + 12)));
+  }
+  const T = (n) => tables.get(n);
+  const glyf = T("glyf"), loca = T("loca"), head = T("head"), hhea = T("hhea"), hmtx = T("hmtx"), maxp = T("maxp"), os2 = T("OS/2"), cmap = T("cmap"), name = T("name");
+  if (!glyf || !loca || !head || !hhea || !hmtx || !maxp || !os2 || !cmap || !name) return null;
+  const count = maxp.readUInt16BE(4), long = head.readInt16BE(50) === 1, metrics = hhea.readUInt16BE(34);
+  const at = (g) => long ? loca.readUInt32BE(g * 4) : loca.readUInt16BE(g * 2) * 2;
+  const fvar = T("fvar"), gvar = T("gvar");
+  const coords = [];
+  if (fvar && gvar) {
+    const a0 = fvar.readUInt16BE(4), n = fvar.readUInt16BE(8), size2 = fvar.readUInt16BE(10);
+    for (let i = 0; i < n; i++) {
+      const o = a0 + i * size2, tag = fvar.toString("latin1", o, o + 4), [lo, def, hi] = [4, 8, 12].map((k) => fvar.readInt32BE(o + k) / 65536);
+      const v = tag === "wght" ? Math.max(lo, Math.min(hi, weight)) : def;
+      coords.push(v < def ? (v - def) / (def - lo || 1) : v > def ? (v - def) / (hi - def || 1) : 0);
+    }
+    const avar = T("avar");
+    if (avar) {
+      let o = 8;
+      for (let i = 0; i < Math.min(n, avar.readUInt16BE(6)); i++) {
+        const m = avar.readUInt16BE(o), pairs = [];
+        o += 2;
+        for (let k = 0; k < m; k++, o += 4) pairs.push([avar.readInt16BE(o) / 16384, avar.readInt16BE(o + 2) / 16384]);
+        for (let k = 1; k < pairs.length; k++) if (coords[i] >= pairs[k - 1][0] && coords[i] <= pairs[k][0]) {
+          const [a, b] = [pairs[k - 1], pairs[k]];
+          coords[i] = b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (coords[i] - a[0]) / (b[0] - a[0]);
+          break;
+        }
+      }
+    }
+  }
+  const readGlyph = (g) => {
+    const s = at(g), e = at(g + 1);
+    if (e <= s) return null;
+    const contours = glyf.readInt16BE(s), out = { contours, ends: [], flags: [], xs: [], ys: [], xMin: glyf.readInt16BE(s + 2) };
+    let o = s + 10;
+    if (contours < 0) {
+      out.parts = [];
+      for (let more = true; more; ) {
+        const flags = glyf.readUInt16BE(o), glyph = glyf.readUInt16BE(o + 2);
+        o += 4;
+        let dx, dy;
+        if (flags & 1) {
+          dx = glyf.readInt16BE(o);
+          dy = glyf.readInt16BE(o + 2);
+          o += 4;
+        } else {
+          dx = glyf.readInt8(o);
+          dy = glyf.readInt8(o + 1);
+          o += 2;
+        }
+        const m = [1, 0, 0, 1], q = () => {
+          const v = glyf.readInt16BE(o) / 16384;
+          o += 2;
+          return v;
+        };
+        if (flags & 8) m[0] = m[3] = q();
+        else if (flags & 64) {
+          m[0] = q();
+          m[3] = q();
+        } else if (flags & 128) {
+          m[0] = q();
+          m[1] = q();
+          m[2] = q();
+          m[3] = q();
+        }
+        out.parts.push({ flags, glyph, dx, dy, m });
+        more = !!(flags & 32);
+      }
+      return out;
+    }
+    for (let i = 0; i < contours; i++, o += 2) out.ends.push(glyf.readUInt16BE(o));
+    o += 2 + glyf.readUInt16BE(o);
+    const n = contours ? out.ends[contours - 1] + 1 : 0;
+    while (out.flags.length < n) {
+      const f = glyf[o++];
+      out.flags.push(f);
+      if (f & 8) for (let r = glyf[o++]; r > 0; r--) out.flags.push(f);
+    }
+    const axis = (short, same) => {
+      let v = 0;
+      return out.flags.map((f) => {
+        if (f & short) v += f & same ? glyf[o++] : -glyf[o++];
+        else if (!(f & same)) {
+          v += glyf.readInt16BE(o);
+          o += 2;
+        }
+        return v;
+      });
+    };
+    out.xs = axis(2, 16);
+    out.ys = axis(4, 32);
+    return out;
+  };
+  const advanceOf = (g) => hmtx.readUInt16BE(Math.min(g, metrics - 1) * 4);
+  const lsbOf = (g) => g < metrics ? hmtx.readInt16BE(g * 4 + 2) : hmtx.readInt16BE(metrics * 4 + (g - metrics) * 2);
+  const vary = (g, G) => {
+    const still = { left: 0, right: 0 };
+    if (!gvar || !coords.length || coords.every((c) => !c)) return still;
+    const axes = gvar.readUInt16BE(4), sharedAt = gvar.readUInt32BE(8), wide = gvar.readUInt16BE(14) & 1, data = gvar.readUInt32BE(16);
+    const off = (k) => data + (wide ? gvar.readUInt32BE(20 + k * 4) : gvar.readUInt16BE(20 + k * 2) * 2);
+    const s = off(g);
+    if (off(g + 1) <= s) return still;
+    const n = G ? G.parts ? G.parts.length : G.xs.length : 0;
+    const ox = [...G ? G.parts ? G.parts.map((p) => p.dx) : G.xs : [], 0, 0, 0, 0], oy = [...G ? G.parts ? G.parts.map((p) => p.dy) : G.ys : [], 0, 0, 0, 0];
+    const sumX = ox.map(() => 0), sumY = oy.map(() => 0);
+    const tuples = gvar.readUInt16BE(s);
+    let h = s + 4, d = s + gvar.readUInt16BE(s + 2);
+    const points = () => {
+      let c = gvar[d++];
+      if (!c) return null;
+      if (c & 128) c = (c & 127) << 8 | gvar[d++];
+      const out = [];
+      let v = 0;
+      while (out.length < c) {
+        const run = gvar[d++], k = (run & 127) + 1;
+        for (let i = 0; i < k; i++) {
+          v += run & 128 ? gvar.readUInt16BE(d) : gvar[d];
+          d += run & 128 ? 2 : 1;
+          out.push(v);
+        }
+      }
+      return out;
+    };
+    const deltas = (c) => {
+      const out = [];
+      while (out.length < c) {
+        const run = gvar[d++], k = (run & 63) + 1;
+        for (let i = 0; i < k; i++) {
+          if (run & 128) out.push(0);
+          else if (run & 64) {
+            out.push(gvar.readInt16BE(d));
+            d += 2;
+          } else out.push(gvar.readInt8(d++));
+        }
+      }
+      return out;
+    };
+    const common = tuples & 32768 ? points() : null;
+    for (let t = 0; t < (tuples & 4095); t++) {
+      const size2 = gvar.readUInt16BE(h), idx = gvar.readUInt16BE(h + 2);
+      h += 4;
+      const read3 = (o) => Array.from({ length: axes }, (_, i) => gvar.readInt16BE(o + i * 2) / 16384);
+      let peak, lo = null, hi = null;
+      if (idx & 32768) {
+        peak = read3(h);
+        h += axes * 2;
+      } else peak = read3(sharedAt + (idx & 4095) * axes * 2);
+      if (idx & 16384) {
+        lo = read3(h);
+        hi = read3(h + axes * 2);
+        h += axes * 4;
+      }
+      let k = 1;
+      for (let i = 0; i < axes && k; i++) {
+        const p = peak[i], c = coords[i] || 0;
+        if (!p || c === p) continue;
+        if (lo && hi) {
+          if (c <= lo[i] || c >= hi[i]) k = 0;
+          else k *= c < p ? (c - lo[i]) / (p - lo[i]) : (hi[i] - c) / (hi[i] - p);
+        } else if (!c || c < Math.min(0, p) || c > Math.max(0, p)) k = 0;
+        else k *= c / p;
+      }
+      const next = d + size2;
+      if (k) {
+        const pts = idx & 8192 ? points() : common;
+        const c = pts ? pts.length : n + 4, dx = deltas(c), dy = deltas(c);
+        if (!pts) for (let i = 0; i < n + 4; i++) {
+          sumX[i] += k * dx[i];
+          sumY[i] += k * dy[i];
+        }
+        else {
+          const tx = Array(n + 4), ty = Array(n + 4);
+          pts.forEach((p, i) => {
+            if (p < n + 4) {
+              tx[p] = dx[i];
+              ty[p] = dy[i];
+            }
+          });
+          if (G && !G.parts) {
+            let from = 0;
+            for (const end of G.ends) {
+              const on = [];
+              for (let i = from; i <= end; i++) if (tx[i] !== void 0) on.push(i);
+              if (on.length) for (let i = from; i <= end; i++) {
+                if (tx[i] !== void 0) continue;
+                const b = on.find((j) => j > i) ?? on[0];
+                const a = [...on].reverse().find((j) => j < i) ?? on[on.length - 1];
+                const mid = (o, ds) => {
+                  const [x1, x2, d1, d2] = [o[a], o[b], ds[a], ds[b]];
+                  if (x1 === x2) return d1 === d2 ? d1 : 0;
+                  const x = o[i];
+                  if (x <= Math.min(x1, x2)) return x1 < x2 ? d1 : d2;
+                  if (x >= Math.max(x1, x2)) return x1 > x2 ? d1 : d2;
+                  return d1 + (d2 - d1) * (x - x1) / (x2 - x1);
+                };
+                const gx = mid(ox, tx), gy = mid(oy, ty);
+                sumX[i] += k * gx;
+                sumY[i] += k * gy;
+              }
+              from = end + 1;
+            }
+          }
+          for (let i = 0; i < n + 4; i++) {
+            if (tx[i] !== void 0) {
+              sumX[i] += k * tx[i];
+              sumY[i] += k * ty[i];
+            }
+          }
+        }
+      }
+      d = next;
+    }
+    if (G?.parts) G.parts.forEach((p, i) => {
+      p.dx += sumX[i];
+      p.dy += sumY[i];
+    });
+    else if (G) {
+      G.xs = G.xs.map((x, i) => x + sumX[i]);
+      G.ys = G.ys.map((y, i) => y + sumY[i]);
+    }
+    return { left: sumX[n], right: sumX[n + 1] };
+  };
+  const glyphs = [], advance = [], left = [];
+  for (let g = 0; g < count; g++) {
+    const G = readGlyph(g), origin = G ? G.xMin - lsbOf(g) : 0;
+    const v = vary(g, G);
+    advance.push(Math.max(0, Math.round(advanceOf(g) + v.right - v.left)));
+    left.push(origin + v.left);
+    if (G && !G.parts) {
+      G.xs = G.xs.map((x, i) => Math.round(x + SLANT * G.ys[i]));
+      G.ys = G.ys.map(Math.round);
+    }
+    if (G?.parts) for (const p of G.parts) {
+      if (p.flags & 2) {
+        p.dx = Math.round(p.dx + SLANT * p.dy);
+        p.dy = Math.round(p.dy);
+      }
+      const [a, b, c, e] = p.m;
+      p.m = [a + SLANT * b, b, c + SLANT * e - SLANT * (a + SLANT * b), e - SLANT * b];
+    }
+    glyphs.push(G);
+  }
+  const boxes = /* @__PURE__ */ new Map();
+  const box = (g, depth = 0) => {
+    if (boxes.has(g)) return boxes.get(g);
+    const G = glyphs[g];
+    let b = [0, 0, 0, 0];
+    if (G && !G.parts && G.xs.length) b = [Math.min(...G.xs), Math.min(...G.ys), Math.max(...G.xs), Math.max(...G.ys)];
+    else if (G?.parts && depth < 6) {
+      const xs = [], ys = [];
+      for (const p of G.parts) {
+        const [x0, y0, x1, y1] = box(p.glyph, depth + 1);
+        for (const x of [x0, x1]) for (const y of [y0, y1]) {
+          xs.push(p.m[0] * x + p.m[2] * y + p.dx);
+          ys.push(p.m[1] * x + p.m[3] * y + p.dy);
+        }
+      }
+      b = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys)), Math.ceil(Math.max(...xs)), Math.ceil(Math.max(...ys))];
+    }
+    boxes.set(g, b);
+    return b;
+  };
+  const chunks = [], newLoca = Buffer.alloc((count + 1) * 4), newHmtx = Buffer.alloc(count * 4);
+  let size = 0;
+  glyphs.forEach((G, g) => {
+    newLoca.writeUInt32BE(size, g * 4);
+    const b = box(g);
+    newHmtx.writeUInt16BE(Math.min(65535, advance[g]), g * 4);
+    newHmtx.writeInt16BE(Math.max(-32768, Math.min(32767, Math.round(G ? b[0] - left[g] : 0))), g * 4 + 2);
+    if (!G || !G.parts && !G.xs.length) return;
+    const headB = Buffer.alloc(10);
+    headB.writeInt16BE(G.parts ? -1 : G.contours, 0);
+    b.forEach((v, i) => headB.writeInt16BE(Math.max(-32768, Math.min(32767, v)), 2 + i * 2));
+    const body = [], w16 = (v) => body.push(v >> 8 & 255, v & 255);
+    if (G.parts) G.parts.forEach((p, i) => {
+      const plain = p.m.every((v, k) => Math.abs(v - [1, 0, 0, 1][k]) < 1e-5);
+      w16(p.flags & ~(1 | 8 | 32 | 64 | 128 | 256) | 1 | (plain ? 0 : 128) | (i < G.parts.length - 1 ? 32 : 0));
+      w16(p.glyph);
+      w16(p.dx);
+      w16(p.dy);
+      if (!plain) p.m.forEach((v) => w16(f2(v)));
+    });
+    else {
+      G.ends.forEach(w16);
+      w16(0);
+      const fl = [], xb = [], yb = [];
+      let px = 0, py = 0;
+      G.xs.forEach((x, i) => {
+        const dx = x - px, dy = G.ys[i] - py;
+        px = x;
+        py = G.ys[i];
+        let f = G.flags[i] & (i ? 1 : 65);
+        if (!dx) f |= 16;
+        else if (Math.abs(dx) < 256) {
+          f |= 2 | (dx > 0 ? 16 : 0);
+          xb.push(Math.abs(dx));
+        } else xb.push(dx >> 8 & 255, dx & 255);
+        if (!dy) f |= 32;
+        else if (Math.abs(dy) < 256) {
+          f |= 4 | (dy > 0 ? 32 : 0);
+          yb.push(Math.abs(dy));
+        } else yb.push(dy >> 8 & 255, dy & 255);
+        fl.push(f);
+      });
+      body.push(...fl, ...xb, ...yb);
+    }
+    while ((10 + body.length) % 4) body.push(0);
+    const out = Buffer.concat([headB, Buffer.from(body)]);
+    chunks.push(out);
+    size += out.length;
+  });
+  newLoca.writeUInt32BE(size, count * 4);
+  const text = (id) => {
+    const n = name.readUInt16BE(2), base = name.readUInt16BE(4);
+    let best = "";
+    for (let i = 0; i < n; i++) {
+      const o = 6 + i * 12;
+      if (name.readUInt16BE(o + 6) !== id) continue;
+      const raw = name.subarray(base + name.readUInt16BE(o + 10), base + name.readUInt16BE(o + 10) + name.readUInt16BE(o + 8));
+      if (name.readUInt16BE(o) === 3) return Buffer.from(raw).swap16().toString("utf16le");
+      best = raw.toString("latin1");
+    }
+    return best;
+  };
+  const family = text(16) || text(1), legacy = style.replace(/\s*Italic$/, "");
+  const names = [[1, legacy && legacy !== "Bold" ? `${family} ${legacy}` : family], [2, legacy === "Bold" ? "Bold Italic" : "Italic"], [3, `${family}-${style}-slanted`], [4, `${family} ${style}`], [5, "Version 1.000"], [6, `${family}-${style}`.replace(/\s+/g, "")], [16, family], [17, style]];
+  const strs = names.map(([, s]) => Buffer.from(s, "utf16le").swap16()), nameT = Buffer.alloc(6 + names.length * 12);
+  nameT.writeUInt16BE(names.length, 2);
+  nameT.writeUInt16BE(nameT.length, 4);
+  let so = 0;
+  names.forEach(([id], i) => {
+    [3, 1, 1033, id, strs[i].length, so].forEach((v, k) => nameT.writeUInt16BE(v, 6 + i * 12 + k * 2));
+    so += strs[i].length;
+  });
+  const hd = Buffer.from(head);
+  hd.writeUInt32BE(0, 8);
+  hd.writeInt16BE(1, 50);
+  hd.writeUInt16BE(hd.readUInt16BE(44) & ~1 | 2 | (weight >= 650 ? 1 : 0), 44);
+  const hh = Buffer.from(hhea);
+  hh.writeUInt16BE(count, 34);
+  const os = Buffer.from(os2);
+  os.writeUInt16BE(weight, 4);
+  os.writeUInt16BE(os.readUInt16BE(62) & ~(64 | 32) | 1 | (weight >= 650 ? 32 : 0), 62);
+  const post = Buffer.alloc(32);
+  (T("post") || post).copy(post, 0, 0, 32);
+  post.writeUInt32BE(196608, 0);
+  post.writeInt32BE(Math.round(-Math.atan(SLANT) * 180 / Math.PI * 65536), 4);
+  const keep = /* @__PURE__ */ new Map([["OS/2", os], ["cmap", cmap], ["glyf", Buffer.concat(chunks)], ["head", hd], ["hhea", hh], ["hmtx", newHmtx], ["loca", newLoca], ["maxp", maxp], ["name", Buffer.concat([nameT, ...strs])], ["post", post]]);
+  for (const t of ["GPOS", "GSUB", "GDEF", "kern"]) if (T(t)) keep.set(t, T(t));
+  return sfnt([...keep].sort((a, b) => a[0] < b[0] ? -1 : 1));
+}
+function sfnt(tables) {
+  const sum = (b) => {
+    let s = 0;
+    for (let i = 0; i < b.length; i += 4) s = s + ((b[i] << 24 | (b[i + 1] || 0) << 16 | (b[i + 2] || 0) << 8 | (b[i + 3] || 0)) >>> 0) >>> 0;
+    return s;
+  };
+  const dir = Buffer.alloc(12 + tables.length * 16), p2 = 2 ** Math.floor(Math.log2(tables.length));
+  dir.writeUInt32BE(65536, 0);
+  dir.writeUInt16BE(tables.length, 4);
+  dir.writeUInt16BE(p2 * 16, 6);
+  dir.writeUInt16BE(Math.log2(p2), 8);
+  dir.writeUInt16BE((tables.length - p2) * 16, 10);
+  const body = [];
+  let off = dir.length;
+  tables.forEach(([tag, b], i) => {
+    const pad = Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4)]), o = 12 + i * 16;
+    dir.write(tag, o, "latin1");
+    dir.writeUInt32BE(sum(pad), o + 4);
+    dir.writeUInt32BE(off, o + 8);
+    dir.writeUInt32BE(b.length, o + 12);
+    body.push(pad);
+    off += pad.length;
+  });
+  return Buffer.concat([dir, ...body]);
 }
 
 // scripts/canvas-worker-entry.ts
@@ -1813,7 +2239,7 @@ async function main() {
           ...mw.interact.states.flatMap((st) => st.walk ? [st.walk] : []),
           ...lookWalks(mw.interact.data),
           ...(mw.interact.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)),
-          ...(mw.interact.deck?.slides || []).map((sl) => sl.walk)
+          ...(mw.interact.deck?.slides || []).flatMap((sl) => [sl.walk, ...sl.over || []])
         ];
         const pack = mw.interact.pack;
         if (pack) {
@@ -1871,6 +2297,21 @@ async function main() {
     const base = w >= 850 ? "Black" : w >= 750 ? "ExtraBold" : w >= 650 ? "Bold" : w >= 550 ? "SemiBold" : w >= 450 ? "Medium" : w <= 150 ? "Thin" : w <= 250 ? "ExtraLight" : w <= 350 ? "Light" : "Regular";
     return italic ? base === "Regular" ? "Italic" : `${base} Italic` : base;
   };
+  const slanted = async (file2, weight) => {
+    const w = parseInt(weight, 10) || 400, style = styleLabelFor(weight, "italic");
+    const src = (0, import_node_fs3.readFileSync)(file2), p = (0, import_node_path2.join)(fontDir, `slanted-${(0, import_node_crypto.createHash)("sha256").update(src).digest("hex").slice(0, 12)}-${w}.ttf`);
+    if (!(0, import_node_fs3.existsSync)(p)) {
+      let made = null;
+      try {
+        made = obliqueFont(src, w, style);
+      } catch {
+      }
+      if (!made) return null;
+      (0, import_node_fs3.writeFileSync)(p, made);
+    }
+    const fams = await load(p, () => (0, import_node_fs3.readFileSync)(p));
+    return fams.length ? { file: p, face: { family: fams[0], style } } : null;
+  };
   const fonts = [];
   for (const [key, info] of keyInfo) {
     const [family, weight, style, stretch] = key.split("|");
@@ -1891,6 +2332,13 @@ async function main() {
       f.source = `installed: ${pick.fullName}`;
       f.postscript = pick.postscript;
       f.face = JSON.parse(design.face(pick.postscript)) || { family: pick.family, style: pick.style };
+      if (/italic|oblique/i.test(style) && !/italic|oblique/i.test(pick.style)) {
+        const sl = await slanted(file2, weight);
+        if (sl) {
+          f.file = sl.file;
+          f.face = sl.face;
+        }
+      }
       fonts.push(f);
       continue;
     }
@@ -1920,6 +2368,16 @@ async function main() {
       }
     } catch (e) {
       f.missing = "load failed: " + e.message.slice(0, 120);
+    }
+    if (f.file && /italic|oblique/i.test(style)) {
+      const { face } = matchFace({ family, weight, style, stretch }, faces);
+      const sl = face && !/italic|oblique/i.test(face.style) ? await slanted(f.file, weight) : null;
+      if (sl) {
+        f.file = sl.file;
+        f.face = sl.face;
+        fonts.push(f);
+        continue;
+      }
     }
     if (f.file && loadedFamilies.length && !loadedFamilies.includes(info.family)) {
       f.face = { family: loadedFamilies[0], style: styleLabelFor(weight, style) };
@@ -1967,7 +2425,7 @@ async function main() {
         for (const fam of families2) {
           const f = familyFaces(fam, machine).find((x) => /^(regular|book|roman)?$/i.test(x.style)) || familyFaces(fam, machine)[0];
           if (f && hasGlyph(f.file, cp)) {
-            hit = { family: f.family, file: f.file };
+            hit = { family: f.family, file: f.file, bold: familyFaces(fam, machine).some((x) => /^bold$/i.test(x.style) && x.file === f.file) };
             break;
           }
         }
@@ -1977,7 +2435,7 @@ async function main() {
     };
     const emoji = /* @__PURE__ */ new Map();
     const plain = /* @__PURE__ */ new Map();
-    const runs = [];
+    const runs = [], hasBold = /* @__PURE__ */ new Set();
     for (const n of texts) {
       const lent = JSON.parse(n.pluginData.oskar.lent);
       delete n.pluginData.oskar.lent;
@@ -1986,6 +2444,7 @@ async function main() {
         const cp = ch.codePointAt(0), f = lender(cp, fams);
         if (!f) continue;
         at.set(ch, f.family);
+        if (f.bold) hasBold.add(f.family);
         if (/emoji/i.test(f.family)) {
           if (!emoji.has(f.file)) emoji.set(f.file, /* @__PURE__ */ new Set());
           emoji.get(f.file).add(cp);
@@ -2021,7 +2480,8 @@ async function main() {
           const k = over[i] + "|" + fam;
           if (!ids.has(k)) {
             const id = Math.max(0, ...Object.keys(table).map(Number)) + 1;
-            table[id] = { ...over[i] ? table[over[i]] : { fontSize: n.style.fontSize, letterSpacing: n.style.letterSpacing }, fontFamily: fam, fontStyle: "Regular", fontWeight: 400, italic: false };
+            const own = over[i] ? table[over[i]] : null, w = own?.fontWeight ?? n.style.fontWeight ?? 400, bold = w >= 600 && hasBold.has(fam);
+            table[id] = { ...own || { fontSize: n.style.fontSize, letterSpacing: n.style.letterSpacing }, fontFamily: fam, fontStyle: bold ? "Bold" : "Regular", fontWeight: bold ? 700 : 400, italic: false };
             ids.set(k, id);
           }
           for (let k2 = 0; k2 < ch.length; k2++) over[i + k2] = ids.get(k);

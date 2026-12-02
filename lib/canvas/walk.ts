@@ -91,6 +91,7 @@ function lendersOf(ch: string, font: string, stack: string): string[] {
   borrowed.set(key, out)
   return out
 }
+const bgPictures: Record<string, HTMLImageElement> = {}
 const naturalSizes: Record<string, [number, number]> = {} // background images' own sizes, kept between the walks of a page
 /** `root`: only this element (a state of one part), in the page's frame as its only child. */
 export async function walkPage(opts: { level?: number; viewport?: number; root?: Element }): Promise<WalkResult> {
@@ -252,6 +253,14 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
         } catch { /* not on screen: as written */ }
       }
       if (tag === 'text' || tag === 'tspan') for (const c of t.childNodes) if (c.nodeType === 3) c.textContent = tcase(c.textContent, cs);
+    });
+    // paint-order: stroke (a halo around a label): the shape with its outline, then the shape alone over it
+    src.forEach((o, i) => {
+      if (!(o instanceof SVGGraphicsElement) || o === el || inDefs(o) || o.tagName.toLowerCase() === 'tspan') return;
+      const t = dst[i];
+      if (!/^\s*stroke/.test(getComputedStyle(o).paintOrder || '') || !t.parentNode || (t.getAttribute('stroke') || 'none') === 'none') return;
+      t.parentNode.insertBefore(t.cloneNode(true), t);
+      for (const x of [t, ...t.querySelectorAll('*')]) x.setAttribute('stroke', 'none');
     });
     for (const a of clone.querySelectorAll('animate, animateMotion, animateTransform, set, script, style')) a.remove();
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
@@ -425,6 +434,21 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     return { type: 'IMAGE', visible: true, opacity: 1, blendMode: 'NORMAL', imageRef: k, scaleMode: 'TILE', scalingFactor: 1 / S };
   }
 
+  // A picture the page repeats (a grid, a texture): drawn once at the size it has there, as FigCraft's tile paint.
+  function tiledImage(src, T) {
+    const img = bgPictures[src];
+    const S = 2, pw = Math.round(T.w * S), ph = Math.round(T.h * S);
+    if (!img || !(pw > 0 && ph > 0) || pw * ph > 8e6) return null;
+    try {
+      const c = document.createElement('canvas'); c.width = pw; c.height = ph;
+      const ctx = c.getContext('2d'), mod = (v, n) => ((v % n) + n) % n, ox = mod(T.x * S, pw), oy = mod(T.y * S, ph);
+      for (const x of ox ? [ox - pw, ox] : [0]) for (const y of oy ? [oy - ph, oy] : [0]) ctx.drawImage(img, x, y, pw, ph);
+      const url = c.toDataURL('image/png'), k = key(url);
+      images[k] = url;
+      return { type: 'IMAGE', visible: true, opacity: 1, blendMode: 'NORMAL', imageRef: k, scaleMode: 'TILE', scalingFactor: 1 / S };
+    } catch { return null; } // a picture of another site the browser won't hand over
+  }
+
   function shadows(s) {
     if (!s || s === 'none') return [];
     const out = [];
@@ -456,7 +480,20 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
         const um = layer.match(/^url\("?(.*?)"?\)$/);
         if (um) {
           const k = key(um[1]); images[k] = um[1]; stats.bgImages++;
-          const bs = sizes[i] || sizes[0] || 'auto', n = natural[um[1]] || [];
+          const bs = sizes[i] || sizes[0] || 'auto', n = natural[um[1]] || [], rp = repeats[i] || repeats[0] || 'repeat';
+          // a picture at its own size or one given in px (an icon in a corner, a pattern): where it lies in the box, and
+          // repeated from there
+          if (bs !== 'cover' && bs !== 'contain' && bs !== '100% 100%' && n[0] && n[1] && w && h) {
+            const q = words(bs), one = (v, ref) => (!v || v === 'auto' ? null : clen(v, ref));
+            let tw = one(q[0], w), th = one(q[1], h);
+            if (tw === null && th === null) { tw = n[0]; th = n[1]; } else if (tw === null) tw = th * n[0] / n[1]; else if (th === null) th = tw * n[1] / n[0];
+            const T = bgTile(`${tw}px ${th}px`, positions[i] || positions[0], w, h);
+            const again = (!/no-repeat|repeat-y/.test(rp) && (T.w < w - 0.5 || Math.abs(T.x) > 0.5)) || (!/no-repeat|repeat-x/.test(rp) && (T.h < h - 0.5 || Math.abs(T.y) > 0.5));
+            const tile = again && tiledImage(um[1], T);
+            fills.push(tile || { type: 'IMAGE', visible: true, opacity: 1, blendMode: 'NORMAL', imageRef: k, scaleMode: 'STRETCH', imageTransform: [[w / T.w, 0, -T.x / T.w], [0, h / T.h, -T.y / T.h]] });
+            if (tile) delete images[k];
+            continue;
+          }
           const fit = bs === 'cover' ? 'cover' : bs === 'contain' ? 'contain' : bs === '100% 100%' ? 'fill' : 'auto';
           fills.push(imagePaint(k, fit, positions[i] || positions[0], w, h, n[0], n[1]));
         } else {
@@ -778,6 +815,13 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     const spans = []; for (let i = 1; i < items.length; i++) spans.push(s0(items[i]) - e0(items[i - 1]));
     const gap = spans.length ? Math.max(0, Math.min(...spans)) : 0;
     const lead = s0(items[0]) - (horizontal ? b.x : b.y);
+    // an alignment along the stack counts only where it puts the children where the browser did (a margin or a shift
+    // makes "centred" something else): else they start where the first one stands
+    if (mainAlign && mainAlign !== 'MIN') {
+      const before = lead - (horizontal ? p.l : p.t), after = (horizontal ? b.x + b.width : b.y + b.height) - e0(items[items.length - 1]) - (horizontal ? p.r : p.b);
+      const held = mainAlign === 'CENTER' ? near(before, after, 1.5) : mainAlign === 'MAX' ? near(after, 0, 1) : near(before, 0, 1) && (items.length < 2 || near(after, 0, 1)) && spans.every(v => near(v, spans[0], 1.5));
+      if (!held) mainAlign = 'MIN';
+    }
     const props = { layoutMode: horizontal ? 'HORIZONTAL' : 'VERTICAL', itemSpacing: mainAlign === 'SPACE_BETWEEN' ? 0 : gap,
       primaryAxisAlignItems: mainAlign || 'MIN', primaryAxisSizingMode: 'FIXED', counterAxisSizingMode: 'FIXED',
       paddingTop: horizontal ? p.t : (mainAlign && mainAlign !== 'MIN' ? p.t : lead), paddingBottom: p.b,
@@ -890,6 +934,7 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     if (!cs.content || cs.content === 'none' || cs.content === 'normal') return null;
     if (cs.display === 'none') return null;
     stats.pseudo++;
+    if (el.hasAttribute(which === '::before' ? 'data-oskar-before' : 'data-oskar-after')) return null; // walked as an element (below)
     if (cs.position !== 'absolute') { stats.pseudoSkipped++; return null; }
     const pcs = getComputedStyle(el);
     const w = px(cs.width) + px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
@@ -949,6 +994,35 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
       stats.masks = (stats.masks || 0) + 1;
     }
     return out;
+  }
+
+  // The bullet or number a list item hangs outside its box, where Chrome puts it: a disc two thirds of the ascent and
+  // 7 px before the text, a number ending where the text starts.
+  function listMarker(el, cs) {
+    if (cs.display !== 'list-item' || cs.listStylePosition !== 'outside' || cs.listStyleType === 'none') return null;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t; while ((t = walker.nextNode()) && !t.textContent.trim());
+    if (!t) return null;
+    const range = document.createRange(); range.selectNodeContents(t);
+    const first = range.getClientRects()[0]; if (!first) return null;
+    const r = el.getBoundingClientRect(), left = r.left + px(cs.borderLeftWidth) + px(cs.paddingLeft) + sx, top = first.top + sy;
+    const c = color(getComputedStyle(el, '::marker').color) || color(cs.color) || { r: 0, g: 0, b: 0, a: 1 };
+    if (!wrapCtx) wrapCtx = document.createElement('canvas').getContext('2d');
+    wrapCtx.font = `${cs.fontStyle} ${drawnWeight(cs)} ${cs.fontSize} ${cs.fontFamily}`; wrapCtx.letterSpacing = '0px';
+    const m = wrapCtx.measureText('x'), ascent = Math.round(m.fontBoundingBoxAscent), kind = cs.listStyleType;
+    const base = { id: id(), name: 'marker', visible: true, strokes: [], effects: [], _z: 0, _abs: true };
+    if (/^(disc|circle|square)$/.test(kind)) {
+      const off = Math.floor(ascent * 2 / 3), d = Math.floor((off + 1) / 2);
+      return { ...base, type: kind === 'square' ? 'RECTANGLE' : 'ELLIPSE', absoluteBoundingBox: { x: left - off - 6, y: top + Math.floor(3 * (ascent - off) / 2), width: d, height: d }, fills: kind === 'circle' ? [] : [solid(c)], ...(kind === 'circle' ? { strokes: [solid(c)], strokeWeight: 1, strokeAlign: 'INSIDE' } : {}) };
+    }
+    let n = el.value || 0;
+    if (!n) { const list = el.parentElement; n = (list && list.start) || 1; for (const s of list ? list.children : []) { if (s === el) break; if (s.tagName === 'LI') n = (s.value || n) + 1; } }
+    const letters = (v, a) => { let o = ''; for (; v > 0; v = Math.floor((v - 1) / 26)) o = String.fromCharCode(a + (v - 1) % 26) + o; return o; };
+    const roman = v => [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']].reduce((o, [k, s]) => { while (v >= k) { o += s; v -= k; } return o; }, '');
+    const text = /^"/.test(kind) ? kind.slice(1, -1) : (kind === 'decimal-leading-zero' ? String(n).padStart(2, '0') : /^lower-(alpha|latin)$/.test(kind) ? letters(n, 97) : /^upper-(alpha|latin)$/.test(kind) ? letters(n, 65) : kind === 'lower-roman' ? roman(n) : kind === 'upper-roman' ? roman(n).toUpperCase() : String(n)) + '.';
+    const w = wrapCtx.measureText(text).width, gap = wrapCtx.measureText(' ').width, st = tstyle(cs);
+    const fills = [solid(c)]; delete st.fills;
+    return { ...base, type: 'TEXT', characters: text, fills, style: { ...st, letterSpacing: 0, lineHeightPx: first.height, lineHeightUnit: 'PIXELS', textAlignVertical: 'TOP', textAlignHorizontal: 'LEFT', textAutoResize: 'WIDTH_AND_HEIGHT' }, characterStyleOverrides: [], styleOverrideTable: {},
+      absoluteBoundingBox: { x: left - w - (/^"/.test(kind) ? 0 : gap), y: top, width: w, height: first.height }, pluginData: { oskar: { font: fontKey(cs) } } };
   }
 
   // Whether an element draws a box of its own: a background, a border or a shadow.
@@ -1101,6 +1175,29 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
         node.pluginData.oskar.svg = k;
         svgs[k] = tag === 'svg' ? { markup: svgMarkup(el, r.width, r.height) } : { src: el.currentSrc };
         const o = parseFloat(cs.opacity); if (o < 1) node.opacity = o;
+        // a drawing that reaches past its own box and is shown there (overflow: visible): a larger drawing inside the box
+        if (tag === 'svg' && cs.overflowX === 'visible') {
+          let L = 0, Tp = 0, R = 0, B = 0;
+          for (const g of el.querySelectorAll('text, path, line, rect, circle, ellipse, polyline, polygon, use, image')) {
+            if (g.closest('defs, clipPath, mask, marker, pattern, symbol')) continue;
+            const q = g.getBoundingClientRect(); if (!(q.width || q.height)) continue;
+            L = Math.max(L, r.left - q.left); Tp = Math.max(Tp, r.top - q.top); R = Math.max(R, q.right - r.right); B = Math.max(B, q.bottom - r.bottom);
+          }
+          if (Math.max(L, Tp, R, B) > 0.5 && Math.max(L, Tp, R, B) < 4000) {
+            [L, Tp, R, B] = [L, Tp, R, B].map(v => (v > 0.5 ? Math.ceil(v) + 1 : 0));
+            const w2 = r.width + L + R, h2 = r.height + Tp + B;
+            svgs[k].markup = svgs[k].markup.replace(/^<svg[^>]*>/, t => {
+              const vb = (t.match(/\sviewBox="([^"]+)"/) || [])[1], v = vb ? vb.trim().split(/[\s,]+/).map(Number) : [0, 0, r.width, r.height];
+              // one user unit in px, as preserveAspectRatio "meet" draws it
+              const u = Math.min(r.width / v[2], r.height / v[3]) || 1, none = /preserveAspectRatio="none"/.test(t), ux = none ? r.width / v[2] : u, uy = none ? r.height / v[3] : u;
+              const padX = (r.width - v[2] * ux) / 2, padY = (r.height - v[3] * uy) / 2; // centred in its box
+              const nv = [v[0] - (L + padX) / ux, v[1] - (Tp + padY) / uy, w2 / ux, h2 / uy].map(x => +x.toFixed(4)).join(' ');
+              return (vb ? t.replace(/\sviewBox="[^"]+"/, ` viewBox="${nv}"`) : t.replace(/>$/, ` viewBox="${nv}">`)).replace(/\swidth="[^"]+"/, ` width="${w2}"`).replace(/\sheight="[^"]+"/, ` height="${h2}"`);
+            });
+            delete node.pluginData.oskar.svg;
+            node.children.push({ id: id(), name: 'drawing', type: 'FRAME', visible: true, absoluteBoundingBox: { x: box.x - L, y: box.y - Tp, width: w2, height: h2 }, clipsContent: false, children: [], fills: [], strokes: [], effects: [], _z: 0, _abs: true, pluginData: { oskar: { svg: k } } });
+          }
+        }
         stats.svg++;
         return node;
       }
@@ -1160,6 +1257,8 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     const ft = formText(el, cs, r);
     if (ft) node.children.push(ft);
     if (tag === 'select' && nativeSelect(el, cs) && r.width > 24) node.children.push(chevron(cs, r));
+    const mark = listMarker(el, cs);
+    if (mark) node.children.push(mark);
     const after = pseudo(el, '::after', box);
     if (after) node.children.push(after);
     // An inline element's own box is as tall as its glyphs; the line box of the text it holds is
@@ -1197,7 +1296,59 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
   const bgUrls = new Set();
   for (const e of opts.root ? [opts.root, ...opts.root.querySelectorAll('*')] : document.querySelectorAll('*')) for (const which of [null, '::before', '::after'])
     for (const m of getComputedStyle(e, which).backgroundImage.matchAll(/url\("?(.*?)"?\)/g)) bgUrls.add(m[1]);
-  await Promise.all([...bgUrls].filter(u => !natural[u]).map(u => new Promise(res => { const i = new Image(); i.onload = () => { natural[u] = [i.naturalWidth, i.naturalHeight]; res(0); }; i.onerror = () => res(0); i.src = u; })));
+  await Promise.all([...bgUrls].filter(u => !natural[u]).map(u => new Promise(res => { const i = new Image(); i.onload = () => { natural[u] = [i.naturalWidth, i.naturalHeight]; bgPictures[u] = i; res(0); }; i.onerror = () => res(0); i.src = u; })));
+
+  // A ::before or ::after has no box to ask the browser for. One with text in it ("▸ ", a label) or standing in the
+  // flow (a dot before a word, a tick line under it) is put there as an element with its computed style while the page
+  // is walked, and taken out again; where that would move anything, it stays out.
+  const stood = [];
+  const pseudoStyle = document.createElement('style');
+  pseudoStyle.textContent = '[data-oskar-before]::before,[data-oskar-after]::after{content:none!important;display:none!important}';
+  document.head.appendChild(pseudoStyle);
+  {
+    const VOID = /^(IMG|INPUT|BR|HR|VIDEO|CANVAS|IFRAME|TEXTAREA|SELECT|SCRIPT|STYLE|HEAD|META|LINK|TITLE|OBJECT|EMBED|AUDIO)$/;
+    const scope = opts.root ? [opts.root, ...opts.root.querySelectorAll('*')] : document.body.querySelectorAll('*');
+    const todo = [];
+    for (const el of scope) {
+      if (!(el instanceof HTMLElement) || VOID.test(el.tagName)) continue;
+      for (const which of ['::before', '::after']) {
+        const ps = getComputedStyle(el, which);
+        if (!ps.content || ps.content === 'none' || ps.content === 'normal' || ps.display === 'none') continue;
+        const text = ps.content.replace(/attr\(([\w-]+)\)/g, (_, n) => JSON.stringify(el.getAttribute(n) || '')).match(/"(?:[^"\\]|\\.)*"/g);
+        if (!text) continue; // a picture, a counter
+        const t = text.map(v => { try { return JSON.parse(v); } catch { return v.slice(1, -1); } }).join('');
+        const outOfFlow = ps.position === 'absolute' || ps.position === 'fixed';
+        if (outOfFlow && !t.trim()) continue; // a painted box: pseudo() draws it
+        if (!t && !(px(ps.width) > 0 && px(ps.height) > 0) && !paintsBox(ps)) continue;
+        if (!t && ps.display === 'inline') continue;
+        if (!t && (color(ps.backgroundColor) || { a: 0 }).a === 0 && ps.backgroundImage === 'none' && ps.boxShadow === 'none' && !paintsBox(ps)) continue; // only clears or spaces
+        if (getComputedStyle(el).display === 'none' || !el.getClientRects().length) continue;
+        let css = ''; for (let i = 0; i < ps.length; i++) { const n = ps[i]; if (!/^(animation|transition|content|-webkit-locale|perspective-origin|transform-origin)/.test(n)) css += n + ':' + ps.getPropertyValue(n) + ';'; }
+        if (ps.width === 'auto' || ps.display === 'inline') css += 'width:auto;height:auto;';
+        todo.push({ el, which, t, css });
+      }
+    }
+    const marks = e => { const b = e.getBoundingClientRect(), f = e.firstElementChild && e.firstElementChild.tagName !== 'OSKAR-PSEUDO' ? e.firstElementChild.getBoundingClientRect() : b, p = e.parentElement ? e.parentElement.getBoundingClientRect() : b; return [b.x, b.y, b.width, b.height, f.x, f.y, p.width, p.height]; };
+    const before = todo.map(x => marks(x.el));
+    for (const x of todo) {
+      const e = document.createElement('oskar-pseudo');
+      e.setAttribute('style', x.css + 'animation:none!important;transition:none!important');
+      e.textContent = x.t;
+      x.el.setAttribute(x.which === '::before' ? 'data-oskar-before' : 'data-oskar-after', '');
+      if (x.which === '::before') x.el.insertBefore(e, x.el.firstChild); else x.el.appendChild(e);
+      stood.push({ el: x.el, which: x.which, e });
+    }
+    const undo = x => { x.e.remove(); x.el.removeAttribute(x.which === '::before' ? 'data-oskar-before' : 'data-oskar-after'); };
+    // what moved goes back out, the last first (the moves of one may come from another)
+    for (let i = todo.length - 1; i >= 0; i--) {
+      const first = todo[i].el.firstElementChild === stood[i].e ? stood[i].e.nextElementSibling : todo[i].el.firstElementChild;
+      const b = todo[i].el.getBoundingClientRect(), f = first && first.tagName !== 'OSKAR-PSEUDO' ? first.getBoundingClientRect() : b, p = todo[i].el.parentElement ? todo[i].el.parentElement.getBoundingClientRect() : b;
+      const now = [b.x, b.y, b.width, b.height, f.x, f.y, p.width, p.height];
+      if (now.some((v, k) => Math.abs(v - before[i][k]) > 0.75)) { undo(stood[i]); stood.splice(i, 1); stats.pseudoSkipped++; }
+    }
+    stats.pseudo += stood.length;
+  }
+  const pseudosOut = () => { for (const x of stood) { x.e.remove(); x.el.removeAttribute(x.which === '::before' ? 'data-oskar-before' : 'data-oskar-after'); } pseudoStyle.remove(); };
 
   const root = { id: id(), name: 'Desktop ' + W, type: 'FRAME', visible: true, absoluteBoundingBox: { x: 0, y: 0, width: W, height: H }, clipsContent: true, children: [], strokes: [], effects: [] };
   const hb = color(getComputedStyle(document.documentElement).backgroundColor), bb = color(getComputedStyle(document.body).backgroundColor);
@@ -1205,7 +1356,8 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
   // canvas grey behind a see-through frame)
   const pageBg = hb && hb.a > 0 ? hb : bb && bb.a > 0 ? bb : { r: 1, g: 1, b: 1, a: 1 };
   root.fills = [solid({ r: pageBg.r * pageBg.a + (1 - pageBg.a), g: pageBg.g * pageBg.a + (1 - pageBg.a), b: pageBg.b * pageBg.a + (1 - pageBg.a), a: 1 })];
-  const body = opts.root ? part(opts.root) : element(document.body);
+  let body;
+  try { body = opts.root ? part(opts.root) : element(document.body); } finally { pseudosOut(); }
   if (body) root.children.push(body);
   if (!opts.root && L2 && body && body.layoutMode === 'VERTICAL') {
     // The page frame hugs the body, so the canvas page grows with its content. The body's offsets in

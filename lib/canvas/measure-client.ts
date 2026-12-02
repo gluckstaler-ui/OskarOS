@@ -156,6 +156,8 @@ function nameInstalled(req: MeasureRequest, doc: Document, stacks: string[], fam
     // the system's own UI face (-apple-system, system-ui) has no file the server lists: the stack's first named
     // family the server has stands in (Helvetica Neue for SF) — one face can't stop a page from opening
     fam ??= splitStack(stack).map((f) => known.get(f.toLowerCase())).find(Boolean) ?? null
+    // a stack of system names only (-apple-system, system-ui, sans-serif): a family with the weights of the UI face
+    fam ??= ['helvetica neue', 'arial', 'liberation sans', 'dejavu sans'].map((f) => known.get(f)).find(Boolean) ?? null
     if (fam) out[stack] = fam
   }
   return out

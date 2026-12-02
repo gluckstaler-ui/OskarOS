@@ -11,7 +11,7 @@
 // Layers are matched across the captured states by their identity (pluginData.oskar.id): every screen
 // names its layers alike, so Smart animate matches them.
 // ============================================================================
-import type { CapturedDeck } from './capture'
+import type { CapturedDeck, DeckMove } from './capture'
 import type { CapturedAnimation, CapturedEdge, CapturedHover, CapturedState, CapturedWidth } from './capture'
 import { layersOf, unpack } from './pack'
 
@@ -662,32 +662,60 @@ function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
   const ids = deck.slides.map(() => uid())
   // slides that share a morphing layer (the page's view-transition-name) go to each other with Smart animate
   const morphs = deck.slides.map((sl) => { const m = new Set<string>(); each(sl.walk.file.document as N, (n) => { if (n.pluginData?.oskar?.morph) m.add(n.pluginData.oskar.morph) }); return m })
+  const n = ids.length
   let from = 0
   const go = (k: number) => {
-    const to = Math.max(0, Math.min(ids.length - 1, k))
+    const to = Math.max(0, Math.min(n - 1, k))
     const shared = [...morphs[from]].some((m) => morphs[to].has(m))
     return { type: 'NODE', destinationId: ids[to], navigation: 'NAVIGATE', transition: shared ? smart(400, 'ease') : null, preserveScrollPosition: false }
   }
-  const key = (codes: number[], k: number) => ({ trigger: { type: 'ON_KEY_DOWN', device: 'KEYBOARD', keyCodes: codes }, actions: [go(k)] })
+  /** where a move leads from slide i; nowhere at the ends of the deck */
+  const target = (m: DeckMove, i: number): number | null => { const k = 'by' in m ? i + m.by : m.to < 0 ? n - 1 : m.to; return k === i || k < 0 || k >= n ? null : k }
+  const CODE: Record<string, number> = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, ' ': 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, Enter: 13, Backspace: 8 }
+  const codeOf = (key: string) => CODE[key] ?? key.toUpperCase().charCodeAt(0)
+  // a deck measured before its own ways were: the usual ones
+  const keys: { key: string; move: DeckMove }[] = deck.keys?.length ? deck.keys : [['ArrowRight', 1], [' ', 1], ['PageDown', 1], ['ArrowLeft', -1], ['PageUp', -1]].map(([key, by]) => ({ key: key as string, move: { by: by as number } }))
+  // a deck whose slides do nothing when clicked goes on at a click, as a presentation does
+  const zones = deck.zones?.length ? deck.zones : [{ from: 0, to: 1, move: { by: 1 } as DeckMove }]
   const frames = deck.slides.map((sl, i) => {
     from = i
     const f = clone(sl.walk.file.document as N)
-    each(f, (n) => { n.id = uid() })
+    const at = f.absoluteBoundingBox, x0 = i * (deck.width + 200)
+    // the page's own furniture over the slide
+    const over = (sl.over || []).map((w) => clone(w.file.document as N))
+    for (const o of over) if (o.absoluteBoundingBox) { shift(o, x0 - at.x, -at.y); o.layoutPositioning = 'ABSOLUTE' }
+    each(f, (k) => { k.id = uid() })
+    for (const o of over) each(o, (k) => { k.id = uid() })
     f.id = ids[i]
     f.type = 'FRAME'
     f.name = `${String(i + 1).padStart(2, '0')} ${sl.label}`
-    shift(f, i * (deck.width + 200) - f.absoluteBoundingBox.x, -f.absoluteBoundingBox.y)
+    shift(f, x0 - at.x, -at.y)
     f.absoluteBoundingBox.width = deck.width
     f.absoluteBoundingBox.height = deck.height
+    // a slide is as tall as the deck, whatever it holds
+    if (f.layoutMode) { f.primaryAxisSizingMode = 'FIXED'; f.counterAxisSizingMode = 'FIXED'; delete f.layoutSizingVertical; delete f.layoutSizingHorizontal }
     f.clipsContent = true
     f.visible = true
     f.opacity = 1
     const ix: N[] = []
-    if (i < ids.length - 1) ix.push(key([39], i + 1), key([32], i + 1), key([34], i + 1), { trigger: { type: 'ON_CLICK' }, actions: [go(i + 1)] })
-    if (i > 0) ix.push(key([37], i - 1), key([33], i - 1), key([36], 0))
-    if (i < ids.length - 1) ix.push(key([35], ids.length - 1))
-    for (let d = 1; d <= Math.min(9, ids.length); d++) if (d - 1 !== i) ix.push(key([48 + d], d - 1))
+    for (const k of keys) { const to = target(k.move, i); if (to != null) ix.push({ trigger: { type: 'ON_KEY_DOWN', device: 'KEYBOARD', keyCodes: [codeOf(k.key)] }, actions: [go(to)] }) }
+    const click = (m: DeckMove) => { const to = target(m, i); return to == null ? null : { trigger: { type: 'ON_CLICK' }, actions: [go(to)] } }
+    const whole = zones.length === 1 && zones[0].from <= 0 && zones[0].to >= 1 ? click(zones[0].move) : null
+    if (whole) ix.push(whole)
     f.interactions = ix
+    const areas: N[] = whole || (zones.length === 1 && zones[0].to >= 1 && zones[0].from <= 0) ? [] : zones.flatMap((z) => {
+      const c = click(z.move)
+      return c ? [{ id: uid(), name: 'by' in z.move ? (z.move.by > 0 ? 'Click: next' : 'Click: back') : 'Click: go', type: 'RECTANGLE', visible: true, absoluteBoundingBox: { x: x0 + z.from * deck.width, y: 0, width: (z.to - z.from) * deck.width, height: deck.height }, fills: [], strokes: [], effects: [], layoutPositioning: 'ABSOLUTE', interactions: [c] }] : []
+    })
+    // under the slide's content: a button on it is clicked first
+    f.children = [...areas, ...(f.children || []), ...over]
+    for (const b of deck.buttons || []) {
+      if (b.slide != null && b.slide !== i) continue
+      const el = find(f, b.id)
+      if (!el) continue
+      const it = b.open ? { trigger: { type: 'ON_CLICK' }, actions: [{ type: 'URL', url: b.open, openInNewTab: false }] } : b.move ? click(b.move) : null
+      if (it) el.interactions = [it]
+    }
     return f
   })
   return {

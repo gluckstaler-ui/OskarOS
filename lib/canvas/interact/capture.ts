@@ -62,7 +62,17 @@ export const lookWalks = (d?: CapturedData): StateWalk[] => [
 export interface CapturedTimeline { trigger: string; beats: { at: number; moving: boolean; walk: StateWalk }[]; end: number; sound?: { wav: string; seconds: number } }
 /** A slide deck (a <deck-stage>): every slide walked at the deck's authored size, as the deck shows it once its
  *  entry has run. In Figma a deck is its slides: one frame each, side by side, the keys going from one to the next. */
-export interface CapturedDeck { width: number; height: number; slides: { label: string; id: string; walk: StateWalk }[] }
+/** Where a deck goes: so many slides on or back, or to a slide (-1: the last). */
+export type DeckMove = { by: number } | { to: number }
+/** A slide deck: its slides, what the page shows over each (a page counter, a progress bar), and how it is moved through:
+ *  its keys, where a click on a slide leads (in parts of its width), its buttons. */
+export interface CapturedDeck {
+  width: number; height: number
+  slides: { label: string; id: string; walk: StateWalk; over?: StateWalk[] }[]
+  keys?: { key: string; move: DeckMove }[]
+  zones?: { from: number; to: number; move: DeckMove }[]
+  buttons?: { id: string; slide?: number; move?: DeckMove; open?: string }[]
+}
 export interface CapturedInteractions { version?: string; animations: CapturedAnimation[]; hovers: CapturedHover[]; states: CapturedState[]; edges: CapturedEdge[]; truncated?: boolean; data?: CapturedData; timelines?: CapturedTimeline[]; deck?: CapturedDeck; pack?: Pack; restAt?: WalkRef }
 export interface CapturedWidth extends CapturedInteractions { width: number; base: any }
 
@@ -599,7 +609,25 @@ async function captureDeck(width: number, stage: any, hook: any, log: (s: string
     if (getComputedStyle(e).transform !== 'none') e.style.setProperty('transform', 'none', 'important')
   }
   const slides = [...stage.children].filter((e: Element) => e.hasAttribute('data-slide') || e.tagName === 'SECTION' || e.tagName === 'ARTICLE') as HTMLElement[]
+  // what the page keeps over its slides (fixed to the window) is laid out over a window of the slides' size: inside a
+  // transformed box, fixed is fixed to that box
+  for (const [k, v] of [['margin', '0'], ['width', W + 'px'], ['height', H + 'px'], ['min-height', '0'], ['position', 'relative'], ['transform', 'translateZ(0)']]) document.body.style.setProperty(k, v, 'important')
   const out: CapturedDeck = { width: W, height: H, slides: [] }
+  /** what stands over the slides: every visible element outside the stage */
+  const furniture = (): HTMLElement[] => {
+    const found: HTMLElement[] = []
+    const visit = (e: Element) => {
+      for (const c of e.children) {
+        if (!(c instanceof HTMLElement) || c === stage || /^(SCRIPT|STYLE|LINK|TEMPLATE|NOSCRIPT)$/.test(c.tagName)) continue
+        if (c.contains(stage)) { visit(c); continue }
+        const cs = getComputedStyle(c), r = c.getBoundingClientRect()
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.02 || r.width < 1 || r.height < 1) continue
+        found.push(c)
+      }
+    }
+    visit(document.body)
+    return found
+  }
   const settle = async () => {
     // the slide's entry: timers and frames it set running get 4 s (virtual with the hook), then every
     // finite animation ends where it ends
@@ -614,8 +642,70 @@ async function captureDeck(width: number, stage: any, hook: any, log: (s: string
     await settle()
     const s = slides[i]
     const label = s.getAttribute('data-label') || s.getAttribute('data-screen-label') || `Slide ${i + 1}`
-    out.slides.push({ label, id: identity(s), walk: await walkState(width, identity(s)) })
+    const over: StateWalk[] = []
+    for (const e of furniture()) over.push(await walkState(width, identity(e)))
+    out.slides.push({ label, id: identity(s), walk: await walkState(width, identity(s)), ...(over.length ? { over } : {}) })
     log(`slide ${i + 1}/${slides.length}: ${label}`)
+  }
+
+  // ── how it is moved through: every key and every place of a slide tried from two slides
+  const step = async () => { if (hook) hook.clock.advance(hook.clock.now() + 900); await frames() }
+  const current = () => {
+    const shown = slides.map((s, i) => ({ i, cs: getComputedStyle(s), r: s.getBoundingClientRect() })).filter(({ cs, r }) => cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.5 && r.width > 0 && Math.abs(r.left - stage.getBoundingClientRect().left) < W / 2)
+    return shown.length === 1 ? shown[0].i : typeof stage.index === 'number' ? stage.index : shown.length ? shown[shown.length - 1].i : -1
+  }
+  const last = slides.length - 1, from = [Math.min(2, last), Math.min(5, last)]
+  /** what `act` does from two slides: the same slide each time, or the same way on */
+  const moveOf = async (act: () => void): Promise<DeckMove | null> => {
+    const got: number[] = []
+    for (const f of from) { stage.goTo(f); await step(); act(); await step(); got.push(current()) }
+    if (got.some((g) => g < 0) || got.every((g, k) => g === from[k])) return null
+    if (from[0] !== from[1] && got[0] === got[1]) return { to: got[0] === last && last > 9 ? -1 : got[0] }
+    const by = got[0] - from[0]
+    return from[0] === from[1] || got[1] - from[1] === by ? { by } : null
+  }
+  if (slides.length > 1) {
+    const codes: Record<string, string> = { ' ': 'Space' }
+    const press = (key: string) => () => { (document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body).dispatchEvent(new KeyboardEvent('keydown', { key, code: codes[key] || (/^\d$/.test(key) ? 'Digit' + key : /^[a-z]$/.test(key) ? 'Key' + key.toUpperCase() : key), bubbles: true, cancelable: true })) }
+    out.keys = []
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', ' ', 'PageDown', 'PageUp', 'Home', 'End', 'Enter', 'Backspace', ...'1234567890', 'r', 'n', 'p']) { const move = await moveOf(press(key)); if (move) out.keys.push({ key, move }) }
+    // a click on the slide itself, across its width
+    const clickAt = (at: number) => moveOf(() => { const s = slides[current()] || slides[0], r = stage.getBoundingClientRect(); s.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 })) })
+    const same = (x: DeckMove | null, y: DeckMove | null) => JSON.stringify(x) === JSON.stringify(y)
+    const marks: { at: number; move: DeckMove | null }[] = []
+    for (const at of [0.02, 0.14, 0.26, 0.38, 0.5, 0.62, 0.74, 0.86, 0.98]) marks.push({ at, move: await clickAt(at) })
+    out.zones = []
+    let start = 0
+    for (let k = 0; k < marks.length; k++) {
+      const next = marks[k + 1]
+      if (next && same(next.move, marks[k].move)) continue
+      // where one way of answering ends and the next begins, to half a percent
+      let lo = marks[k].at, hi = next ? next.at : 1
+      if (next) for (let i = 0; i < 5; i++) { const mid = (lo + hi) / 2; if (same(await clickAt(mid), marks[k].move)) lo = mid; else hi = mid }
+      const end = next ? Math.round((lo + hi) / 2 * 200) / 200 : 1
+      if (marks[k].move) out.zones.push({ from: start, to: end, move: marks[k].move! })
+      start = end
+    }
+    // its buttons, over the slides and on them
+    out.buttons = []
+    const opens: string[] = []
+    const hold = (e: MouseEvent) => { const a = (e.target as Element)?.closest?.('a[href]') as HTMLAnchorElement | null; if (a && !(a.getAttribute('href') || '').startsWith('#')) { opens.push(a.href); e.preventDefault() } }
+    window.addEventListener('click', hold, true)
+    const acts = (root: Element) => [root, ...root.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && ((e as any).onclick || e.tagName === 'BUTTON' || (e.tagName === 'A' && e.hasAttribute('href')) || (hook && hook.listeners(e).includes('click'))) }) as HTMLElement[]
+    for (const e of furniture().flatMap(acts)) { const move = await moveOf(() => e.click()); if (move) out.buttons.push({ id: identity(e), move }) }
+    for (let i = 0; i < slides.length; i++) {
+      stage.goTo(i); await step()
+      for (const e of acts(slides[i]).filter((x) => x !== slides[i]).slice(0, 40)) {
+        opens.length = 0
+        e.click(); await step()
+        const now = current()
+        if (opens.length) out.buttons.push({ id: identity(e), slide: i, open: opens[0] })
+        else if (now >= 0 && now !== i) out.buttons.push({ id: identity(e), slide: i, move: now === i + 1 ? { by: 1 } : now === i - 1 ? { by: -1 } : { to: now } })
+        if (now !== i) { stage.goTo(i); await step() }
+      }
+    }
+    window.removeEventListener('click', hold, true)
+    log(`deck: ${out.keys.length} keys, ${out.zones.length} click zones, ${out.buttons.length} buttons`)
   }
   stage.goTo(0)
   if (hook) hook.clock.stop()

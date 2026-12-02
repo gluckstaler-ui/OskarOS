@@ -31,6 +31,7 @@ import { buildPrototype, PROTO_VERSION } from '../lib/canvas/interact/build'
 import { lookWalks, type CapturedWidth } from '../lib/canvas/interact/capture'
 import { installedFaces, familyFaces } from '../lib/canvas/system-fonts'
 import { emojiFont, hasGlyph } from '../lib/canvas/glyph-fonts'
+import { obliqueFont } from '../lib/canvas/oblique-font'
 import sharp from 'sharp'
 
 export interface CanvasJob {
@@ -640,7 +641,7 @@ async function main() {
           ...mw.interact.states.flatMap(st => (st.walk ? [st.walk] : [])),
           ...lookWalks(mw.interact.data),
           ...(mw.interact.timelines || []).flatMap(t => t.beats.map(b => b.walk)),
-          ...(mw.interact.deck?.slides || []).map(sl => sl.walk),
+          ...(mw.interact.deck?.slides || []).flatMap(sl => [sl.walk, ...(sl.over || [])]),
         ] as any[]
         // the walks share one table of layers (lib/canvas/interact/pack.ts): its entries are taken once
         const pack = mw.interact.pack
@@ -713,6 +714,14 @@ async function main() {
       w <= 350 ? 'Light' : 'Regular'
     return italic ? (base === 'Regular' ? 'Italic' : `${base} Italic`) : base
   }
+  // italic text in a family without an italic: the browser slants the upright letters, so does a font made here
+  const slanted = async (file: string, weight: string): Promise<{ file: string; face: { family: string; style: string } } | null> => {
+    const w = parseInt(weight, 10) || 400, style = styleLabelFor(weight, 'italic')
+    const src = readFileSync(file), p = join(fontDir, `slanted-${createHash('sha256').update(src).digest('hex').slice(0, 12)}-${w}.ttf`)
+    if (!existsSync(p)) { let made: Buffer | null = null; try { made = obliqueFont(src, w, style) } catch { /* not a TrueType outline font this reader understands */ } if (!made) return null; writeFileSync(p, made) }
+    const fams = await load(p, () => readFileSync(p))
+    return fams.length ? { file: p, face: { family: fams[0], style } } : null
+  }
   const fonts: CanvasFont[] = []
   for (const [key, info] of keyInfo) {
     const [family, weight, style, stretch] = key.split('|')
@@ -732,6 +741,7 @@ async function main() {
       f.source = `installed: ${pick.fullName}`
       f.postscript = pick.postscript
       f.face = JSON.parse(design.face(pick.postscript)) || { family: pick.family, style: pick.style }
+      if (/italic|oblique/i.test(style) && !/italic|oblique/i.test(pick.style)) { const sl = await slanted(file, weight); if (sl) { f.file = sl.file; f.face = sl.face } }
       fonts.push(f)
       continue
     }
@@ -760,6 +770,11 @@ async function main() {
         if (face) await loadFamily(face.family)
       }
     } catch (e) { f.missing = 'load failed: ' + (e as Error).message.slice(0, 120) }
+    if (f.file && /italic|oblique/i.test(style)) {
+      const { face } = matchFace({ family, weight, style, stretch }, faces)
+      const sl = face && !/italic|oblique/i.test(face.style) ? await slanted(f.file, weight) : null
+      if (sl) { f.file = sl.file; f.face = sl.face; fonts.push(f); continue }
+    }
     if (f.file && loadedFamilies.length && !loadedFamilies.includes(info.family)) {
       f.face = { family: loadedFamilies[0], style: styleLabelFor(weight, style) }
     }
@@ -791,19 +806,19 @@ async function main() {
     const texts: Node[] = []
     for (const root of [...roots, ...stateRoots]) walkTree(root, n => { if (n.type === 'TEXT' && n.pluginData?.oskar?.lent) texts.push(n) })
     const machine = texts.length ? installedFaces() : []
-    const faceFor = new Map<string, { family: string; file: string } | null>()
+    const faceFor = new Map<string, { family: string; file: string; bold: boolean } | null>()
     const lender = (cp: number, families: string[]) => {
       const k = cp + '|' + families.join()
       if (!faceFor.has(k)) {
-        let hit: { family: string; file: string } | null = null
-        for (const fam of families) { const f = familyFaces(fam, machine).find(x => /^(regular|book|roman)?$/i.test(x.style)) || familyFaces(fam, machine)[0]; if (f && hasGlyph(f.file, cp)) { hit = { family: f.family, file: f.file }; break } }
+        let hit: { family: string; file: string; bold: boolean } | null = null
+        for (const fam of families) { const f = familyFaces(fam, machine).find(x => /^(regular|book|roman)?$/i.test(x.style)) || familyFaces(fam, machine)[0]; if (f && hasGlyph(f.file, cp)) { hit = { family: f.family, file: f.file, bold: familyFaces(fam, machine).some(x => /^bold$/i.test(x.style) && x.file === f.file) }; break } }
         faceFor.set(k, hit)
       }
       return faceFor.get(k)!
     }
     const emoji = new Map<string, Set<number>>() // an emoji font's file → the emoji used
     const plain = new Map<string, string>() // another font's file → its family
-    const runs: { n: Node; at: Map<string, string> }[] = []
+    const runs: { n: Node; at: Map<string, string> }[] = [], hasBold = new Set<string>()
     for (const n of texts) {
       const lent = JSON.parse(n.pluginData.oskar.lent) as Record<string, string[]>
       delete n.pluginData.oskar.lent
@@ -812,6 +827,7 @@ async function main() {
         const cp = ch.codePointAt(0)!, f = lender(cp, fams)
         if (!f) continue
         at.set(ch, f.family)
+        if (f.bold) hasBold.add(f.family)
         if (/emoji/i.test(f.family)) { if (!emoji.has(f.file)) emoji.set(f.file, new Set()); emoji.get(f.file)!.add(cp) } else plain.set(f.file, f.family)
       }
       if (at.size) runs.push({ n, at })
@@ -838,7 +854,7 @@ async function main() {
         const fam = at.get(ch)
         if (fam) {
           const k = over[i] + '|' + fam
-          if (!ids.has(k)) { const id = Math.max(0, ...Object.keys(table).map(Number)) + 1; table[id] = { ...(over[i] ? table[over[i]] : { fontSize: n.style.fontSize, letterSpacing: n.style.letterSpacing }), fontFamily: fam, fontStyle: 'Regular', fontWeight: 400, italic: false }; ids.set(k, id) }
+          if (!ids.has(k)) { const id = Math.max(0, ...Object.keys(table).map(Number)) + 1; const own = over[i] ? table[over[i]] : null, w = own?.fontWeight ?? n.style.fontWeight ?? 400, bold = w >= 600 && hasBold.has(fam); table[id] = { ...(own || { fontSize: n.style.fontSize, letterSpacing: n.style.letterSpacing }), fontFamily: fam, fontStyle: bold ? 'Bold' : 'Regular', fontWeight: bold ? 700 : 400, italic: false }; ids.set(k, id) }
           for (let k2 = 0; k2 < ch.length; k2++) over[i + k2] = ids.get(k)!
         }
         i += ch.length
