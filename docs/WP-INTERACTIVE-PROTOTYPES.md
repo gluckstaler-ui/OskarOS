@@ -160,3 +160,11 @@ Everything else in both folders is these apps in other packagings, themes or ver
 - **Not there yet:** a moved kanban card opens over its old column; a kanban's screens beyond 120 per width aren't reached;
   the sound of the decks; endless loops on a slide stand still once it has come in; the calendar of vibe-11 slide 16;
   components into the project's design system library; nothing of this is deployed to the hub.
+- **FigCraft's reader stopped at 200,000 layers without a word** (found 2 Dec 20:50 — the kanbans had only their desktop
+  page, the overviews' phone page was cut): the limit is 600,000 in z-proto-player, and the worker throws when a built frame
+  isn't in the file. A change of many small things is parts now, tablet and phone get 60 screens, the desktop 120. A kanban
+  is about 420,000 layers, 48 MB, and opens in about 9 seconds.
+- **Checked on the final files (version 36):** all 13 files complete (built frames = frames in the file); every click of every
+  screen at every width against the capture (about 41,000, none wrong); real clicks with picture pairs on a sample of every
+  page type at 1440/768/390; 363 key presses, clicks and buttons in the four decks; dragging, typing and search on the kanban.
+
