@@ -262,6 +262,21 @@ async function walkState(width: number, target: string | null, looks?: Map<strin
   }
 }
 
+/** Every scroll position as the page opened: what the capture did (a field with the cursor in it, the width before this
+ *  one) leaves the page's boxes scrolled, also those that only hide what overflows them. */
+const opened = new Map<Element, { left: number; top: number; end: boolean }>()
+let openedSeen = false
+function scrollsAsOpened() {
+  const all = [document.scrollingElement || document.documentElement, ...document.querySelectorAll('body, body *')]
+  if (!openedSeen) { openedSeen = true; for (const e of all) if (e.scrollLeft || e.scrollTop) opened.set(e, { left: e.scrollLeft, top: e.scrollTop, end: e.scrollTop + e.clientHeight >= e.scrollHeight - 2 }); return }
+  for (const e of all) {
+    if (!e.scrollLeft && !e.scrollTop && !opened.has(e)) continue
+    const o = opened.get(e)
+    e.scrollLeft = o?.left || 0
+    e.scrollTop = o ? (o.end ? e.scrollHeight : o.top) : 0
+  }
+}
+
 export async function captureWidth(width: number, log: (s: string) => void = () => {}): Promise<CapturedWidth> {
   // hooks: what a click calls instead of changing the page
   const calls: { alert?: string; confirm?: string; open?: string } = {}
@@ -320,6 +335,7 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   }
   const anims = document.getAnimations().filter((a) => a.constructor.name !== 'CSSTransition' && a.effect && (a.effect as KeyframeEffect).target)
   rest(anims)
+  scrollsAsOpened()
   await frames()
   const base = await walkFull(width)
 
@@ -364,7 +380,7 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   await frames()
 
   const atRest = saveReactState()
-  const restAgain = async () => { await restoreReactState(atRest); rest(running()); await settleTransitions() }
+  const restAgain = async () => { await restoreReactState(atRest); rest(running()); await settleTransitions(); scrollsAsOpened() }
 
   const byIdentity = (id: string) => [...document.querySelectorAll('*')].find((e) => identity(e) === id) || null
   const withHandler = (want: (p: any) => boolean) => [...document.querySelectorAll('*')].filter((e) => { const p = propsOf(e); return p && want(p) }).map(identity)
@@ -1035,7 +1051,7 @@ async function captureData(byIdentity: (id: string) => Element | null, withHandl
       await restAgain()
     }
     // its look while it has the focus (a field draws its border in the accent then)
-    el.focus()
+    el.focus({ preventScroll: true })
     await frames()
     entry.focus = await walkOf(id)
     el.blur()

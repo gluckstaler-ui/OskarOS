@@ -1035,3 +1035,19 @@ WP: `docs/WP-INTERACTIVE-PROTOTYPES.md` (progress log = the detail). Commits 081
 - **Kanban live data:** player overlay (drag/drop by the page's sort rank, typing, filter, counts/sums, conditional looks) tested offline (`present::data::tests::live_copy`, 5 ms per overlay) — 3-width kanban measurement is ~300 MB and the worker died: the state model needs de-duplication before the kanban ships.
 - **Traps:** headless measuring popup needs NO emulated viewport (puppeteer defaultViewport: null) or only one width is measured; a cached measurement with the current PROTO_VERSION is reused even with one width; proxy.ts buffers request bodies to 10 MB → measurements upload in 8 MB parts; kill leftover headless Chromium after timed-out harness runs (they pile up); `-apple-system` stacks are named by their first family the server has.
 - **Next:** (1) Ralph checks the decks in Studio; (2) the other 9 subfolder HTML files + their frame/state structure ("frames first"); (3) kanban size; (4) cinematics only after.
+
+## 2026-12-02 (12:00–22:00) — interactive prototypes: every file of both CRM folders, the decks for real (Opus 5.5)
+
+WP: `docs/WP-INTERACTIVE-PROTOTYPES.md` (architecture as built + log). Commits 008016e … (see git log), all pushed. NOT deployed to the hub.
+
+- **The lesson:** I had reported the decks as matching. They were not; Ralph asked "do those convert or did you just stop because you're tired?". Since then nothing counts as done before the original and Present were driven side by side: pictures of every slide, every key pressed, every click of every screen audited against the capture.
+- **Done:** 13 files of territoryXfathom + CRMxTerritoryXfathom (frames per screen, 1440/768/390; Explorations one width) and decks vibe-9/10/11/12 (one row of slides, entrances as a column of moments under each, the deck's own keys, zones, buttons). Ralph: decks need no tablet/phone.
+- **Harness** (scratchpad, gone after a reboot — rebuild from the descriptions in the WP doc): verify (real clicks on both, picture pairs), audit (built interactions vs captured edges for every screen), deck-compare / deck-film / deck-keys, live (drag, type, search on the kanban).
+- **Traps:**
+  - real Google Chrome for decks with video (Chromium has no H.264); `caffeinate -i` around batches (the Mac slept at 12:30–15:08 and killed them); never beside an editor build;
+  - the capture must leave scroll positions as it found them (typing test scrolled a page sideways → the phone width was measured shifted);
+  - a part shared between screens must do what the screen it stands on does, not the screen it was captured on;
+  - FigCraft's own arrow keys go through the file's frames wherever a frame has no key of its own: a deck's ends need an explicit "stay";
+  - player patch work: branch `oskar-port` in craft/.upstream/figcraft (clean the tree, checkout -f), `cargo test -p figcraft-ui-egui --lib present` (148), patch = `git diff 54179a8e3 HEAD > craft/figcraft-web/patches/z-proto-player.patch`, then `craft/build.sh editor`.
+- **Open:** deck sound (DemoFX cues, its AudioContext is made before virtual time starts → connect() errors); endless loops stand still once a slide has come in; vibe-11's calendar (slide 16) isn't clickable; a moved kanban card opens over its old column (each opened panel is a finished frame); kanbans stop at 120 screens per width; links in copies carry this Mac's address (http://localhost:3000/canvas/…) → wrong on the hub; components into the design system library; hub deploy.
+
