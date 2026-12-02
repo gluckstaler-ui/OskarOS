@@ -16,6 +16,7 @@
 // ============================================================================
 import { drawnFamily } from './walk'
 import { captureWidth } from './interact/capture'
+import { screenHeight } from './interact/screen'
 import { PROTO_VERSION } from './interact/version'
 import { extractDesktop, pageSignals, typeSizes } from './ds-signals'
 import type { MeasuredWidth } from './measure-types'
@@ -50,12 +51,13 @@ async function reveal() {
   await sleep(1500)
 }
 
-/** The window's content to `width` (outer size = content + the window's own frame). */
+/** The window's content to `width` × the screen height for it (outer size = content + the window's own frame). */
 async function resizeContent(width: number) {
-  if (Math.abs(window.innerWidth - width) < 2) return
-  const frame = window.outerWidth - window.innerWidth
+  const height = screenHeight(width)
+  if (Math.abs(window.innerWidth - width) < 2 && Math.abs(window.innerHeight - height) < 2) return
+  const frame = window.outerWidth - window.innerWidth, bar = window.outerHeight - window.innerHeight
   const resized = new Promise((r) => { window.addEventListener('resize', r, { once: true }); setTimeout(r, 1500) })
-  window.resizeTo(width + frame, window.outerHeight)
+  window.resizeTo(width + frame, height + bar)
   await resized
   await sleep(400)
   await twoFrames()
@@ -73,7 +75,7 @@ async function main() {
     const signals = pageSignals()
     const widths: MeasuredWidth[] = []
     for (const w of job.widths) {
-      if (widths.length) await resizeContent(w)
+      await resizeContent(w)
       const innerWidth = window.innerWidth
       if (widths.some((m) => Math.abs(m.innerWidth - innerWidth) < 8)) continue // the window couldn't get there
       await settle()

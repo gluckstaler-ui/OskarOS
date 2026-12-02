@@ -192,7 +192,12 @@ function topFrames(doc, sitePage) {
 }
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "4";
+var PROTO_VERSION = "9";
+
+// lib/canvas/interact/screen.ts
+function screenHeight(width) {
+  return width >= 1200 ? 900 : width >= 700 ? 1024 : 844;
+}
 
 // lib/canvas/interact/build.ts
 var idOf = (n) => n?.pluginData?.oskar?.id;
@@ -245,14 +250,106 @@ function buildWidth(cw, opts) {
   const of = (t) => by.get(t) || (by.set(t, { target: t, anims: [] }), by.get(t));
   for (const h of cw.hovers) of(h.target).hover = h;
   for (const a of cw.animations) of(a.target).anims.push(a);
+  const restIndex = /* @__PURE__ */ new Map();
+  each(rawBase, (n) => {
+    const id = idOf(n);
+    if (id) restIndex.set(id, n);
+  });
+  const pageStates = cw.states.filter((st) => st.id !== "s0" && st.walk && !st.roots);
+  const rootsOf = /* @__PURE__ */ new Map();
+  for (const st of cw.states) {
+    const m = /* @__PURE__ */ new Map();
+    if (st.walk && st.roots) {
+      for (const c of st.walk.file.document.children || []) if (idOf(c)) m.set(idOf(c), c);
+    }
+    rootsOf.set(st.id, m);
+  }
+  const regions = [...new Set([...rootsOf.values()].flatMap((m) => [...m.keys()]))].filter((id) => restIndex.has(id));
+  const lookIn = (g, state) => {
+    for (const [id, sub] of rootsOf.get(state) || []) {
+      if (id === g) return sub;
+      if (g.startsWith(id + "/")) return find(sub, g);
+    }
+    const t = clone(restIndex.get(g));
+    for (const [id, sub] of rootsOf.get(state) || []) {
+      if (!id.startsWith(g + "/")) continue;
+      const swap = (n) => {
+        const kids = n.children || [];
+        for (let i = 0; i < kids.length; i++) {
+          if (idOf(kids[i]) === id) {
+            kids[i] = clone(sub);
+            return true;
+          }
+          if (swap(kids[i])) return true;
+        }
+        return false;
+      };
+      swap(t);
+    }
+    return t;
+  };
+  const ownRegionLook = (tree, g) => {
+    const t = clone(tree);
+    const mask = (n) => {
+      const kids = n.children || [];
+      for (let i = 0; i < kids.length; i++) {
+        const id = idOf(kids[i]);
+        if (id && id !== g && regions.includes(id)) kids[i] = { name: id, absoluteBoundingBox: { x: 0, y: 0, width: 0, height: 0 } };
+        else mask(kids[i]);
+      }
+    };
+    mask(t);
+    return placedLook(t);
+  };
+  const stateLabel = (st) => {
+    const target = st.path[st.path.length - 1] || "";
+    let t = "";
+    const n = restIndex.get(target);
+    if (n) each(n, (k) => {
+      if (k.characters) t += k.characters + " ";
+    });
+    return (t.replace(/\s+/g, " ").trim() || target.split("/").pop() || "").slice(0, 32);
+  };
+  const regionOf = /* @__PURE__ */ new Map();
+  for (const g of regions) {
+    const r = { id: g, varId: `VariableID:${uid()}`, name: `${restIndex.get(g).name} \xB7 ${W}`, variants: [], of: /* @__PURE__ */ new Map() };
+    const restLook2 = ownRegionLook(restIndex.get(g), g);
+    for (const st of cw.states) {
+      if (pageStates.includes(st)) continue;
+      const tree = lookIn(g, st.id);
+      if (!tree) continue;
+      const l = ownRegionLook(tree, g);
+      let v = r.variants.find((x) => ownRegionLook(x.tree, g) === l);
+      if (!v) {
+        const used = new Set(r.variants.map((x) => x.name));
+        const clean2 = (t) => t.replace(/[,=]/g, " ").replace(/\s+/g, " ").trim();
+        let name = l === restLook2 ? "Rest" : clean2(stateLabel(st)) || st.id;
+        for (let k = 2; used.has(name); k++) name = `${clean2(stateLabel(st)) || st.id} ${k}`;
+        v = { name, tree, states: [] };
+        r.variants.push(v);
+      }
+      v.states.push(st.id);
+      r.of.set(st.id, v.name);
+    }
+    if (r.variants.length >= 2) regionOf.set(g, r);
+  }
+  const regionAt = (id) => regionOf.get(id);
+  const insideRegion = (id) => [...regionOf.keys()].find((g) => id === g || id.startsWith(g + "/"));
   const edgesFrom = /* @__PURE__ */ new Map();
   for (const e of cw.edges) {
     if (!edgesFrom.has(e.from)) edgesFrom.set(e.from, /* @__PURE__ */ new Map());
     edgesFrom.get(e.from).set(e.target, e);
   }
   const explored = new Map(cw.states.map((st) => [st.id, new Set(st.explored || [])]));
-  const edgeFor = (state, target) => edgesFrom.get(state)?.get(target) ?? (state !== "s0" && !explored.get(state)?.has(target) ? edgesFrom.get("s0")?.get(target) : void 0);
-  const frameIdOf = new Map(cw.states.map((st) => [st.id, st.id === "s0" ? base.id : uid()]));
+  const edgeIn = (states, target) => {
+    for (const s of states) {
+      const e = edgesFrom.get(s)?.get(target);
+      if (e) return e;
+    }
+    for (const s of states) if (s !== "s0" && explored.get(s)?.has(target)) return void 0;
+    return edgesFrom.get("s0")?.get(target);
+  };
+  const frameIdOf = new Map([["s0", base.id], ...pageStates.map((st) => [st.id, uid()])]);
   const components = {};
   const componentSets = {};
   const sets = [];
@@ -268,20 +365,52 @@ function buildWidth(cw, opts) {
     overlayFor.set(k, f.id);
     return f.id;
   };
-  const clickInteractions = (target, state) => {
-    const e = edgeFor(state, target);
+  const clickInteractions = (target, states) => {
+    const e = edgeIn(states, target);
     if (!e) return [];
     const actions = [];
     if (e.call?.alert != null) actions.push({ type: "NODE", destinationId: overlay("alert", e.call.alert), navigation: "OVERLAY", transition: null });
     else if (e.call?.confirm != null) actions.push({ type: "NODE", destinationId: overlay("confirm", e.call.confirm), navigation: "OVERLAY", transition: null });
     else if (e.call?.open) actions.push({ type: "URL", url: e.call.open, openInNewTab: true });
-    if (e.to && e.to !== state && frameIdOf.has(e.to)) {
-      actions.push({ type: "NODE", destinationId: frameIdOf.get(e.to), navigation: "NAVIGATE", transition: e.transition ? smart(e.transition.duration, e.transition.easing) : null, preserveScrollPosition: true });
+    const tr = e.transition ? smart(e.transition.duration, e.transition.easing) : null;
+    if (e.to && frameIdOf.has(e.to) && e.to !== "s0" && !states.includes(e.to)) {
+      actions.push({ type: "NODE", destinationId: frameIdOf.get(e.to), navigation: "NAVIGATE", transition: tr, preserveScrollPosition: true });
+    } else if (e.to) {
+      for (const r of regionOf.values()) {
+        const want = r.of.get(e.to), had = r.of.get(e.from);
+        if (want != null && want !== had) actions.push({ type: "SET_VARIABLE", variableId: r.varId, variableValue: { type: "STRING", resolvedType: "STRING", value: want } });
+      }
     }
-    return actions.length ? [{ trigger: { type: "ON_CLICK" }, actions }] : [];
+    return actions.length ? [{ trigger: { type: "ON_CLICK" }, actions, ...tr ? { transition: tr } : {} }] : [];
   };
   const targets = [...by.values()].filter((b) => b.hover || b.anims.length).sort((a, b) => b.target.split("/").length - a.target.split("/").length);
   const componentTargets = new Set(targets.map((b) => b.target));
+  const baseDoc = cw.base.document;
+  const restLook = /* @__PURE__ */ new Map();
+  const looksAtRest = (target, n) => {
+    if (!restLook.has(target)) {
+      const r = find(baseDoc, target);
+      restLook.set(target, r ? placedLook(r) : "");
+    }
+    return restLook.get(target) === placedLook(n);
+  };
+  const componentize = (root, states, pick = (t) => startVariant.get(t)) => {
+    const visit = (n, isRoot) => {
+      const kids = n.children || [];
+      for (let i = 0; i < kids.length; i++) {
+        const k = kids[i], kid = idOf(k);
+        if (kid && regionAt(kid) && regionNodes.has(kid)) kids[i] = regionInstance(k, kid);
+        else if (kid && startVariant.has(kid) && looksAtRest(kid, k)) kids[i] = instanceOf(k, kid, pick(kid));
+        else visit(k, false);
+      }
+      const own = idOf(n);
+      if (own && !isRoot && !componentTargets.has(own)) {
+        const ix = clickInteractions(own, states);
+        if (ix.length) n.interactions = [...n.interactions || [], ...ix];
+      }
+    };
+    visit(root, true);
+  };
   const stateTree = (doc, target) => {
     const n = find(doc, target);
     if (!n) return null;
@@ -289,27 +418,10 @@ function buildWidth(cw, opts) {
     each(t, (k) => {
       k.id = uid();
     });
-    instancesInside(t, true);
+    componentize(t, ["s0"]);
     return t;
   };
-  const instancesInside = (root, skipRoot) => {
-    const visit = (n, isRoot) => {
-      const kids = n.children || [];
-      for (let i = 0; i < kids.length; i++) {
-        const k = kids[i], kid = idOf(k);
-        if (kid && componentTargets.has(kid) && startVariant.has(kid)) kids[i] = instanceOf(k, kid);
-        else visit(k, false);
-      }
-      const own = idOf(n);
-      if (own && !(isRoot && skipRoot)) {
-        const ix = clickInteractions(own, "s0");
-        if (ix.length && !componentTargets.has(own)) n.interactions = [...n.interactions || [], ...ix];
-      }
-    };
-    visit(root, false);
-  };
-  const instanceOf = (el, target) => {
-    const variantId = startVariant.get(target);
+  const instanceOf = (el, target, variantId = startVariant.get(target)) => {
     const main2 = components[variantId].__node;
     const inst = { id: uid(), name: el.name, type: "INSTANCE", componentId: variantId, visible: true, children: clone(main2.children), absoluteBoundingBox: clone(el.absoluteBoundingBox), fills: [], strokes: [], effects: [], clipsContent: false, pluginData: el.pluginData };
     for (const f of CHILD_LAYOUT) if (el[f] !== void 0) inst[f] = el[f];
@@ -320,16 +432,63 @@ function buildWidth(cw, opts) {
     });
     return inst;
   };
+  const regionNodes = /* @__PURE__ */ new Map();
+  const regionInstance = (el, g) => {
+    const inst = instanceOf(el, g, regionNodes.get(g));
+    inst.boundVariables = { componentProperties: { State: { type: "VARIABLE_ALIAS", id: regionOf.get(g).varId } } };
+    return inst;
+  };
   let setY = 0;
-  const setX = cw.states.length * (W + 200) + 200;
+  const setX = (pageStates.length + 1) * (W + 200) + 200;
   let introMs = 0;
   const entryTargets = /* @__PURE__ */ new Set();
+  const addSet = (name, variants, slotBox, rootClicks) => {
+    const setId = uid();
+    const props = [...new Set(variants.flatMap((v) => Object.keys(v.props)))];
+    const gap = 40;
+    let vx = setX, hMax = 0;
+    const kids = [];
+    for (const v of variants) {
+      v.id = uid();
+      const vname = props.map((p) => `${p}=${v.props[p] ?? ""}`).join(", ");
+      const box = v.tree.absoluteBoundingBox || slotBox;
+      const w = Math.max(slotBox.width, box.width), h = Math.max(slotBox.height, box.height);
+      const comp = { id: v.id, name: vname, type: "COMPONENT", visible: true, absoluteBoundingBox: { x: vx, y: setY + gap, width: w, height: h }, fills: [], strokes: [], effects: [], clipsContent: false, children: [] };
+      const tree = clone(v.tree);
+      shift(tree, vx - slotBox.x, setY + gap - slotBox.y);
+      if (rootClicks.length) tree.interactions = [...tree.interactions || [], ...rootClicks];
+      comp.children = [tree];
+      kids.push(comp);
+      components[v.id] = { key: v.id, name: vname, description: "", componentSetId: setId, __node: comp };
+      vx += w + gap;
+      hMax = Math.max(hMax, h);
+    }
+    for (const v of variants) {
+      const comp = kids.find((k) => k.id === v.id);
+      comp.interactions = v.interactions.map((it) => ({ trigger: it.trigger, actions: [changeTo(it.__to.id, it.__transition)] }));
+    }
+    sets.push({
+      id: setId,
+      name: `${name} \xB7 ${W}`,
+      type: "COMPONENT_SET",
+      visible: true,
+      absoluteBoundingBox: { x: setX, y: setY, width: vx - setX, height: hMax + 2 * gap },
+      fills: [],
+      strokes: [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.59, g: 0.28, b: 1, a: 1 } }],
+      strokeWeight: 1,
+      effects: [],
+      clipsContent: false,
+      componentPropertyDefinitions: Object.fromEntries(props.map((p) => [p, { type: "VARIANT", defaultValue: variants[0].props[p] ?? "", variantOptions: [...new Set(variants.map((v) => v.props[p] ?? ""))] }])),
+      children: kids
+    });
+    componentSets[setId] = { key: setId, name: `${name} \xB7 ${W}`, description: "" };
+    setY += hMax + 2 * gap + 60;
+  };
   for (const b of targets) {
     const slot = find(base, b.target);
     if (!slot) continue;
-    const slotBox = slot.absoluteBoundingBox;
     const variants = [];
-    const restTree = stateTree(cw.base.document, b.target);
+    const restTree = stateTree(baseDoc, b.target);
     if (!restTree) continue;
     const entry = b.anims.find((a) => a.timing.iterations != null && a.snapshots.length >= 2);
     const loop = b.anims.find((a) => a.timing.iterations == null && a.snapshots.length >= 2);
@@ -376,9 +535,6 @@ function buildWidth(cw, opts) {
         }
         variants.push(...states);
       }
-      if (b.hover && variants.length === 0) {
-        variants.push({ props: { State: "Default" }, tree: restTree, interactions: [] });
-      }
     } else if (b.hover) {
       const dv = { props: { State: "Default" }, tree: restTree, interactions: [] };
       const hv = { props: { State: "Hover" }, tree: stateTree(b.hover.walk.file.document, b.target) || restTree, interactions: [] };
@@ -386,124 +542,50 @@ function buildWidth(cw, opts) {
       variants.push(dv, hv);
     }
     if (variants.length < 2) continue;
-    const setId = uid();
-    const props = [...new Set(variants.flatMap((v) => Object.keys(v.props)))];
-    const gap = 40;
-    let vx = setX;
-    const kids = [];
-    for (const v of variants) {
-      v.id = uid();
-      const name = props.map((p) => `${p}=${v.props[p] ?? ""}`).join(", ");
-      const comp = { id: v.id, name, type: "COMPONENT", visible: true, absoluteBoundingBox: { x: vx, y: setY + gap, width: slotBox.width, height: slotBox.height }, fills: [], strokes: [], effects: [], clipsContent: false, children: [] };
-      const tree = clone(v.tree);
-      shift(tree, vx - slotBox.x, setY + gap - slotBox.y);
-      const ix = clickInteractions(b.target, "s0");
-      if (ix.length) tree.interactions = [...tree.interactions || [], ...ix];
-      comp.children = [tree];
-      kids.push(comp);
-      components[v.id] = { key: v.id, name, description: "", componentSetId: setId, __node: comp };
-      vx += slotBox.width + gap;
-    }
-    for (const v of variants) {
-      const comp = kids.find((k) => k.id === v.id);
-      comp.interactions = v.interactions.map((it) => ({ trigger: it.trigger, actions: [changeTo(it.__to.id, it.__transition)] }));
-    }
-    const setName = (slot.name || b.target.split("/").pop()) + ` \xB7 ${W}`;
-    const set = {
-      id: setId,
-      name: setName,
-      type: "COMPONENT_SET",
-      visible: true,
-      absoluteBoundingBox: { x: setX, y: setY, width: vx - setX, height: slotBox.height + 2 * gap },
-      fills: [],
-      strokes: [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.59, g: 0.28, b: 1, a: 1 } }],
-      strokeWeight: 1,
-      effects: [],
-      clipsContent: false,
-      componentPropertyDefinitions: Object.fromEntries(props.map((p) => [p, { type: "VARIANT", defaultValue: variants[0].props[p] ?? "", variantOptions: [...new Set(variants.map((v) => v.props[p] ?? ""))] }])),
-      children: kids
-    };
-    sets.push(set);
-    componentSets[setId] = { key: setId, name: setName, description: "" };
+    addSet(slot.name || b.target.split("/").pop() || "Component", variants, slot.absoluteBoundingBox, clickInteractions(b.target, ["s0"]));
     restVariant.set(b.target, variants.find((v) => v.props.Enter !== "From" && v.props.State !== "Hover")?.id || variants[0].id);
     startVariant.set(b.target, variants[0].id);
-    setY += slotBox.height + 2 * gap + 60;
+  }
+  for (const g of [...regionOf.keys()].sort((a, b) => b.split("/").length - a.split("/").length)) {
+    const r = regionOf.get(g);
+    const slot = restIndex.get(g);
+    const variants = r.variants.map((v) => {
+      const t = clone(v.tree);
+      each(t, (k) => {
+        k.id = uid();
+      });
+      componentize(t, v.states);
+      const own = startVariant.has(g) && looksAtRest(g, t) ? instanceOf(t, g) : t;
+      if (own === t) {
+        const ix = clickInteractions(g, v.states);
+        if (ix.length) t.interactions = [...t.interactions || [], ...ix];
+      }
+      return { props: { State: v.name }, tree: own, interactions: [] };
+    });
+    addSet(slot.name, variants, slot.absoluteBoundingBox, []);
+    regionNodes.set(g, variants[0].id);
   }
   const intro = introMs > 0 ? clone(base) : null;
   const screen = base;
   const atRest = (t) => entryTargets.has(t) ? restVariant.get(t) : startVariant.get(t);
-  const baseDoc = cw.base.document;
-  const restLook = /* @__PURE__ */ new Map();
-  const looksAtRest = (target, n) => {
-    if (!restLook.has(target)) {
-      const r = find(baseDoc, target);
-      restLook.set(target, r ? placedLook(r) : "");
-    }
-    return restLook.get(target) === placedLook(n);
-  };
-  const replace = (n, pick, state) => {
-    const kids = n.children || [];
-    for (let i = 0; i < kids.length; i++) {
-      const kid = idOf(kids[i]);
-      if (kid && startVariant.has(kid) && (state === "s0" || looksAtRest(kid, kids[i]))) {
-        const v = pick(kid);
-        const saved = startVariant.get(kid);
-        startVariant.set(kid, v);
-        kids[i] = instanceOf(kids[i], kid);
-        startVariant.set(kid, saved);
-      } else replace(kids[i], pick, state);
-    }
-    const own = idOf(n);
-    if (own && !startVariant.has(own)) {
-      const ix = clickInteractions(own, state);
-      if (ix.length) n.interactions = [...n.interactions || [], ...ix];
-    }
-  };
-  replace(screen, atRest, "s0");
-  const labelOf = (doc, target) => {
-    let t = "";
-    const n = find(doc, target);
-    if (n) each(n, (k) => {
-      if (k.characters) t += k.characters + " ";
-    });
-    t = t.replace(/\s+/g, " ").trim();
-    return (t || target.split("/").pop() || "").slice(0, 40);
-  };
+  componentize(screen, ["s0"], atRest);
   const frames = [];
-  cw.states.forEach((st, k) => {
-    if (st.id === "s0" || !st.walk) return;
-    let f;
-    if (st.region) {
-      f = clone(rawBase);
-      const swap = (n) => {
-        const kids = n.children || [];
-        for (let i = 0; i < kids.length; i++) {
-          if (idOf(kids[i]) === st.region) {
-            kids[i] = clone(st.walk.file.document);
-            return true;
-          }
-          if (swap(kids[i])) return true;
-        }
-        return false;
-      };
-      swap(f);
-      each(f, (k2) => {
-        if (k2 !== f) k2.id = uid();
-      });
-    } else f = clone(st.walk.file.document);
+  pageStates.forEach((st, k) => {
+    const f = clone(st.walk.file.document);
+    each(f, (n) => {
+      n.id = uid();
+    });
     f.id = frameIdOf.get(st.id);
-    const from = cw.states.find((x) => x.id === (cw.edges.find((e) => e.to === st.id)?.from || "s0"));
-    const fromDoc = from && from.id !== "s0" && from.walk ? from.walk.file.document : base;
-    f.name = `${screenName} \xB7 ${labelOf(fromDoc, st.path[st.path.length - 1] || "")}`;
-    shift(f, k * (W + 200) - f.absoluteBoundingBox.x, -f.absoluteBoundingBox.y);
-    replace(f, atRest, st.id);
+    f.name = `${screenName} \xB7 ${stateLabel(st)}`;
+    shift(f, (k + 1) * (W + 200) - f.absoluteBoundingBox.x, -f.absoluteBoundingBox.y);
+    componentize(f, [st.id], atRest);
     frames.push(f);
   });
   if (intro) {
     each(intro, (k) => {
       k.id = uid();
     });
-    replace(intro, (t) => startVariant.get(t), "s0");
+    componentize(intro, ["s0"], (t) => startVariant.get(t));
     intro.name = `${screenName} \xB7 Intro`;
     shift(intro, -(W + 200), 0);
     intro.interactions = [{ trigger: afterDelay(introMs + 50), actions: [{ type: "NODE", destinationId: screen.id, navigation: "NAVIGATE", transition: null, preserveScrollPosition: false }] }];
@@ -514,10 +596,8 @@ function buildWidth(cw, opts) {
     oy += o.absoluteBoundingBox.height + 80;
   }
   for (const c of Object.values(components)) delete c.__node;
-  const deviceH = W >= 1200 ? 900 : W >= 700 ? 1024 : 844;
-  if (screen.absoluteBoundingBox.height > deviceH + 1) screen.overflowDirection = "VERTICAL_SCROLLING";
-  if (intro && intro.absoluteBoundingBox.height > deviceH + 1) intro.overflowDirection = "VERTICAL_SCROLLING";
-  for (const f of frames) if (f.absoluteBoundingBox.height > deviceH + 1) f.overflowDirection = "VERTICAL_SCROLLING";
+  const deviceH = screenHeight(W);
+  for (const f of [screen, ...frames, ...intro ? [intro] : []]) if (f.absoluteBoundingBox.height > deviceH + 1) f.overflowDirection = "VERTICAL_SCROLLING";
   const start = intro || screen;
   const canvas = {
     id: opts.pageId,
@@ -529,7 +609,18 @@ function buildWidth(cw, opts) {
     prototypeStartNodeID: start.id,
     prototypeDevice: { type: "CUSTOM", size: { width: W, height: deviceH }, rotation: "NONE" }
   };
-  return { canvas, components, componentSets };
+  const variables = [...regionOf.values()].map((r) => ({
+    id: r.varId,
+    name: r.name,
+    key: r.varId,
+    variableCollectionId: opts.collection,
+    resolvedType: "STRING",
+    valuesByMode: { [opts.mode]: r.variants[0].name },
+    remote: false,
+    scopes: ["ALL_SCOPES"],
+    hiddenFromPublishing: false
+  }));
+  return { canvas, components, componentSets, variables };
 }
 function alertFrame(kind, message, uid) {
   const W = 448, pad = 24;
@@ -582,13 +673,20 @@ function buildPrototype(title, widths) {
   const uid = () => `9000:${++n}`;
   const components = {};
   const componentSets = {};
+  const collection = "VariableCollectionId:9000:0", mode = "9000:0";
+  const variables = [];
   const canvases = widths.map((cw, i) => {
-    const b = buildWidth(cw, { title, uid, pageId: `0:${i + 1}` });
+    const b = buildWidth(cw, { title, uid, pageId: `0:${i + 1}`, collection, mode });
     Object.assign(components, b.components);
     Object.assign(componentSets, b.componentSets);
+    variables.push(...b.variables);
     return b.canvas;
   });
-  return { name: title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components, componentSets, styles: {}, schemaVersion: 0 };
+  const meta = variables.length ? {
+    variableCollections: { [collection]: { id: collection, name: "Prototype state", key: collection, modes: [{ modeId: mode, name: "State" }], defaultModeId: mode, variableIds: variables.map((v) => v.id), remote: false, hiddenFromPublishing: false } },
+    variables: Object.fromEntries(variables.map((v) => [v.id, v]))
+  } : void 0;
+  return { name: title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components, componentSets, styles: {}, schemaVersion: 0, ...meta ? { meta } : {} };
 }
 
 // scripts/canvas-worker-entry.ts

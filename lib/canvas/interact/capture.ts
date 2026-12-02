@@ -29,7 +29,9 @@ export interface CapturedAnimation {
 }
 export interface CapturedHover { target: string; walk: StateWalk; transition: { duration: number; easing: string } | null }
 /** A state of the page a click leads to (the first is the page at rest): the whole page walked. */
-export interface CapturedState { id: string; walk: StateWalk | null; path: string[]; explored?: string[]; region?: string | null } // region: the element whose subtree `walk` holds (null: the whole page)
+/** `roots`: the elements that changed on their own (outermost), whose subtrees `walk` holds as the children of
+ *  its document; none: `walk` holds the whole page. */
+export interface CapturedState { id: string; walk: StateWalk | null; path: string[]; explored?: string[]; roots?: string[] | null }
 /** A click on `target` in state `from`: the state it leads to, or what it calls instead. */
 export interface CapturedEdge { from: string; target: string; to?: string; call?: { alert?: string; confirm?: string; open?: string }; transition: { duration: number; easing: string } | null }
 export interface CapturedInteractions { version?: string; animations: CapturedAnimation[]; hovers: CapturedHover[]; states: CapturedState[]; edges: CapturedEdge[]; truncated?: boolean }
@@ -143,46 +145,56 @@ function rest(anims: Animation[]) {
 
 const walkFull = (width: number) => walkPage({ level: 2, viewport: width })
 
-/** The node's own look (without its children's) and its children's identities: what changed in a state. */
-const ownLook = (n: any) => JSON.stringify({ ...n, id: undefined, children: (n.children || []).map((c: any) => c.pluginData?.oskar?.id || c.name) })
+/** A layer's own look (not its place: a list that moved down is the same list), and its children's
+ *  identities (one added, removed or moved is a change of its parent). */
+const ownLook = (n: any) => JSON.stringify({
+  // a child without an identity of its own (a text, a gap, a ::before box) counts with its whole look
+  ...n, id: undefined, children: (n.children || []).map((c: any) => c.pluginData?.oskar?.id || JSON.stringify(c, (k, v) => (k === 'id' ? undefined : k === 'absoluteBoundingBox' ? { width: v.width, height: v.height } : v))),
+  absoluteBoundingBox: n.absoluteBoundingBox ? { width: n.absoluteBoundingBox.width, height: n.absoluteBoundingBox.height } : undefined,
+})
 function indexLooks(root: any): Map<string, string> {
   const m = new Map<string, string>()
   const v = (n: any) => { const id = n.pluginData?.oskar?.id; if (id) m.set(id, ownLook(n)); (n.children || []).forEach(v) }
   v(root)
   return m
 }
-/** The deepest element holding every difference between `page` and the page at rest (null: the page). */
-function changedRegion(page: any, rest: Map<string, string>): string | null {
+/** The elements that changed on their own between the page at rest and `page`: the outermost changed ones
+ *  (a selected card, an opened drawer, a count), each kept whole. Null when the page itself changed, or so
+ *  much that the state is the page. */
+function changedRoots(page: any, rest: Map<string, string>): string[] | null {
   const now = indexLooks(page)
-  const changed: string[] = []
-  for (const [id, l] of now) if (rest.get(id) !== l) changed.push(id)
-  for (const id of rest.keys()) if (!now.has(id)) changed.push(id.split('/').slice(0, -1).join('/'))
-  if (!changed.length) return null
-  let lca = changed[0].split('/')
-  for (const id of changed.slice(1)) { const b = id.split('/'); let i = 0; while (i < lca.length && i < b.length && lca[i] === b[i]) i++; lca = lca.slice(0, i) }
-  return lca.length >= 2 && now.has(lca.join('/')) && rest.has(lca.join('/')) ? lca.join('/') : null
+  const changed = new Set<string>()
+  for (const [id, l] of now) if (rest.has(id) && rest.get(id) !== l) changed.add(id)
+  const roots = [...changed].filter((id) => ![...changed].some((o) => o !== id && id.startsWith(o + '/')))
+  const pageId = page.pluginData?.oskar?.id
+  if (!roots.length || roots.length > 40 || roots.some((r) => r.split('/').length <= 2 || r === pageId)) return null
+  return roots
 }
 
-/** One state: the element `target`'s subtree (or the whole page frame), with what it needs. With
- *  `restLooks`, a whole-page state keeps only the region that changed (`region`). */
-async function walkState(width: number, target: string | null, restLooks?: Map<string, string>): Promise<StateWalk & { region?: string | null }> {
+/** One state: the element `target`'s subtree (or, with `restLooks`, the elements that changed on their
+ *  own, else the whole page frame), with what its layers use. */
+async function walkState(width: number, target: string | null, restLooks?: Map<string, string>): Promise<StateWalk & { roots?: string[] | null }> {
   const r: any = await walkFull(width)
   const page = r.file.document.children[0].children[0]
-  if (!target && restLooks) target = changedRegion(page, restLooks)
-  const pick = (n: any): any => { if (n.pluginData?.oskar?.id === target) return n; for (const c of n.children || []) { const x = pick(c); if (x) return x } return null }
-  const doc = target ? pick(page) : page
+  const byId = new Map<string, any>()
+  const index = (n: any) => { const id = n.pluginData?.oskar?.id; if (id) byId.set(id, n); (n.children || []).forEach(index) }
+  index(page)
+  let roots: string[] | null = null
+  let doc: any
+  if (target) doc = byId.get(target)
+  else if (restLooks && (roots = changedRoots(page, restLooks))) doc = { type: 'FRAME', name: 'changed', children: roots.map((id) => byId.get(id)) }
+  else doc = page
   if (!doc) return { file: { document: { type: 'FRAME', name: 'missing', children: [] } }, images: {}, svgs: {}, runFonts: {} }
-  // only what this subtree uses
-  const used = new Set<string>(), svgKeys = new Set<string>(), fonts = new Set<string>()
+  // only what these layers use
+  const used = new Set<string>(), svgKeys = new Set<string>()
   const visit = (n: any) => {
     for (const f of n.fills || []) if (f.imageRef) used.add(f.imageRef)
     if (n.pluginData?.oskar?.svg) svgKeys.add(n.pluginData.oskar.svg)
-    for (const s of n.pluginData?.oskar?.runFonts || []) fonts.add(s)
     for (const c of n.children || []) visit(c)
   }
   visit(doc)
   return {
-    region: target,
+    roots,
     file: { document: doc },
     images: Object.fromEntries(Object.entries(r.images).filter(([k]) => used.has(k))),
     svgs: Object.fromEntries(Object.entries(r.svgs).filter(([k]) => svgKeys.has(k))),
@@ -260,7 +272,7 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   // clicked; a click that changes the page leads to a state (known again by its DOM), walked once. From
   // another state, the elements new in it are clicked (and the one that led there: a toggle); the rest are
   // taken to do there what they do at rest. Each state is reached again through React's own state, no reload.
-  const MAX_STATES = 60, MAX_DEPTH = 3
+  const MAX_STATES = 150, MAX_DEPTH = 3
   const restLooks = indexLooks((base as any).file.document.children[0].children[0])
   const hash = () => { let h = 0; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h + ':' + t.length }
   const states: CapturedState[] = [{ id: 's0', walk: null, path: [] }]
@@ -295,7 +307,7 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
         to = 's' + states.length
         seen.set(after, to)
         const sw = await walkState(width, null, restLooks)
-        states.push({ id: to, walk: sw, region: sw.region ?? null, path: [...st.path, tid] })
+        states.push({ id: to, walk: sw, roots: sw.roots ?? null, path: [...st.path, tid] })
         saved.set(to, saveReactState())
       }
       edges.push({ from: st.id, target: tid, to, call, transition })
