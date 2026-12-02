@@ -208,7 +208,7 @@ function unpack(pack, at) {
 var layersOf = (n) => 1 + (n.children || []).reduce((a, c) => a + layersOf(c), 0);
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "34";
+var PROTO_VERSION = "35";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {
@@ -2548,6 +2548,10 @@ async function main() {
   const imported = design.import_page(JSON.stringify(file), images);
   const h = design.open(imported);
   const pagesInfo = JSON.parse(design.inspect_assets(h)).pages || [];
+  file.document.children.forEach((cv, i) => {
+    const built = (cv.children || []).length, got = pagesInfo[i]?.topFrames?.length ?? 0;
+    if (got < built) throw new Error(`${job.pages[0].page} is too large for one file: of "${cv.name}" ${got} of ${built} frames and components are in it`);
+  });
   const frameGroups = proto ? [{ w: walked[0], frames: pagesInfo.map((p) => p.topFrames?.[0]).filter(Boolean) }] : walked.map((w, pi) => ({ w, frames: pagesInfo[pi]?.topFrames || [] }));
   const frames = frameGroups.flatMap((g) => g.frames);
   const stamp = multi ? void 0 : walked[0]?.stamp;

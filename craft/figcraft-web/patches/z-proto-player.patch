@@ -10,6 +10,20 @@ index d18855a94..f72cef157 100644
   "web-time",
  ]
  
+diff --git a/crates/format/src/rest.rs b/crates/format/src/rest.rs
+index a701183f2..11e6df0a9 100644
+--- a/crates/format/src/rest.rs
++++ b/crates/format/src/rest.rs
+@@ -65,7 +65,8 @@ use props::{MAX_COORD, MAX_SIZE, clip_str, flag, list, num, text};
+ pub use variables::export as export_variables;
+ 
+ /// Most layers imported from one file. The `.fig` import sets its own, from the file's size.
+-pub const MAX_NODES: usize = 200_000;
++// (Oskar's patch: a page with many screens at three widths runs to more than the upstream 200,000)
++pub const MAX_NODES: usize = 600_000;
+ /// Deepest layer nesting followed.
+ const MAX_DEPTH: usize = 256;
+ /// The `.fig` mapping's private handoffs, read only by the `.fig` import ([`import_with_networks`]).
 diff --git a/crates/format/src/rest/proto.rs b/crates/format/src/rest/proto.rs
 index f6ee25601..7cb606079 100644
 --- a/crates/format/src/rest/proto.rs

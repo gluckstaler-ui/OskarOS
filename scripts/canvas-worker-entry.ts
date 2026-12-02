@@ -901,6 +901,11 @@ async function main() {
   const h = design.open(imported)
   // every canvas page's top frames (design.frames lists only the current page; a site file has many)
   const pagesInfo = (JSON.parse(design.inspect_assets(h)).pages || []) as { id: number; topFrames: { id: number; name: string }[] }[]
+  // everything that was built is in the file: FigCraft's reader leaves out what is past its limit without a word
+  ;(file.document.children as Node[]).forEach((cv, i) => {
+    const built = (cv.children || []).length, got = pagesInfo[i]?.topFrames?.length ?? 0
+    if (got < built) throw new Error(`${job.pages[0].page} is too large for one file: of "${cv.name}" ${got} of ${built} frames and components are in it`)
+  })
   const frameGroups = proto
     ? [{ w: walked[0], frames: pagesInfo.map(p => p.topFrames?.[0]).filter(Boolean) as { id: number; name: string }[] }]
     : walked.map((w, pi) => ({ w, frames: (pagesInfo[pi]?.topFrames || []) as { id: number; name: string }[] }))

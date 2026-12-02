@@ -238,8 +238,11 @@ async function walkState(width: number, target: string | null, looks?: Map<strin
   if (target) doc = byId.get(target)
   else if (looks && (roots = changedRoots(page, looks))) {
     const part = roots.map((id) => byId.get(id))
-    // more than a part of the page: a screen of its own
-    if (part.reduce((a, n) => a + layersOf(n), 0) > Math.max(60, layersOf(page) * 0.4)) { roots = null; doc = page }
+    // one change of much of the page (a lead opened over it): a screen of its own. Many small ones, however much they come
+    // to together (every card in another density), and changes side by side in separate places, are parts: each a
+    // component with its looks, so the switch goes with the visitor from screen to screen instead of doubling them all.
+    const sizes = part.map(layersOf), total = sizes.reduce((a, n) => a + n, 0), all = layersOf(page)
+    if (total > Math.max(60, all * 0.4) && (total > all * 0.95 || Math.max(...sizes) > Math.max(60, all * 0.4))) { roots = null; doc = page }
     else doc = { type: 'FRAME', name: 'changed', children: part }
   }
   else doc = page
@@ -415,7 +418,9 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   // From another screen are clicked: what is new on it, the click that led to it (a toggle), and what changes
   // something else than that click did (the density while a lead is open): which of React's state a click sets
   // tells. Everything else does there what it does at rest, with the rest of the screen's state as it is.
-  const MAX_SCREENS = 120, MAX_STATES = 450
+  // (a file holds three widths, and FigCraft opens some 50,000 layers a second: the desktop in full, tablet and phone with
+  // every screen that one click leads to and the first beyond)
+  const MAX_SCREENS = width >= 1000 ? 120 : 60, MAX_STATES = 450
   const hash = () => { let h = 0; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h + ':' + t.length }
   const clickable = () => [...new Set([...withHandler((p) => p.onClick), ...[...document.querySelectorAll('a[href]')].filter((a) => !(a.getAttribute('href') || '').startsWith('#')).map(identity)])]
   // React's state as values by hook: what a click set, and whether a state with given values is known
