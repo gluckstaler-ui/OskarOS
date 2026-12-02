@@ -208,7 +208,7 @@ function unpack(pack, at) {
 var layersOf = (n) => 1 + (n.children || []).reduce((a, c) => a + layersOf(c), 0);
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "35";
+var PROTO_VERSION = "36";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {

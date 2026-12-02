@@ -123,7 +123,7 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
   const solid = c => ({ type: 'SOLID', visible: true, opacity: c.a, blendMode: 'NORMAL', color: { r: c.r, g: c.g, b: c.b, a: 1 } });
   const abs = r => ({ x: r.left + sx, y: r.top + sy, width: r.width, height: r.height });
   const key = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'img' + h.toString(16); };
-  const splitTop = s => { const out = []; let d = 0, cur = ''; for (const ch of s) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && d === 0) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
+  const splitTop = s => { const out = []; let d = 0, cur = '', q = false; for (const ch of s) { if (ch === '"') q = !q; if (!q && ch === '(') d++; if (!q && ch === ')') d--; if (ch === ',' && d === 0 && !q) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
 
   // The window of an image a box shows. Cover places the scaled image at object-position /
   // background-position (a percentage of the room left over, or pixels); FigCraft's STRETCH paint
@@ -758,7 +758,7 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
       style.textAutoResize = 'HEIGHT';
       const ta = cs.textAlign;
       style.textAlignHorizontal = ta === 'center' ? 'CENTER' : (ta === 'right' || ta === 'end') ? 'RIGHT' : ta === 'justify' ? 'JUSTIFIED' : 'LEFT';
-      box = { x: (usable ? left : bb.left) + sx, y: tops[0].top - (lh - contentH) / 2 + sy, width: usable ? width : bb.width + (bb.width < width ? Math.min(1, width - bb.width) : 0), height: lines * lh };
+      box = { x: (usable ? left : bb.left) + sx, y: tops[0].top - (lh - contentH) / 2 + sy, width: usable ? Math.max(width, bb.width + 0.6) : bb.width + Math.max(0.6, Math.min(1, width - bb.width)), height: lines * lh };
       stats.multiLineTexts++;
     }
     stats.texts++; stats.lines += lines;
@@ -862,13 +862,13 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
     else if (items.every(k => near(cOff(k), cSize - cOff(k) - cLen(k), 1.5)) && !items.every(k => near(cOff(k), 0))) cross = 'CENTER';
     props.counterAxisAlignItems = cross;
     // what grows fills what is left, in equal parts: children the page let grow unequally (a search field with a
-    // max-width beside a spacer) keep their size but for the largest; where room is left over, nothing fills
+    // max-width beside a spacer) keep their size but for the largest; where room is left over or missing, nothing fills
     if (cs.display.includes('flex')) {
       const main = k => (horizontal ? bx(k).width : bx(k).height), growers = items.filter(k => k._grow > 0);
       const left = (horizontal ? b.x + b.width - p.r : b.y + b.height - p.b) - e0(items[items.length - 1]);
       const largest = growers.reduce((m, k) => (!m || main(k) > main(m) ? k : m), null);
       if (growers.length && !growers.every(k => near(main(k), main(growers[0]), 1))) for (const k of growers) if (k !== largest) k._grow = 0;
-      if (left > 1.5) for (const k of growers) k._grow = 0;
+      if (Math.abs(left) > 1.5) for (const k of growers) k._grow = 0; // (or the row is fuller than it is wide)
     }
     const children = items.map((k, i) => {
       const extra = i === 0 ? 0 : (mainAlign === 'SPACE_BETWEEN' ? 0 : spans[i - 1] - gap);
@@ -1311,6 +1311,17 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
         if (top < a.y - 0.01 || bottom > a.y + a.height + 0.01) { node.absoluteBoundingBox = { x: a.x, y: top, width: a.width, height: bottom - top }; stats.inlineGrown++; }
       }
     }
+    // what overflows is cut at the inside of the border, a frame cuts at its outside: a child placed over the border
+    // (corner marks at -1 px) goes into a frame of the inner box
+    const bw4 = [px(cs.borderTopWidth), px(cs.borderRightWidth), px(cs.borderBottomWidth), px(cs.borderLeftWidth)];
+    if (node.clipsContent && bw4.some(v => v > 0)) {
+      const P = { x: box.x + bw4[3], y: box.y + bw4[0], width: Math.max(0, box.width - bw4[1] - bw4[3]), height: Math.max(0, box.height - bw4[0] - bw4[2]) };
+      node.children = node.children.map(k => {
+        const b = k.absoluteBoundingBox;
+        if (!k._abs || !b || /^border-/.test(k.name) || (b.x >= P.x - 0.05 && b.y >= P.y - 0.05 && b.x + b.width <= P.x + P.width + 0.05 && b.y + b.height <= P.y + P.height + 0.05)) return k;
+        return { id: id(), name: 'inside', type: 'FRAME', visible: true, absoluteBoundingBox: { ...P }, clipsContent: true, fills: [], strokes: [], effects: [], children: [k], _z: k._z, _abs: true, _grow: 0 };
+      });
+    }
     if (!(L2 && autoLayout(node, cs))) node.children = node.children.map((c, i) => [c, i]).sort((a, b) => (a[0]._z || 0) - (b[0]._z || 0) || a[1] - b[1]).map(c => c[0]);
     if (cs.display.includes('flex')) stats.flex++;
     if (cs.display.includes('grid')) stats.grid++;
@@ -1321,7 +1332,7 @@ export async function walkPage(opts: { level?: number; viewport?: number; root?:
   // Background images' own sizes, for their crops (an <img> knows its naturalWidth; a background doesn't).
   const bgUrls = new Set();
   for (const e of opts.root ? [opts.root, ...opts.root.querySelectorAll('*')] : document.querySelectorAll('*')) for (const which of [null, '::before', '::after'])
-    for (const m of getComputedStyle(e, which).backgroundImage.matchAll(/url\("?(.*?)"?\)/g)) bgUrls.add(m[1]);
+    for (const layer of splitTop(getComputedStyle(e, which).backgroundImage)) { const m = layer.match(/^url\("?(.*?)"?\)$/s); if (m) bgUrls.add(m[1]); }
   await Promise.all([...bgUrls].filter(u => !natural[u]).map(u => new Promise(res => { const i = new Image(); i.onload = () => { natural[u] = [i.naturalWidth, i.naturalHeight]; bgPictures[u] = i; res(0); }; i.onerror = () => res(0); i.src = u; })));
 
   // A ::before or ::after has no box to ask the browser for. One with text in it ("▸ ", a label) or standing in the
