@@ -1052,3 +1052,14 @@ WP: `docs/WP-INTERACTIVE-PROTOTYPES.md` (architecture as built + log). Commits 0
 - **"It converts" is not "it is all there":** FigCraft's reader dropped everything past 200,000 layers silently; I had reported 13 of 13 while the kanbans had no phone page. The worker now compares what it built with what the file holds and throws. Audit the FILE, not the builder's output.
 - **Open:** deck sound (DemoFX cues, its AudioContext is made before virtual time starts → connect() errors); endless loops stand still once a slide has come in; vibe-11's calendar (slide 16) isn't clickable; a moved kanban card opens over its old column (each opened panel is a finished frame); kanbans stop at 120 screens per width; links in copies carry this Mac's address (http://localhost:3000/canvas/…) → wrong on the hub; components into the design system library; hub deploy.
 
+
+## 2026-12-03 — FigCraft ff74c0b, and updates that fit themselves (Opus 5.5)
+
+Ralph: "will it work with the updates?" → it didn't (two of six patches) → "so make it fit". Commit cc37bf3 and the one after it. How it works now: `craft/UPSTREAM.md`. NOT deployed to the hub.
+
+- **What broke an update, in order:** (1) our patch replaced lines FigCraft then rewrote → our lines go around theirs; (2) `build.sh` asked each patch "already in?" — wrong as soon as two patches touch neighbouring lines → all patches on a clean tree, remembered in `.git/oskar-patched`; (3) our `Cargo.lock` was older than theirs (icu) → `update.sh` starts from FigCraft's lock and its krilla rev. Every failed run put the old editor back by itself.
+- **An update used to rebuild every copy** (FigCraft's version was in the stamp) and the second rebuild overwrote the only backup: edits not handed over would have been lost within two nights. Out of the stamp; `keepEdits` in `lib/canvas/open.ts`; a copy's file time = its own `oskar.syncedAt` when nobody touched it.
+- **The file format changed** (layers as differences, shared vectors): `lib/canvas/copy.ts` wholeLayers is the only reader on our side. The old FigCraft can't open a file this one saved → deploy the editor before moving files to the hub.
+- **update-check presses Present** (two fixture pages beside it). It found three gaps in the converter the 17 real files didn't show. Converter 37: CSS hovers, drags with state, short decks.
+- **Working on the player patch:** branch `oskar-ff74c0b` in craft/.upstream/figcraft = the last two commits are z-host and z-proto (each patch = `git diff <commit>~1 <commit>`); tests: `cargo test -p figcraft-ui-egui --lib present` (150), `cargo test -p figcraft-format --lib` (796).
+- **Open:** the MacBook's nightly audit can't reach 127.0.0.1:3000 (agy's sandbox), so this Mac updates only by the button in Settings — Ralph told, not changed; copies not linked to their components (WP doc, 3 Dec); hovers on slides; clicks of pages without React; everything open from 2 Dec.

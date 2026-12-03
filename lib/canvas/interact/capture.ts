@@ -413,13 +413,16 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   const hovers: CapturedHover[] = []
   const hovered = new Set<string>()
   const hoverRules = cssHovers()
-  const byCss = () => hoverRules.flatMap((sel) => { try { return [...document.querySelectorAll(sel)].filter((e) => e !== document.body && e !== document.documentElement).map(identity) } catch { return [] } })
+  // (something as large as a screen that shows a small thing when pointed at would be that screen a second time)
+  const small = (e: Element) => { const r = e.getBoundingClientRect(); return r.width * r.height < innerWidth * innerHeight * 0.4 }
+  const byCss = () => hoverRules.flatMap((sel) => { try { return [...document.querySelectorAll(sel)].filter(small).map(identity) } catch { return [] } })
   const takeHovers = async (refs: Map<string, WalkRef>, again: () => Promise<void>) => {
     const react = new Set(withHandler((p) => p.onMouseEnter || p.onMouseOver))
     for (const hid of new Set([...react, ...byCss()])) {
       const at = refs.get(hid)
       if (!at || hovered.has(hid + '|' + at.ref)) continue
       hovered.add(hid + '|' + at.ref)
+      if (hovered.size % 25 === 0) log(`${hovered.size} elements pointed at`)
       const el = byIdentity(hid)
       if (!el) continue
       const over = (types: string[]) => { if (react.has(hid)) for (const t of types) el.dispatchEvent(new MouseEvent(t, { bubbles: t === 'mouseover' || t === 'mouseout', relatedTarget: document.body })) }

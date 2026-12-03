@@ -168,3 +168,19 @@ Everything else in both folders is these apps in other packagings, themes or ver
   screen at every width against the capture (about 41,000, none wrong); real clicks with picture pairs on a sample of every
   page type at 1440/768/390; 363 key presses, clicks and buttons in the four decks; dragging, typing and search on the kanban.
 
+## Progress log, 3 Dec — on FigCraft ff74c0b, converter version 37
+- **FigCraft 4281078 → ff74c0b** (140 commits). Two patches had to be ported; how updates work now is in `craft/UPSTREAM.md`
+  (patches fit themselves where only their surroundings moved, the check plays two pages in Present, an update leaves every
+  copy alone, edits are never replaced).
+- **Found by the new check's fresh pages** — the 17 files alone didn't show it: hovers written in CSS were not captured (every
+  `:hover` rule gets a copy with a class in its place; things larger than 40 % of the window are left out), a drag on a page
+  that keeps what is dragged in React's state did nothing, and a deck under seven slides lost Home and End.
+- **Not captured yet:** hovers on a deck's slides (vibe-11's tiles); clicks of pages without React (menus, tabs and dialogs by
+  plain script) — such a page gets its links, its hovers and its timelines.
+- **Copies aren't linked to their components** (`source`): the reader leaves that to the engine's `link_instances`
+  (crates/engine/src/cmd/file/load.rs), which our `import_page` doesn't call. With it a changed component would change its
+  copies, and half of a kanban's 416,000 layers would be saved as differences. It also makes overrides, which travel from one
+  variant to the next: every click has to be checked again when it is done.
+- **Checked:** every built frame of the 13 files is in the file; every click against the capture (about 41,000, none wrong); 363 of
+  363 key presses, clicks and buttons in the four decks; dragging, typing and search on two kanbans. A lid that closes during
+  a run looks like a crash of the player (`pmset -g log`).
