@@ -931,21 +931,10 @@ index c6f451ed2..ec9ed6662 100644
 +    chosen
 +}
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index 2bfa87bf9..f5693c0f7 100644
+index 2bfa87bf9..030be41b8 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -519,8 +519,8 @@ pub(crate) use clock::repaint_in;
- pub use clock::{AUTO_SAVE_SECS, AUTOSAVE_SECS, FrameClock, ToastClock};
- pub(crate) use open::{drop_overlay, dropped_bytes, is_document, opens};
- pub use services::{
--    ContentsFuture, Delivery, DialogFuture, MAX_CLIPBOARD_PNG_BYTES, NoServices, ReadFuture, Services, browser_can_read, browser_stopped,
--    egui_copy_png, egui_copy_text, save_forgotten_on_open, save_unconfirmed, unreadable,
-+    ContentsFuture, Delivery, DialogFuture, HostCatalog, HostLibraryEntry, HostPageEntry, MAX_CLIPBOARD_PNG_BYTES, NoServices, ReadFuture,
-+    Services, browser_can_read, browser_stopped, egui_copy_png, egui_copy_text, save_forgotten_on_open, save_unconfirmed, unreadable,
- };
- use services::{DialogDone, PickFuture, Picked, RepaintWaker};
- pub use state::{
-@@ -819,6 +819,8 @@ pub struct UiState {
+@@ -819,8 +819,13 @@ pub struct UiState {
      /// Save was answered: the files save next frame, once a panel field the click took the
      /// keyboard from has committed what was typed (as [`UiState::after_field`]).
      pub save_on_close: bool,
@@ -953,8 +942,13 @@ index 2bfa87bf9..f5693c0f7 100644
 +    pub host_catalog: HostCatalog,
  }
  
++// Oskar's patch: what the host page tells about its own libraries and pages
++pub use services::{HostCatalog, HostLibraryEntry, HostPageEntry};
++
  impl Default for UiState {
-@@ -966,6 +968,7 @@ impl Default for UiState {
+     /// Seed the default UI state (panel widths, tabs, pages, Home, presenters, pickers and
+     /// dialogs off, and the rest of the transient UI fields); `FigApp::new` overrides panel
+@@ -966,6 +971,7 @@ impl Default for UiState {
              close_tab: None,
              close_after_save_as: None,
              save_on_close: false,
