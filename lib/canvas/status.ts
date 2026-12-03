@@ -7,7 +7,7 @@
 // ============================================================================
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { frameMark, readCopy, readLibraryManifest } from './copy'
+import { frameMark, hasEdits, readCopy, readLibraryManifest } from './copy'
 import { pageStamp } from './stamp'
 import { productionOf, workingCopyPath } from './open'
 import type { CanvasDocEntry, CanvasSessionStatus, DesignSystemMeta, FigmaFileEntry, VibeCanvasState } from './m3-types'
@@ -107,12 +107,8 @@ export function getCanvasSessionStatus(sessionId: string, sessionDir: string, pu
         const liveStamp = pageStamp(fullHtml, publicRoot)
         if (recordedStamp && recordedStamp !== liveStamp) {
           status = 'html-updated'
-        } else if (workingCopyMtimeMs && workingCopyMtimeMs > htmlMtimeMs + 2500) {
-          const syncedAt = frameMark(doc, 'syncedAt', sitePage)
-          const syncTs = syncedAt ? Date.parse(syncedAt) : 0
-          status = syncTs && workingCopyMtimeMs - syncTs < 2000 ? 'synced' : 'canvas-edited'
         } else {
-          status = 'synced'
+          status = workingCopyMtimeMs && workingCopyMtimeMs > htmlMtimeMs + 2500 && hasEdits(copyPath, doc, sitePage) ? 'canvas-edited' : 'synced'
         }
       } catch {
         status = 'synced'

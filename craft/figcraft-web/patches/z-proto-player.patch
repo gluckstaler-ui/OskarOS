@@ -1,29 +1,20 @@
-diff --git a/Cargo.lock b/Cargo.lock
-index d18855a94..f72cef157 100644
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -3216,6 +3216,7 @@ dependencies = [
-  "serde_json",
-  "toml",
-  "wat",
-+ "web-sys",
-  "web-time",
- ]
- 
 diff --git a/crates/format/src/rest.rs b/crates/format/src/rest.rs
-index a701183f2..11e6df0a9 100644
+index 427cde3b5..38e1f9622 100644
 --- a/crates/format/src/rest.rs
 +++ b/crates/format/src/rest.rs
-@@ -65,7 +65,8 @@ use props::{MAX_COORD, MAX_SIZE, clip_str, flag, list, num, text};
- pub use variables::export as export_variables;
+@@ -177,6 +177,12 @@ pub fn import_with(v: &Value, variables: Option<&Value>, images: ImageResolver)
+     import_parts(v, variables, images, Vec::new(), MAX_NODES, false, false)
+ }
  
- /// Most layers imported from one file. The `.fig` import sets its own, from the file's size.
--pub const MAX_NODES: usize = 200_000;
-+// (Oskar's patch: a page with many screens at three widths runs to more than the upstream 200,000)
-+pub const MAX_NODES: usize = 600_000;
- /// Deepest layer nesting followed.
- const MAX_DEPTH: usize = 256;
- /// The `.fig` mapping's private handoffs, read only by the `.fig` import ([`import_with_networks`]).
++/// Oskar's patch: [`import`] with a layer cap of its own (a page with many screens at three widths runs
++/// to more layers than [`MAX_NODES`]).
++pub fn import_capped(v: &Value, images: ImageResolver, max_nodes: usize) -> Result<(Document, Vec<String>), FormatError> {
++    import_parts(v, None, images, Vec::new(), max_nodes, false, false)
++}
++
+ /// Internal .fig JSON path: GUID provenance is not part of the public REST import contract.
+ /// The `.fig` import itself goes through [`import_with_networks`].
+ #[cfg(test)]
 diff --git a/crates/format/src/rest/proto.rs b/crates/format/src/rest/proto.rs
 index f6ee25601..7cb606079 100644
 --- a/crates/format/src/rest/proto.rs
@@ -53,11 +44,11 @@ index f6ee25601..7cb606079 100644
          38 => "ArrowUp".into(),
          39 => "ArrowRight".into(),
 diff --git a/crates/ui-egui/Cargo.toml b/crates/ui-egui/Cargo.toml
-index a7f765050..ffce8842e 100644
+index 4001d5720..4298cb2c9 100644
 --- a/crates/ui-egui/Cargo.toml
 +++ b/crates/ui-egui/Cargo.toml
-@@ -57,3 +57,7 @@ craft-update = { workspace = true }
- figcraft-agent = { workspace = true }
+@@ -62,3 +62,7 @@ craft-automation = { workspace = true, features = ["agents", "ui"] }
+ craft-control = { workspace = true }
  # Colour emoji (COLR, sbix, CBDT) in the UI from the system's emoji face; the web build has none.
  craft-ui = { workspace = true, features = ["color_fonts"] }
 +
@@ -155,7 +146,7 @@ index 9cd7e2836..f3d4df821 100644
              swapped: HashMap::new(),
              waiting: Vec::new(),
 diff --git a/crates/ui-egui/src/present/actions.rs b/crates/ui-egui/src/present/actions.rs
-index 26528ec27..e0f55143e 100644
+index 03b874866..c00678b22 100644
 --- a/crates/ui-egui/src/present/actions.rs
 +++ b/crates/ui-egui/src/present/actions.rs
 @@ -1,6 +1,6 @@
@@ -198,7 +189,7 @@ index 26528ec27..e0f55143e 100644
          let mut did = false;
          let first_link = self.urls.len();
          for a in &it.actions {
-@@ -77,9 +99,62 @@ impl Presenter {
+@@ -77,9 +99,44 @@ impl Presenter {
          if did && let (Some(press), Some(snap), Some(rect)) = (temp, snap, rect) {
              self.temp = Some(Temp { rect, press, snap, transition: it.transition, dur, easing: it.easing });
          }
@@ -211,41 +202,23 @@ index 26528ec27..e0f55143e 100644
          did
      }
  
-+    /// Oskar's patch: show variant `dest` on instance `inst`. A Smart animate or Dissolve plays on
-+    /// the instance alone while the rest of the prototype goes on; its After delay timers count
-+    /// from the end of that transition.
-+    pub(super) fn change_variant(&mut self, inst: NodeId, dest: NodeId, tr: Transition, dur: f64, easing: Easing, now: f64) -> bool {
-+        let Some(doc) = self.doc.clone() else { return false };
-+        if !doc.contains(dest) || !doc.contains(inst) {
-+            return false;
-+        }
-+        let local = matches!(tr, Transition::SmartAnimate | Transition::Dissolve) && dur > 0.0;
-+        let from_doc = if local { self.display() } else { None };
-+        if !local {
-+            self.begin(tr, dur, easing, now);
-+        }
-+        let Some(d) = self.design.as_mut() else { return false };
-+        let before = d.clone();
-+        if let Some(n) = d.node_mut(inst)
-+            && let NodeKind::Instance { component, .. } = &mut n.kind
-+        {
-+            *component = dest;
-+        }
-+        figcraft_engine::components::sync_instance(d, inst);
-+        self.settle(&before);
-+        // The new variant's After delay interactions are fresh: they count from the end of its change.
-+        self.delays_fired.retain(|(id, _)| !doc.is_ancestor(inst, *id));
-+        self.swapped.insert(inst, now + if local { dur } else { 0.0 });
-+        if let Some(from_doc) = from_doc {
-+            self.locals.retain(|a| a.inst != inst);
-+            self.locals.push(LocalAnim { inst, from_doc, start: now, dur, easing });
-+        }
-+        true
++    /// Oskar's patch: what shows now, when a change of variant is to play on its instance alone while the
++    /// rest of the prototype goes on (Smart animate and Dissolve).
++    fn alone(&mut self, tr: Transition, dur: f64) -> Option<Document> {
++        if matches!(tr, Transition::SmartAnimate | Transition::Dissolve) && dur > 0.0 { self.display() } else { None }
++    }
++
++    /// Oskar's patch: play the change of `inst` from `from`; its After delay timers count from its end.
++    fn play_alone(&mut self, inst: NodeId, from: Option<Document>, dur: f64, easing: Easing, now: f64) {
++        let Some(from_doc) = from else { return };
++        self.swapped.insert(inst, now + dur);
++        self.locals.retain(|a| a.inst != inst);
++        self.locals.push(LocalAnim { inst, from_doc, start: now, dur, easing });
 +    }
 +
 +    /// Oskar's patch: a hover or press on one instance ended: back to the variant it showed.
 +    pub(super) fn revert_local(&mut self, t: LocalTemp, now: f64) {
-+        if self.change_variant(t.inst, t.prev, t.transition.reversed(), t.dur, t.easing, now) {
++        if self.perform(&Action::ChangeTo { dest: t.prev }, t.inst, t.transition.reversed(), t.dur, t.easing, None, now) {
 +            // its timers go on from where they were: a hover neither restarts a delay nor runs one again
 +            self.delays_fired.extend(t.fired);
 +            if let Some(d) = self.design.as_ref() {
@@ -261,58 +234,49 @@ index 26528ec27..e0f55143e 100644
      /// Run the widget clicks the player took: each calls its plugin back on the player's copy (the
      /// prototype's own state of the widget), as on the canvas but without touching the file.
      /// Returns what went wrong, for a toast.
-@@ -205,30 +280,32 @@ impl Presenter {
-             }
-             Action::ChangeTo { dest } => {
-                 let Some(inst) = figcraft_engine::proto_run::change_to_target(&doc, node, *dest) else { return false };
--                if !doc.contains(*dest) {
--                    return false;
--                }
+@@ -208,7 +265,11 @@ impl Presenter {
+                 if !doc.contains(*dest) {
+                     return false;
+                 }
 -                self.begin(tr, dur, easing, now);
--                let Some(d) = self.design.as_mut() else { return false };
--                let before = d.clone();
--                if let Some(n) = d.node_mut(inst)
--                    && let NodeKind::Instance { component, .. } = &mut n.kind
--                {
--                    *component = *dest;
--                }
--                figcraft_engine::components::sync_instance(d, inst);
--                self.settle(&before);
--                // The new variant's After delay interactions are fresh: they count from now.
--                self.delays_fired.retain(|(id, _)| !doc.is_ancestor(inst, *id));
--                self.swapped.insert(inst, now);
--                true
-+                self.change_variant(inst, *dest, tr, dur, easing, now)
++                // Oskar's patch: a Smart animate or Dissolve plays on the instance alone (`LocalAnim`)
++                let alone = self.alone(tr, dur);
++                if alone.is_none() {
++                    self.begin(tr, dur, easing, now);
++                }
+                 let Some(d) = self.design.as_mut() else { return false };
+                 let before = d.clone();
+                 if let Some(n) = d.node_mut(inst)
+@@ -243,14 +304,27 @@ impl Presenter {
+                 // The new variant's After delay interactions are fresh: they count from now.
+                 self.delays_fired.retain(|(id, _)| !doc.is_ancestor(inst, *id));
+                 self.swapped.insert(inst, now);
++                self.play_alone(inst, alone, dur, easing, now); // Oskar's patch
+                 true
              }
              Action::SetVariable { variable, value, expr } => {
 +                // Oskar's patch: instances whose variant the variable picks change on their own, with the
 +                // interaction's transition (each animates in its area while the rest goes on)
-+                let from_doc = if matches!(tr, Transition::SmartAnimate | Transition::Dissolve) && dur > 0.0 { self.display() } else { None };
++                let alone = self.alone(tr, dur);
                  let Some(d) = self.design.as_mut() else { return false };
                  let before = d.clone();
                  let set = figcraft_engine::proto_run::set_variable(d, node, variable, value, expr.as_ref());
                  if set {
                      self.settle(&before);
-+                    if let (Some(from_doc), Some(after)) = (from_doc, self.design.as_ref()) {
-+                        let changed: Vec<NodeId> = after
-+                            .nodes()
-+                            .filter_map(|n| match (&n.kind, before.node(n.id).map(|b| &b.kind)) {
-+                                (NodeKind::Instance { component: c, .. }, Some(NodeKind::Instance { component: c0, .. })) if c != c0 => Some(n.id),
-+                                _ => None,
-+                            })
-+                            .collect();
-+                        for inst in changed {
-+                            self.delays_fired.retain(|(id, _)| !after.is_ancestor(inst, *id));
-+                            self.swapped.insert(inst, now + dur);
-+                            self.locals.retain(|a| a.inst != inst);
-+                            self.locals.push(LocalAnim { inst, from_doc: from_doc.clone(), start: now, dur, easing });
++                    if let (Some(from), Some(after)) = (alone, self.design.clone()) {
++                        let component = |n: &figcraft_doc::Node| if let NodeKind::Instance { component, .. } = n.kind { Some(component) } else { None };
++                        for n in after.nodes() {
++                            if component(n).is_some() && before.node(n.id).is_some_and(|b| component(b).is_some_and(|c| Some(c) != component(n))) {
++                                self.delays_fired.retain(|(id, _)| !after.is_ancestor(n.id, *id));
++                                self.play_alone(n.id, Some(from.clone()), dur, easing, now);
++                            }
 +                        }
 +                    }
                  }
                  set
              }
 diff --git a/crates/ui-egui/src/present/behaviour_tests.rs b/crates/ui-egui/src/present/behaviour_tests.rs
-index 7fc8dc0a6..602a26e3f 100644
+index ed95c97b5..e2031ee90 100644
 --- a/crates/ui-egui/src/present/behaviour_tests.rs
 +++ b/crates/ui-egui/src/present/behaviour_tests.rs
 @@ -466,7 +466,8 @@ fn interactive_components_change_in_place() {

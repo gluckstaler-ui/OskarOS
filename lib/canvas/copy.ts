@@ -5,7 +5,7 @@
 // the pages and the variables. The open and exit routes read the stamp, the frames and the variables at
 // open from it in milliseconds — the design module (hundreds of MB on a big page) stays in its worker.
 // ============================================================================
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 
 /** One entry of a zip, by name (stored or deflated), or null when the zip has no such entry. */
@@ -99,7 +99,46 @@ export function readCopy(path: string): CopyDoc {
 export function parseCopy(zip: Buffer, label = 'working copy'): CopyDoc {
   const json = zipEntry(zip, 'document.json')
   if (!json) throw new Error(`${label}: no document.json`)
-  return JSON.parse(json.toString('utf8')) as CopyDoc
+  return wholeLayers(JSON.parse(json.toString('utf8')))
+}
+
+/** What every layer has, whatever its kind (FigCraft's Node); the rest of a record belongs to its kind. */
+const LAYER = new Set(('id name parent children source visible locked opacity blend transform width height fills strokes stroke effects corners constraints layout child_layout '
+  + 'clip is_mask mask_type grids guides exports interactions motion overflow scroll_position styles bound var_modes scale_factor bool_op constrain_proportions exposed dev_status dev_changed '
+  + 'dev_note overrides prop_refs plugin_data annotations code_links dev_resources measurements board').split(' '))
+
+/**
+ * The layers as Oskar reads them, each whole. Since 3 Dec 2026 FigCraft writes a layer inside a component's
+ * copy as what differs from its `source` (`mirror: true`, a changed kind under `kind`), and a vector shape
+ * used twice once, in `vectors` (crates/format/src/compact). Files written before are whole already.
+ */
+export function wholeLayers(doc: CopyDoc & { vectors?: unknown[] }): CopyDoc {
+  type Rec = Record<string, unknown> & { mirror?: boolean; source?: number; kind?: object; vectorRef?: number }
+  const nodes = doc.nodes as unknown as Record<string, Rec>
+  const shape = (n: Rec): object | undefined => (n.vectorRef !== undefined ? { type: 'vector', network: doc.vectors?.[n.vectorRef] } : n.kind)
+  for (const id of Object.keys(nodes)) {
+    // from the layer back to the first whole one of its sources, then forward again
+    const chain: string[] = []
+    for (let at = id; nodes[at]?.mirror; at = String(nodes[at].source)) chain.push(at)
+    for (const at of chain.reverse()) {
+      const { mirror: _mirror, kind: _kind, vectorRef: _ref, ...own } = nodes[at]
+      const source = nodes[String(own.source)] || {}
+      const { parent: _parent, children: _children, ...kept } = source
+      const changed = shape(nodes[at])
+      nodes[at] = { ...(changed ? Object.fromEntries(Object.entries(kept).filter(([k]) => LAYER.has(k))) : kept), ...changed, ...own }
+    }
+    const n = nodes[id]
+    if (n.vectorRef !== undefined) { Object.assign(n, shape(n)); delete n.vectorRef }
+  }
+  delete doc.vectors
+  return doc
+}
+
+/** Whether a copy holds anything the walk didn't put there: the walk writes its file at the time of its own
+ *  `oskar.syncedAt`, so a later file time is somebody's save. A copy without the mark counts as edited. */
+export function hasEdits(path: string, doc: CopyDoc, sitePage?: string): boolean {
+  const at = Date.parse(frameMark(doc, 'syncedAt', sitePage) || '')
+  return !at || statSync(path).mtimeMs - at > 2000
 }
 
 /** A layer's offset inside its parent (FigCraft keeps [a, b, c, d, x, y]; none means 0, 0). */

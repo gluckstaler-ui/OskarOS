@@ -42,6 +42,20 @@ stand_on() { # drop our patches (build.sh puts them back), fetch main, check out
     && git -C ".upstream/$repo" fetch -q origin main && git -C ".upstream/$repo" checkout -q "$1"
 }
 
+fit_patches() { # Oskar's patches on FigCraft $1: one whose surroundings moved is merged and written back; the same lines rewritten on both sides stop the update
+  local up=.upstream/figcraft p before
+  # the old pin's patched files into git's store first: the merge starts from them (patches already written for $1 by hand need none)
+  git -C "$up" checkout -q "$old" && for p in figcraft-web/patches/*.patch; do git -C "$up" apply --index "../../$p" 2>/dev/null || break; done
+  git -C "$up" reset -q --hard && git -C "$up" checkout -q "$1" || return 1
+  for p in figcraft-web/patches/*.patch; do
+    before=$(git -C "$up" write-tree)
+    if git -C "$up" apply --index "../../$p" 2>/dev/null; then echo "fits: $p"
+    elif git -C "$up" apply --3way "../../$p" >/dev/null 2>&1; then git -C "$up" diff "$before" "$(git -C "$up" write-tree)" > "$p"; echo "fitted: $p (its surroundings moved)"
+    else echo "doesn't fit: $p — FigCraft rewrote the same lines in:"; git -C "$up" diff --name-only --diff-filter=U; return 1; fi
+  done
+  git -C "$up" reset -q --hard
+}
+
 if [ "$repo" = photocraft ]; then
   phase "fetch PhotoCraft $new"
   stand_on "$new" || { echo "FAILED: git could not reach PhotoCraft $new"; echo "__UPDATE_DONE__ 1"; exit 1; }
@@ -57,28 +71,36 @@ de_before=$(mib ../scripts/craft/craft_design_bg.wasm)
 
 phase "keep the current build aside"
 rm -rf .prev && mkdir -p .prev \
-  && cp -R ../public/__figcraft__ .prev/__figcraft__ && cp -R ../scripts/craft .prev/craft \
+  && cp -R ../public/__figcraft__ .prev/__figcraft__ && cp -R ../scripts/craft .prev/craft && cp -R figcraft-web/patches .prev/patches && cp Cargo.toml Cargo.lock .prev/ \
   || { echo "FAILED: could not copy the current build to craft/.prev/"; echo "__UPDATE_DONE__ 1"; exit 1; }
-echo "editor and design module copied to craft/.prev/"
+echo "editor, design module and patches copied to craft/.prev/"
 
 restore() {
   phase "put FigCraft $old back"
   set_pin "$new" "$old"
   rm -rf ../public/__figcraft__ && cp -R .prev/__figcraft__ ../public/__figcraft__
   rm -rf ../scripts/craft && cp -R .prev/craft ../scripts/craft
+  rm -rf figcraft-web/patches && cp -R .prev/patches figcraft-web/patches
+  cp .prev/Cargo.toml .prev/Cargo.lock .
   git -C .upstream/figcraft reset -q --hard; git -C .upstream/figcraft clean -fdq; git -C .upstream/figcraft checkout -q "$old"
-  echo "pin, editor and design module are back at $old"
+  echo "pin, patches, editor and design module are back at $old"
 }
 fail() { echo; echo "FAILED: $*"; restore; echo "__UPDATE_DONE__ 1"; exit 1; }
 
 phase "fetch FigCraft $new"
 stand_on "$new" || fail "git could not reach FigCraft $new"
+phase "Oskar's patches on $new"
+fit_patches "$new" || fail "a patch of Oskar's doesn't fit FigCraft $new"
 set_pin "$old" "$new"
 
 phase "build the editor (several minutes)"
 bash build.sh editor || fail "the editor didn't build at $new (a patch that no longer applies is named above)"
 
 phase "build the design module"
+# the library versions FigCraft itself is built and tested with, its own krilla among them; cargo drops what the module doesn't use
+cp .upstream/figcraft/Cargo.lock Cargo.lock
+krilla=$(sed -n 's/^krilla = { git.*rev = "\([0-9a-f]*\)".*/\1/p' .upstream/figcraft/Cargo.toml)
+[ -n "$krilla" ] && sedi "s/^\(krilla = { git.*rev = \"\)[0-9a-f]*/\1$krilla/" Cargo.toml
 bash build.sh design || fail "the design module didn't build at $new"
 
 phase "test"
@@ -89,6 +111,6 @@ upstream_md "$new"
 echo "FigCraft $old → $new"
 echo "editor (Brotli): $ed_before → $(mib ../public/__figcraft__/figcraft-web_bg.wasm.br)"
 echo "design module: $de_before → $(mib ../scripts/craft/craft_design_bg.wasm)"
-echo "Working copies walk again on their next open (the editor's version is part of their stamp)."
+echo "Working copies stay as they are (lib/canvas/stamp.ts)."
 echo "The previous build stays in craft/.prev/ until the next update. Not deployed."
 echo "__UPDATE_DONE__ 0"

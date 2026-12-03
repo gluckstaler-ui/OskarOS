@@ -2,7 +2,7 @@
 
 | Upstream | Commit | Checkout |
 |---|---|---|
-| storytold/figcraft | `4281078` (1 Dec 2026) | `.upstream/figcraft` |
+| storytold/figcraft | `ff74c0b` (3 Dec 2026) | `.upstream/figcraft` |
 | storytold/photocraft | `e81eeb0` (1 Dec 2026) | `.upstream/photocraft` |
 | storytold/craft-fonts | `16bbfc3` (30 Nov 2026) | `.upstream/craft-fonts` — the editor's built-in faces and UI font (Inter); FigCraft's `.cargo/config.toml` reads `../craft-fonts` |
 | storytold/craft-libs | as each upstream's Cargo.lock pins it (FigCraft `d00725a7`, PhotoCraft `0b064039`; Camera Raw's rev in `image/Cargo.toml` follows PhotoCraft's) | via cargo |
@@ -31,17 +31,31 @@ Rules:
   | editor | `…WEB_RELEASE_LTO=off`, `…_CODEGEN_UNITS=16` | wasm-bindgen | 2.0 GB (wasm-opt 1.5 GB, wasm 30.5 MB instead of 26.1) |
 
 Taking an update is a work item, started from the Settings card that lists what changed on `main`:
-rebuild, re-apply the patches, run the tests, compare sizes, walk and baseline open working copies
-again, re-read stored recipes, then change the pin here.
+rebuild, re-apply the patches, run the tests, compare sizes, re-read stored recipes, then change the pin here.
 
 The card's **Update** button runs `craft/update.sh <figcraft|photocraft> <sha>` (by hand works too):
-it fetches, moves the pin in `build.sh`, rebuilds the editor and the design module, runs
-`design/test/update-check.cjs` (the design module opens the test session's working copies, the editor
-starts on the canvas page and shows the vibe at its widths, which walks it again), and keeps the new
-build only if that passes. Otherwise the old pin and build come back from `.prev/`. On success this
-table's row is rewritten and the previous build stays in `.prev/` until the next update. Working copies
-walk again on their next open, because the editor's version is in their stamp. A patch that no longer
-applies, or code that no longer compiles against it, stops the update; porting the patch is the work.
+it fetches, fits Oskar's patches to the new version, moves the pin in `build.sh`, rebuilds the editor and the
+design module, runs `design/test/update-check.cjs`, and keeps the new build only if that passes. Otherwise the
+old pin, patches and build come back from `.prev/`. On success this table's row is rewritten and the previous
+build stays in `.prev/` until the next update.
+
+- **Patches.** A patch whose surroundings moved is merged and written back (`fitted:` in the log). Where FigCraft
+  rewrote the lines a patch changes, the update stops and names the file (`doesn't fit:`); porting it is the work:
+  a checkout of the new version, `git apply --3way`, solve, run `cargo test -p figcraft-ui-egui --lib present` and
+  `cargo test -p figcraft-format --lib`, write the patch back, start the update again. To keep that rare: our lines
+  go around FigCraft's code, never in place of it; what is ours alone goes into files of its own
+  (`present/data.rs`, `host_catalog.rs`); nothing next to a line FigCraft changes often; no `Cargo.lock` in a patch.
+- **The check.** The design module opens the test session's working copies; the editor starts on the canvas page;
+  `present-board.html` and `present-deck.html` are converted on the new engine and played in Present beside the
+  page itself: a click that opens a dialog and back, a hover, typing that filters, a card dragged to another list,
+  a deck's keys, with the pictures compared after every step.
+- **Working copies stay as they are** (3 Dec 2026). FigCraft's version is not part of a copy's stamp: the new editor
+  opens what the old one saved. A copy is made again when its page or Oskar's converter (`PROTO_VERSION`) changed, and
+  one with edits is never lost (`lib/canvas/open.ts` keepEdits).
+- **The file format.** Since 3 Dec 2026 a layer inside a component's copy is saved as what differs from the component.
+  Oskar reads `.figcraft` files itself (stamps, marks, fonts) in one place only: `lib/canvas/copy.ts` wholeLayers. An older FigCraft doesn't
+  open a file saved that way: a machine that gets such files needs this version or a later one.
+
 PhotoCraft's button only moves the pin. Camera Raw (`craft/image`, work package CR) is built from craft-libs
 at PhotoCraft's pin, written in `craft/image/Cargo.toml`: after a PhotoCraft update, move that rev to the one in
 `.upstream/photocraft/Cargo.lock`, re-read `crates/imaging/src/ui/raw_develop/controls.rs` and `mixer.rs` against

@@ -14,7 +14,7 @@ while IFS= read -r line; do export "$line"; done < <(grep -E '^CARGO_(BUILD_JOBS
 
 # SHA-1 on macOS (shasum) and Linux (sha1sum): the same VERSION stamps on every machine
 sha1() { if command -v shasum >/dev/null 2>&1; then shasum; else sha1sum; fi; }
-FIGCRAFT_PIN=4281078
+FIGCRAFT_PIN=ff74c0b
 PHOTOCRAFT_PIN=e81eeb0
 CRAFT_FONTS_PIN=16bbfc3   # storytold/craft-fonts: the editor's UI font (Inter) and built-in faces; FigCraft's .cargo/config.toml reads ../craft-fonts
 
@@ -23,12 +23,16 @@ checkout() { # name pin
   if [ ! -d "$dir/.git" ]; then git clone -q "https://github.com/storytold/$1" "$dir"; fi
   if [ "$(git -C "$dir" rev-parse --short=7 HEAD)" != "$2" ]; then git -C "$dir" checkout -q "$2"; fi
 }
-patch_figcraft() {
+patch_figcraft() { # all of Oskar's patches on a clean tree, in order; a tree that has exactly these stays (cargo goes by file times)
+  local up=.upstream/figcraft p want
+  want="$FIGCRAFT_PIN $(cat figcraft-web/patches/*.patch | sha1 | cut -c1-40)"
+  if [ "$(cat "$up/.git/oskar-patched" 2>/dev/null)" = "$want" ] && ! git -C "$up" diff --quiet; then echo "already patched"; return; fi
+  rm -f "$up/.git/oskar-patched"; git -C "$up" reset -q --hard; git -C "$up" clean -fdq
   for p in figcraft-web/patches/*.patch; do
-    if git -C .upstream/figcraft apply --check "../../$p" 2>/dev/null; then git -C .upstream/figcraft apply "../../$p"; echo "patched: $p";
-    elif git -C .upstream/figcraft apply --reverse --check "../../$p" 2>/dev/null; then echo "already patched: $p";
-    else echo "error: $p does not apply to figcraft@$FIGCRAFT_PIN" >&2; exit 1; fi
+    git -C "$up" apply "../../$p" || { echo "error: $p does not apply to figcraft@$FIGCRAFT_PIN" >&2; exit 1; }
+    echo "patched: $p"
   done
+  echo "$want" > "$up/.git/oskar-patched"
 }
 check_bindgen() { # the CLI must equal the lockfile's wasm-bindgen exactly, or it aborts
   local want have

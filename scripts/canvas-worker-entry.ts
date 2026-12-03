@@ -20,7 +20,7 @@
 // time from the working directory. Invoked with one JSON arg (CanvasJob | ReadJob); writes its result to
 // job.resultPath; exits non-zero with the error on stderr if it throws.
 // ============================================================================
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, utimesSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, dirname, extname, basename } from 'node:path'
 import { createRequire } from 'node:module'
@@ -947,6 +947,7 @@ async function main() {
   mkdirSync(dirname(job.out), { recursive: true })
   const tmp = job.out + '.tmp-' + process.pid
   writeFileSync(tmp, bytes)
+  utimesSync(tmp, new Date(syncedAt), new Date(syncedAt)) // a later file time is somebody's save (lib/canvas/copy.ts hasEdits)
   renameSync(tmp, job.out)
 
   const result: CanvasResult = { out: job.out, bytes: bytes.length, ms: Date.now() - t0, widths, fonts, families: Object.fromEntries(families), stamp, baseline, placeholders }

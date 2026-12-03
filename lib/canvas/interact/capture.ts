@@ -186,6 +186,27 @@ async function settleTransitions(): Promise<{ duration: number; easing: string }
   return longest
 }
 
+/** A page's own CSS hovers: a script can't put the pointer on an element, so every `:hover` rule gets a copy right after
+ *  it with the class `oskar-hover` in its place (the same weight, the same turn in the cascade). Answers the selectors of
+ *  what is hovered (`.card:hover .tag` → `.card`). */
+const HOVERED = 'oskar-hover'
+function cssHovers(): string[] {
+  const who = new Set<string>()
+  const visit = (box: CSSStyleSheet | CSSGroupingRule) => {
+    for (let i = 0; i < box.cssRules.length; i++) {
+      const r = box.cssRules[i]
+      if (r instanceof CSSMediaRule && !matchMedia(r.conditionText).matches) continue
+      if (!(r instanceof CSSStyleRule)) { if (r instanceof CSSGroupingRule) visit(r); continue }
+      const sel = r.selectorText
+      if (!sel.includes(':hover') || /:not\([^)]*:hover/.test(sel)) continue
+      for (const part of sel.split(/,(?![^(]*\))/)) { const at = part.indexOf(':hover'); if (at > 0 && !/[\s>+~]$/.test(part.slice(0, at))) who.add(part.slice(0, at).trim()) }
+      try { box.insertRule(r.cssText.replace(sel, sel.replace(/:hover/g, '.' + HOVERED)), i + 1); i++ } catch { /* a rule Chrome won't take back */ }
+    }
+  }
+  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) { try { visit(sheet) } catch { /* another site's sheet: its rules can't be read */ } }
+  return [...who]
+}
+
 /** The page at rest: endless animations at their start, finite ones finished, all paused. */
 function rest(anims: Animation[]) {
   for (const a of anims) {
@@ -388,23 +409,30 @@ export async function captureWidth(width: number, log: (s: string) => void = () 
   const byIdentity = (id: string) => [...document.querySelectorAll('*')].find((e) => identity(e) === id) || null
   const withHandler = (want: (p: any) => boolean) => [...document.querySelectorAll('*')].filter((e) => { const p = propsOf(e); return p && want(p) }).map(identity)
 
-  // hovers: React's enter/leave, fired as React listens for them — once per element and look
+  // hovers: React's enter/leave, fired as React listens for them, and the page's CSS hovers — once per element and look
   const hovers: CapturedHover[] = []
   const hovered = new Set<string>()
+  const hoverRules = cssHovers()
+  const byCss = () => hoverRules.flatMap((sel) => { try { return [...document.querySelectorAll(sel)].filter((e) => e !== document.body && e !== document.documentElement).map(identity) } catch { return [] } })
   const takeHovers = async (refs: Map<string, WalkRef>, again: () => Promise<void>) => {
-    for (const hid of withHandler((p) => p.onMouseEnter || p.onMouseOver)) {
+    const react = new Set(withHandler((p) => p.onMouseEnter || p.onMouseOver))
+    for (const hid of new Set([...react, ...byCss()])) {
       const at = refs.get(hid)
       if (!at || hovered.has(hid + '|' + at.ref)) continue
       hovered.add(hid + '|' + at.ref)
       const el = byIdentity(hid)
       if (!el) continue
-      const over = (types: string[]) => { for (const t of types) el.dispatchEvent(new MouseEvent(t, { bubbles: t === 'mouseover' || t === 'mouseout', relatedTarget: document.body })) }
+      const over = (types: string[]) => { if (react.has(hid)) for (const t of types) el.dispatchEvent(new MouseEvent(t, { bubbles: t === 'mouseover' || t === 'mouseout', relatedTarget: document.body })) }
+      el.classList.add(HOVERED)
       over(['mouseover', 'mouseenter'])
       const transition = await settleTransitions()
-      hovers.push({ target: hid, at, walk: packer.walk(await walkState(width, hid)), transition })
+      const walk = packer.walk(await walkState(width, hid)), now = walk.file?.document as WalkRef | undefined
+      // (a CSS hover may change nothing that is drawn: the pointer's shape)
+      if (react.has(hid) || !now || now.ref !== at.ref || Math.abs(now.x - at.x) > 0.1 || Math.abs(now.y - at.y) > 0.1) hovers.push({ target: hid, at, walk, transition })
+      el.classList.remove(HOVERED)
       over(['mouseout', 'mouseleave'])
       await settleTransitions()
-      await again()
+      if (react.has(hid)) await again()
     }
   }
   await takeHovers(restRefs, restAgain)
@@ -734,15 +762,17 @@ async function captureDeck(width: number, stage: any, hook: any, log: (s: string
     const shown = slides.map((s, i) => ({ i, cs: getComputedStyle(s), r: s.getBoundingClientRect() })).filter(({ cs, r }) => cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.5 && r.width > 0 && Math.abs(r.left - stage.getBoundingClientRect().left) < W / 2)
     return shown.length === 1 ? shown[0].i : typeof stage.index === 'number' ? stage.index : shown.length ? shown[shown.length - 1].i : -1
   }
-  const last = slides.length - 1, from = [Math.min(2, last), Math.min(5, last)]
-  /** what `act` does from two slides: the same slide each time, or the same way on */
+  const last = slides.length - 1
+  // two slides from which neither end is one step away tell a way on from a place; a short deck has none: all its slides do
+  const from = last >= 6 ? [2, 5] : slides.map((_, i) => i)
+  /** what `act` does from them: the same slide each time, or the same way on (as far as the deck goes) */
   const moveOf = async (act: () => void): Promise<DeckMove | null> => {
     const got: number[] = []
     for (const f of from) { stage.goTo(f); await step(); act(); await step(); got.push(current()) }
     if (got.some((g) => g < 0) || got.every((g, k) => g === from[k])) return null
-    if (from[0] !== from[1] && got[0] === got[1]) return { to: got[0] === last && last > 9 ? -1 : got[0] }
-    const by = got[0] - from[0]
-    return from[0] === from[1] || got[1] - from[1] === by ? { by } : null
+    if (got.every((g) => g === got[0])) return { to: got[0] === last && last > 9 ? -1 : got[0] }
+    const by = got.map((g, k) => g - from[k]).find((d) => d)!
+    return got.every((g, k) => g === from[k] + by || (g === from[k] && (from[k] + by < 0 || from[k] + by > last))) ? { by } : null
   }
   if (slides.length > 1) {
     const codes: Record<string, string> = { ' ': 'Space' }
@@ -888,15 +918,15 @@ async function captureData(byIdentity: (id: string) => Element | null, withHandl
     const sample = items.find((i) => zoneOfItem(i))
     const target = sample && zones.find((z) => z !== zoneOfItem(sample))
     for (const z of zones) data.drag.zones.push({ zone: z, list: z })
-    const drop = (el: Element, zel: Element) => {
+    // (the page may keep what is dragged in its state: each event finds it as the one before left it)
+    const drop = async (el: Element, zel: Element) => {
       const dt = new DataTransfer()
-      const fire = (t: Element, type: string) => t.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }))
-      fire(el, 'dragstart'); fire(zel, 'dragenter'); fire(zel, 'dragover'); fire(zel, 'drop'); fire(el, 'dragend')
+      for (const [t, type] of [[el, 'dragstart'], [zel, 'dragenter'], [zel, 'dragover'], [zel, 'drop'], [el, 'dragend']] as const) { t.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt })); await task() }
     }
     if (sample && target) {
       const el = byIdentity(sample), zel = byIdentity(target)
       if (el && zel) {
-        drop(el, zel)
+        await drop(el, zel)
         await settleTransitions()
         // the item, known by its key, now sits in the target zone: its parent there is the list
         const moved = [...document.querySelectorAll('*')].map((e) => identity(e)).find((id) => id.startsWith(target + '/') && keyOf(id) === keyOf(sample))
@@ -924,7 +954,7 @@ async function captureData(byIdentity: (id: string) => Element | null, withHandl
           if (item.startsWith(z.zone + '/')) continue
           const el = byIdentity(item), zel = byIdentity(z.zone)
           if (!el || !zel) continue
-          drop(el, zel)
+          await drop(el, zel)
           await frames()
           chain(orderIn(z.list))
           // the item as the page draws it there (walked where it is now: `at`)

@@ -59,6 +59,10 @@ pub fn face(postscript: &str) -> String {
     figcraft_text::fontdb::postscript_face(postscript).map_or_else(|| "null".into(), |(family, style)| json!({"family": family, "style": style}).to_string())
 }
 
+/// Most layers of one working copy: a page with a hundred screens at three widths has several hundred thousand.
+/// FigCraft's reader leaves out what is past it without a word, so the canvas worker counts what arrived.
+const MAX_LAYERS: usize = 600_000;
+
 /// A walked page (Figma file JSON) as a working copy: FigCraft's reader, the SVGs through FigCraft's
 /// SVG reader into the frames the walk marked (`oskar.svg` = key of its markup in `images`), then its
 /// layout places the auto layout frames, then `.figcraft` bytes. `images` maps a key to its bytes.
@@ -74,7 +78,7 @@ pub fn import_page(page_json: &str, images: &js_sys::Object) -> Result<Vec<u8>, 
         }
     }
     let resolver = |key: &str| map.get(key).cloned();
-    let (mut doc, _warnings) = figcraft_format::rest::import(&v, &resolver).map_err(err)?;
+    let (mut doc, _warnings) = figcraft_format::rest::import_capped(&v, &resolver, MAX_LAYERS).map_err(err)?;
     let marked: Vec<(NodeId, String)> = doc.nodes().filter_map(|n| n.plugin_data.get("oskar.svg").map(|k| (n.id, k.clone()))).collect();
     for (id, key) in marked {
         let failed = match map.get(&key) {

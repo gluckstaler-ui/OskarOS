@@ -177,7 +177,30 @@ function zipEntry(zip, name) {
 function parseCopy(zip, label = "working copy") {
   const json = zipEntry(zip, "document.json");
   if (!json) throw new Error(`${label}: no document.json`);
-  return JSON.parse(json.toString("utf8"));
+  return wholeLayers(JSON.parse(json.toString("utf8")));
+}
+var LAYER = new Set("id name parent children source visible locked opacity blend transform width height fills strokes stroke effects corners constraints layout child_layout clip is_mask mask_type grids guides exports interactions motion overflow scroll_position styles bound var_modes scale_factor bool_op constrain_proportions exposed dev_status dev_changed dev_note overrides prop_refs plugin_data annotations code_links dev_resources measurements board".split(" "));
+function wholeLayers(doc) {
+  const nodes = doc.nodes;
+  const shape = (n) => n.vectorRef !== void 0 ? { type: "vector", network: doc.vectors?.[n.vectorRef] } : n.kind;
+  for (const id of Object.keys(nodes)) {
+    const chain = [];
+    for (let at = id; nodes[at]?.mirror; at = String(nodes[at].source)) chain.push(at);
+    for (const at of chain.reverse()) {
+      const { mirror: _mirror, kind: _kind, vectorRef: _ref, ...own } = nodes[at];
+      const source = nodes[String(own.source)] || {};
+      const { parent: _parent, children: _children, ...kept } = source;
+      const changed = shape(nodes[at]);
+      nodes[at] = { ...changed ? Object.fromEntries(Object.entries(kept).filter(([k]) => LAYER.has(k))) : kept, ...changed, ...own };
+    }
+    const n = nodes[id];
+    if (n.vectorRef !== void 0) {
+      Object.assign(n, shape(n));
+      delete n.vectorRef;
+    }
+  }
+  delete doc.vectors;
+  return doc;
 }
 function topFrames(doc, sitePage) {
   const framesOf = (pageId) => (doc.nodes[String(pageId)]?.children || []).map((id) => doc.nodes[String(id)]).filter(Boolean);
@@ -208,7 +231,7 @@ function unpack(pack, at) {
 var layersOf = (n) => 1 + (n.children || []).reduce((a, c) => a + layersOf(c), 0);
 
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "36";
+var PROTO_VERSION = "37";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {
@@ -2591,6 +2614,7 @@ async function main() {
   (0, import_node_fs3.mkdirSync)((0, import_node_path2.dirname)(job.out), { recursive: true });
   const tmp = job.out + ".tmp-" + process.pid;
   (0, import_node_fs3.writeFileSync)(tmp, bytes);
+  (0, import_node_fs3.utimesSync)(tmp, new Date(syncedAt), new Date(syncedAt));
   (0, import_node_fs3.renameSync)(tmp, job.out);
   const result = { out: job.out, bytes: bytes.length, ms: Date.now() - t0, widths, fonts, families: Object.fromEntries(families), stamp, baseline, placeholders };
   (0, import_node_fs3.writeFileSync)(job.resultPath, JSON.stringify(result));

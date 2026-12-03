@@ -3,18 +3,19 @@
 //
 // The working copy is kept between edits (D1, Ralph 29 Nov): opening a page that already has one
 // returns it as it is — as long as its stamp (lib/canvas/stamp.ts) still matches the page. A page that
-// changed underneath its copy (WebDev rewrote it after an exit, someone edited it, a new engine) gets a
-// new walk; the old copy stays as <page>.prev.figcraft (F3.5). The page measures itself in Ralph's
+// changed underneath its copy (WebDev rewrote it after an exit, someone edited it) gets a new walk; a copy
+// with edits stays beside it (keepEdits), one the walk made and nobody touched is replaced. A FigCraft
+// update changes no copy. The page measures itself in Ralph's
 // browser (lib/canvas/measure-jobs.ts, public/__canvas__/measure.js — no Chrome on any server since
 // 1 Dec 2026); scripts/canvas-worker.cjs builds the copy from that measurement in a child process (the
 // design module's memory goes back when it exits). Two opens of the same page at once share one build.
 // ============================================================================
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync } from 'node:fs'
-import { join, basename, extname, relative } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
+import { join, basename, dirname, extname, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { CanvasResult } from '../../scripts/canvas-worker-entry'
-import { frameMark, installedFonts, readCopy, sitePages } from './copy'
+import { frameMark, hasEdits, installedFonts, readCopy, sitePages, type CopyDoc } from './copy'
 import { PROTO_VERSION } from './interact/build'
 import { pageStamp } from './stamp'
 import { readSessionConfig } from '@/lib/session-config'
@@ -55,6 +56,27 @@ export function copyStem(sessionDir: string, pageFile: string): string {
   return rel.replace(/\.[^./]+$/, '').split('/').join('--')
 }
 
+/** Before a copy is made again: what somebody changed in it is never lost. Edits BUILD HTML handed to WebDev go
+ *  to <page>.prev.figcraft (the next ones replace it); edits nobody handed over get a file of their own,
+ *  <page>.edited-<date>-<time>.figcraft, which nothing ever replaces. Answers its name (none: nothing to keep). */
+export function keepEdits(copy: string, doc: CopyDoc, page?: string, sitePage?: string): string | undefined {
+  if (!hasEdits(copy, doc, sitePage)) return undefined
+  const stem = copy.replace(/\.figcraft$/, '')
+  const t = statSync(copy).mtime, two = (n: number) => String(n).padStart(2, '0') // the time of the last save, as on this machine's clock
+  const when = `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())}-${two(t.getHours())}${two(t.getMinutes())}${two(t.getSeconds())}`
+  const to = handedOver(copy, page) ? `${stem}.prev.figcraft` : `${stem}.edited-${when}.figcraft`
+  renameSync(copy, to)
+  return basename(to)
+}
+
+/** Whether BUILD HTML took the page's edits (app/api/canvas/sync-html writes what it took) after the copy's last save. */
+function handedOver(copy: string, page?: string): boolean {
+  if (!page) return false
+  const diff = join(dirname(copy), `${basename(page, extname(page))}.sync-diff.json`)
+  try { return statSync(diff).mtimeMs >= statSync(copy).mtimeMs && JSON.parse(readFileSync(diff, 'utf8')).htmlFile === page } catch { return false }
+}
+const kept = (name: string | undefined) => (name ? ` The copy with your edits is kept as figma/${name}.` : '')
+
 /** How an open reaches the browser that measures: a click in Studio gets the request back and opens the
  *  window itself, then asks again with the jobId; a server job (an agent) waits for the session's tabs. */
 export interface MeasureVia { initiator: 'click' | 'server'; jobId?: string; base?: string }
@@ -62,7 +84,7 @@ const baseOf = (via: MeasureVia) => via.base || ownUrl()
 
 /**
  * Open (or make) a production session's site file. It stays as it is while every page's stamp matches
- * its page; one changed page → the whole site is walked afresh (the old file kept as site.prev.figcraft).
+ * its page; one changed page → the whole site is walked afresh (a file with edits is kept beside it).
  * Other .figcraft files in figma/ are moved to figma/archive/: a production session has ONE figma file
  * (+ the design system).
  */
@@ -75,7 +97,7 @@ export async function openSiteCopy(sessionId: string, sessionDir: string, page: 
   const figmaDir = join(sessionDir, 'figma')
   if (existsSync(figmaDir)) {
     for (const f of readdirSync(figmaDir)) {
-      if (!/\.figcraft$/i.test(f) || /^(site|site\.prev|design-system)\.figcraft$/i.test(f)) continue
+      if (!/\.figcraft$/i.test(f) || /^(site(\.prev|\.edited-[\d-]+)?|design-system)\.figcraft$/i.test(f)) continue
       mkdirSync(join(figmaDir, 'archive'), { recursive: true })
       renameSync(join(figmaDir, f), join(figmaDir, 'archive', f))
     }
@@ -90,14 +112,13 @@ export async function openSiteCopy(sessionId: string, sessionDir: string, page: 
       prod.pages.every((p) => p.startsWith('/') || frameMark(doc, 'stamp', p) === pageStamp(join(sessionDir, p), publicRoot))
     if (fresh) return { file, created: false, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(doc), page }
     stale = true
-    note = 'A production page changed since the site file was made, so the site was opened afresh. The earlier file, with any edits not handed over, is kept as figma/site.prev.figcraft.'
   }
   let job = inFlight.get(out)
   if (!job) {
     const pages = prod.pages.map((p) => ({ page: p, pageFile: p.startsWith('/') ? null : join(sessionDir, p) }))
     const got = await measurePages({ sessionId, base: baseOf(via), pages, label: `Opening ${prod.name} on the canvas`, initiator: via.initiator, jobId: via.jobId })
     if ('measure' in got) return got // the old file stays until the new one is built from the measurement
-    if (stale && existsSync(out)) renameSync(out, out.replace(/\.figcraft$/, '.prev.figcraft'))
+    if (stale && existsSync(out)) note = 'A production page changed since the site file was made, so the site was opened afresh.' + kept(keepEdits(out, readCopy(out)))
     job = build(sessionId, sessionDir, out, publicRoot, got, true).finally(() => inFlight.delete(out))
     inFlight.set(out, job)
   }
@@ -131,22 +152,20 @@ export async function openWorkingCopy(sessionId: string, sessionDir: string, pag
   const file = '/' + sessionId + '/' + relative(sessionDir, out).split('\\').join('/')
   const publicRoot = join(process.cwd(), 'public')
   let note: string | undefined
-  const prev = out.replace(/\.figcraft$/, '.prev.figcraft')
-  let stale = false
+  let stale = ''
   if (existsSync(out) && !inFlight.has(out)) {
     const doc = readCopy(out)
     const sameBytes = frameMark(doc, 'stamp') === pageStamp(pageFile, publicRoot)
     if (sameBytes && frameMark(doc, 'proto') === PROTO_VERSION) return { file, created: false, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(doc) }
-    stale = true
-    note = sameBytes
-      ? `The working copy was made before the canvas built prototypes, so it was made again with the page's interactions. The earlier copy, with any edits not handed over, is kept as figma/${basename(prev)}.`
-      : `The page changed since its working copy was made, so it was opened afresh. The earlier copy, with any edits not handed over, is kept as figma/${basename(prev)}.`
+    // a copy with edits whose page is the same opens as it is, whatever Oskar's converter learned since
+    if (sameBytes && hasEdits(out, doc)) return { file, created: false, fonts: sessionFonts(sessionId, sessionDir), installed: installedFonts(doc) }
+    stale = sameBytes ? "Oskar's converter is newer than this copy, so it was made again." : 'The page changed since its working copy was made, so it was opened afresh.'
   }
   let job = inFlight.get(out)
   if (!job) {
     const got = await measurePages({ sessionId, base: baseOf(via), pages: [{ page: rel, pageFile }], label: `Opening ${rel} on the canvas`, initiator: via.initiator, jobId: via.jobId })
     if ('measure' in got) return got // the old copy stays until the new one is built from the measurement
-    if (stale && existsSync(out)) renameSync(out, prev)
+    if (stale && existsSync(out)) note = stale + kept(keepEdits(out, readCopy(out), rel))
     job = build(sessionId, sessionDir, out, publicRoot, got, false).finally(() => inFlight.delete(out))
     inFlight.set(out, job)
   }

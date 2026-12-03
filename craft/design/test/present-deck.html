@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- The update check's slide deck (update-check.cjs): three slides, moved through by its keys. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Present check — deck</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@700&display=swap');
+*{box-sizing:border-box;margin:0}body{background:#000;overflow:hidden}deck-stage{display:block;position:relative;width:1920px;height:1080px;overflow:hidden}
+section{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font:700 200px Inter;color:#fff}section.on{display:flex}
+section:nth-child(1){background:#1f4bd1}section:nth-child(2){background:#d1431f}section:nth-child(3){background:#1f8f4b}
+</style>
+</head>
+<body>
+<deck-stage width="1920" height="1080"><section data-label="One">One</section><section data-label="Two">Two</section><section data-label="Three">Three</section></deck-stage>
+<script>
+customElements.define('deck-stage', class extends HTMLElement {
+  connectedCallback() { setTimeout(() => this.goTo(0)); addEventListener('keydown', (e) => { const by = { ArrowRight: 1, ' ': 1, ArrowLeft: -1 }[e.key]; if (by) this.goTo(this.at + by); if (e.key === 'Home') this.goTo(0); if (e.key === 'End') this.goTo(this.children.length - 1) }) }
+  goTo(i) { this.at = Math.max(0, Math.min(this.children.length - 1, i)); [...this.children].forEach((s, k) => s.classList.toggle('on', k === this.at)) }
+})
+</script>
+</body>
+</html>
