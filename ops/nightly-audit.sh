@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
-# ops/nightly-audit.sh — 01:00 Zurich on the hub (refactor Step 2.5); on the MacBook by launchd (ops/launchd/, 1 Dec 2026).
+# ops/nightly-audit.sh — 01:00 Zurich on the hub (refactor Step 2.5); on the MacBook by launchd (ops/launchd/, 1 Dec 2026),
+#   where its own nightly agent is Claude Code (OSKAR_NIGHTLY_AGENT=claude, 10 Dec 2026; see wake below).
 #
 #  1. tonight's crm.db copy in ~/backups/crm, the last 14 kept (scripts/crm-backup.mjs)
 #  2. wakes the Consular for its nightly audit      (POST /api/admin/crm/consular/chat)
@@ -47,7 +48,21 @@ msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Tonight's backup: ${bac
 # /api/admin/* without Authorization or X-Oskar-Internal, whether or not Oskar's own gate is on — the
 # audits of 29 Nov, 30 Nov and 1 Dec got 403 because OSKAR_AUTH_SECRET is unset on the hub and no
 # header was sent. The signed token when the secret is set; else the job's name (Oskar's gate is off).
-wake() {   # $1 = the message; prints the HTTP code, the reply lands in logs/nightly-audit-reply.json
+# Who is woken. The hub: the Consular, through its chat route (its own brain and conversation there). The MacBook
+# (OSKAR_NIGHTLY_AGENT=claude, set in ops/launchd/ch.oskar.nightly-audit.plist; Ralph, 10 Dec 2026): its own nightly
+# agent, Claude Code started here in the app folder, a fresh conversation each night. On the Mac the Consular's brain is
+# agy, signed out since 6 Dec and refusing commands headless, and the route wakes the conversation Ralph uses in the CRM.
+AGENT="${OSKAR_NIGHTLY_AGENT:-consular}"
+INTRO="You are Oskar's Consular on the MacBook, woken for the nightly audit. You run as Claude Code in the app folder ($APP): shell, git, curl. Your duty and how to do it are in agents/CONSULAR-agent.md § THE NIGHTLY AUDIT and agents/CONSULAR-NIGHTLY-AUDIT.md: read both first, then do it."
+wake() {   # $1 = the message; prints the HTTP code (claude-exit-N when the agent ended badly), the reply lands in logs/nightly-audit-reply.json
+  if [ "$AGENT" = claude ]; then
+    local tok; tok="$(envval CLAUDE_CODE_OAUTH_TOKEN)"
+    CLAUDE_CODE_OAUTH_TOKEN="${tok:-${CLAUDE_CODE_OAUTH_TOKEN:-}}" perl -e 'alarm 7200; exec @ARGV' \
+      claude -p "$INTRO $1" --model "${OSKAR_NIGHTLY_MODEL:-claude-fable-5-2}" --permission-mode bypassPermissions \
+      --output-format json > logs/nightly-audit-reply.json 2>> logs/nightly-audit.claude.log
+    local rc=$?; if [ "$rc" = 0 ]; then echo 200; else echo "claude-exit-$rc"; fi
+    return
+  fi
   local body; body="$("$NODE" -e 'process.stdout.write(JSON.stringify({ message: process.argv[1] }))' "$1")"
   curl -s -o logs/nightly-audit-reply.json -w '%{http_code}' --max-time 7200 -X POST \
     -H 'Content-Type: application/json' -H "X-Oskar-Internal: ${token:-nightly-audit}" \

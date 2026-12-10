@@ -6,7 +6,7 @@
   backup, then the Consular's audit with the upstream duty (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT).
   01:00 local; asleep at 01:00 → launchd runs it as soon as the Mac wakes.
   Install: cp ops/launchd/ch.oskar.nightly-audit.plist ~/Library/LaunchAgents/ &&
-           launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ch.oskar.nightly-audit.plist
+           launchctl bootout gui/$(id -u)/ch.oskar.nightly-audit; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ch.oskar.nightly-audit.plist
 -->
 <plist version="1.0">
 <dict>
@@ -20,6 +20,9 @@
   <dict>
     <key>OSKAR_APP_DIR</key><string>/Users/ralphlengler/OskarOS/oskar-prototype</string>
     <key>OSKAR_NODE_BIN</key><string>/opt/homebrew/bin/node</string>
+    <!-- the MacBook's own nightly agent (Ralph, 10 Dec 2026): Claude Code in the app folder, not the Consular's chat route
+         (agy on the Mac: signed out, refuses commands headless, and the route wakes Ralph's CRM conversation) -->
+    <key>OSKAR_NIGHTLY_AGENT</key><string>claude</string>
     <!-- rustup's proxies first (craft/rust-toolchain.toml): Homebrew's own cargo has no WebAssembly target -->
     <key>PATH</key><string>/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
