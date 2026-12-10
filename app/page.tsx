@@ -4144,8 +4144,10 @@ export default function Home() {
               flexDirection: 'column',
             }}
           >
+            {/* The gallery stays mounted when hidden: its page loads only while it is shown, so a deck
+                with sound (falcamel/demo-fx.js) never plays behind Brief or Studio (Ralph 2026-12-10). */}
             <LivePreviewWithDirector
-              htmlPath={selectedVibe?.htmlPath || null}
+              htmlPath={layoutMode === 'gallery' ? selectedVibe?.htmlPath || null : null}
               title={selectedVibe ? `Preview: ${selectedVibe.name}` : undefined}
               surface="gallery"
               emptyMessage={
