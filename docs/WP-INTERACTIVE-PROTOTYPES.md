@@ -44,7 +44,29 @@ converter from what that taught → run it on everything → done only when all 
 - Oskar's walk (`lib/canvas/walk.ts`, in the page) already emits REST JSON; `design.import_page` imports it.
 → The converter's output is a Figma REST file — exactly what Figma's API returns for a prototyped file.
 
-## Architecture (as built, 2 Dec — "frames first")
+## Architecture since 10 Dec 2026 — design + screens, measured once (converter 39)
+Ralph, 10 Dec: "the whole figma importer is a mess … This whole I have to measure everything doesn't work, it's not
+user friendly and takes too much time." His decisions: **design + screens** (no hovers, drag & drop, live data, state
+machinery), **measured once** ("the measuring can only be done once. otherwise it will get unwieldy"), **desktop only**.
+Measured on the kanban before: 4 min 30 s (52 s measuring in a popup, 3 min building), 2,257 frames (907 + 674 + 676:
+763 component sets, a frame per lead, every width). After: 20 s, 2 frames (the board, the lead detail).
+1. **Measure, once** — the first open of a page measures it in a hidden frame of the Oskar tab (lib/canvas/measure-client.ts),
+   exactly 1440 wide and as tall as its screen: no window, no click, no Measure button. `measure.js` runs the walk and
+   `interact/capture.ts` `captureScreens`: the page at rest; from it everything clickable (React onClick, links) is
+   clicked; a click that changes much of the page is a SCREEN (walked once), a small change is left out; a link is
+   noted, never followed. An item of a list drawn from data (React keys) that led to a screen: its list's other items
+   lead there too (all lead cards → the lead detail). Screens with the same elements are one. From a screen, what it
+   adds, two deep, 12 screens at most. A deck (`<deck-stage>`): its slides, each as it stands once it has come in.
+2. **Build** (`interact/build.ts`, in the worker): a frame per screen side by side, the page at rest first; clicks
+   NAVIGATE, links open their page; on a screen, what it shows of the page at rest clicks as at rest. A deck: one
+   frame per slide, its keys, zones and buttons. No components, variants, variables, hovers, animations.
+3. **Open** (`lib/canvas/open.ts`): a copy that exists opens AS IT IS — no stamp, version or edit check, never made
+   again (a changed page or a new converter doesn't touch it). To import a page anew, its copy is removed first.
+4. Removed: the popup window + Measure button (askForClick, MeasureBlocked), `interact/pack.ts`, hovers, animations,
+   React-state regions → component sets/variables, drag/counts/inputs, cinematic timelines + their soundtrack,
+   tablet/phone widths, keepEdits (a copy is never replaced, so nothing to keep beside it).
+
+## Architecture as built 2 Dec — "frames first" (REPLACED on 10 Dec, kept for the record)
 1. **Measure** (the page in its own window, `lib/canvas/measure-entry.ts`): `interact/hook.ts` runs before the page's
    scripts (listeners, a virtual clock, sound); `walk.ts` turns what the browser shows into layers; `interact/capture.ts`
    finds out what the page does. One width for a deck and for a page with a fixed viewport width, else 1440/768/390.

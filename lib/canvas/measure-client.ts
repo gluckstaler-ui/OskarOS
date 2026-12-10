@@ -2,47 +2,37 @@
 // ============================================================================
 // lib/canvas/measure-client.ts — the browser side of "the page measures itself".
 //
-// The server never renders a page (WP "Remove headless Chrome from the hub", Ralph 1 Dec 2026). When a
-// canvas copy or a design system needs a page's layout, this tab opens the page in a top-level window of
-// its own (no iframe), at `?measure=<jobId>`, hands it the job and adds public/__canvas__/measure.js —
-// a live page never loads that script. The page measures itself at each width the window reaches, POSTs
-// to /api/canvas/measure and tells this tab; the next page follows in the same window; then it closes.
-//
-// Browsers open a window only inside a click (Chrome allows a few seconds after it). When they refuse,
-// askForClick() puts a "Measure" button on screen (components/canvas/MeasureRequests.tsx) and the
-// measuring starts from that click.
+// The server never renders a page (WP "Remove headless Chrome from the hub", Ralph 1 Dec 2026). A page is
+// measured ONCE, when it first goes onto the canvas (Ralph, 10 Dec: "the measuring can only be done once"),
+// at the desktop width: this tab loads it, at `?measure=<jobId>`, in a hidden frame exactly that wide and as
+// tall as its screen — no window, no click, no button — hands it the job and adds public/__canvas__/measure.js
+// (a live page never loads that script). The page measures itself, POSTs to /api/canvas/measure and tells
+// this tab; the next page of the job follows in the same frame; then the frame goes.
 //
 // Fonts installed on the computer (a page without @font-face for them): the page names the CSS stack, this
-// tab resolves it against the browser's own fonts (Local Font Access) — the first named family it has, or
-// for a generic / the browser's default the installed family with identical glyph widths — and hands
-// that family's files to the session (figma/fonts/), so the canvas lays the text out in the very face the
-// browser drew. No font folder of any machine is read, nothing is substituted: without the files the
-// open stops and says why.
+// tab names the family the browser draws it with, from the server's list, and the server hands that family's
+// files to the session (figma/fonts/), so the canvas lays the text out in the very face the browser drew.
+// Nothing is substituted: without the files the open stops and says why.
 // ============================================================================
 import type { MeasureRequest } from './measure-types'
+import { screenHeight } from './interact/screen'
 
-let win: Window | null = null
-
-/** The measuring window, or null when the browser refuses it (no click behind this call). */
-export function openMeasureWindow(): Window | null {
-  if (win && !win.closed) return win
-  win = window.open('about:blank', 'oskar-measure', 'popup=yes,width=1440,height=900,left=0,top=0')
-  return win
+/** A frame the page lays out in exactly as in a window of `width` × its screen height: invisible, out of the way. */
+function measureFrame(width: number): HTMLIFrameElement {
+  const f = document.createElement('iframe')
+  f.setAttribute('aria-hidden', 'true')
+  f.tabIndex = -1
+  Object.assign(f.style, { position: 'fixed', left: '0', top: '0', width: `${width}px`, height: `${screenHeight(width)}px`, border: '0', opacity: '0', pointerEvents: 'none', zIndex: '-1' })
+  document.body.appendChild(f)
+  return f
 }
 
-export class MeasureBlocked extends Error {
-  constructor(public req: MeasureRequest) {
-    super('The browser blocked the measuring window')
-  }
-}
-
-/** The window shows `href` and has finished loading it (same origin: this tab can read it). */
-async function loaded(w: Window, href: string, ms = 60_000) {
+/** The frame shows `href` and has finished loading it (same origin: this tab can read it). */
+async function loaded(f: HTMLIFrameElement, href: string, ms = 60_000) {
   const t0 = Date.now()
   for (;;) {
-    if (w.closed) throw new Error('the measuring window was closed')
     try {
-      if (w.location.href === href && w.document.readyState === 'complete') return
+      if (f.contentWindow?.location.href === href && f.contentDocument?.readyState === 'complete') return
     } catch { /* between documents */ }
     if (Date.now() - t0 > ms) throw new Error(`the page did not load within ${ms / 1000} s`)
     await new Promise((r) => setTimeout(r, 100))
@@ -69,10 +59,9 @@ function reply(jobId: string, index: number, onProgress?: (s: string) => void, m
   })
 }
 
-/** Measure every page of the request in the measuring window. Throws MeasureBlocked without a window. */
+/** Measure every page of the request, one after the other, in a hidden frame of this tab. */
 export async function runMeasure(req: MeasureRequest, onProgress?: (s: string) => void): Promise<void> {
-  const w = openMeasureWindow()
-  if (!w) throw new MeasureBlocked(req)
+  const f = measureFrame(req.widths[0])
   const installed: Record<string, string> = {}
   let families: string[] | null = null
   try {
@@ -81,28 +70,27 @@ export async function runMeasure(req: MeasureRequest, onProgress?: (s: string) =
       // this tab's own origin: the server may name the page by another address of the same app
       const u = new URL(p.url, location.href)
       // a page file opens through /api/canvas/serve: the same page with Oskar's hook first in its <head>
-      // (lib/canvas/interact/hook.ts — its listeners, clock and sound for the capture)
+      // (lib/canvas/interact/hook.ts — its listeners and clock for the capture)
       const path = /\.html?$/i.test(u.pathname) ? `/api/canvas/serve${u.pathname}` : u.pathname
       const target = new URL(path + u.search, location.origin)
       target.searchParams.set('measure', req.jobId)
-      try { w.resizeTo(req.widths[0] + (w.outerWidth - w.innerWidth), w.outerHeight) } catch { /* the window keeps its size */ }
-      w.location.href = target.href
-      await loaded(w, target.href)
-      const pw = w as Window & { __oskarMeasure?: { jobId: string; index: number; widths: number[] } }
+      f.src = target.href
+      await loaded(f, target.href)
+      const pw = f.contentWindow as Window & { __oskarMeasure?: { jobId: string; index: number; widths: number[] } }
+      const doc = f.contentDocument!
       pw.__oskarMeasure = { jobId: req.jobId, index, widths: req.widths }
-      const s = w.document.createElement('script')
+      const s = doc.createElement('script')
       s.src = '/__canvas__/measure.js'
-      ;(w.document.head || w.document.documentElement).appendChild(s)
+      ;(doc.head || doc.documentElement).appendChild(s)
       const stacks = (await reply(req.jobId, index, onProgress)).filter((st) => !installed[st])
       if (stacks.length) {
-        // named in the page's own window, where the text was drawn (this tab has web fonts of its own)
+        // named in the page's own document, where the text was drawn (this tab has web fonts of its own)
         families ??= await fontList(req)
-        Object.assign(installed, nameInstalled(req, w.document, stacks, families))
+        Object.assign(installed, nameInstalled(req, doc, stacks, families))
       }
     }
   } finally {
-    w.close()
-    win = null
+    f.remove()
   }
   if (Object.keys(installed).length) onProgress?.(`Fonts: ${[...new Set(Object.values(installed))].join(', ')}…`)
   const r = await postJson({ fontsFor: req.jobId, installed })
@@ -163,50 +151,8 @@ function nameInstalled(req: MeasureRequest, doc: Document, stacks: string[], fam
   return out
 }
 
-// ── the "Measure" button: one pending request at a time, shown by MeasureRequests ──────────────────
-export interface MeasureAsk {
-  label: string
-  button: string
-  run: () => Promise<void>
-}
-let ask: MeasureAsk | null = null
-const listeners = new Set<(a: MeasureAsk | null) => void>()
-const show = (a: MeasureAsk | null) => { ask = a; for (const l of listeners) l(a) }
-
-export function onMeasureAsk(l: (a: MeasureAsk | null) => void): () => void {
-  listeners.add(l)
-  l(ask)
-  return () => { listeners.delete(l) }
-}
-
-/** Something the browser only does inside a click: a button asks for it, the click does it. */
-function askClickFor<T>(label: string, button: string, act: () => Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    show({
-      label,
-      button,
-      run: async () => {
-        show(null)
-        try { resolve(await act()) } catch (e) { reject(e) }
-      },
-    })
-  })
-}
-
-/** The browser refused the window: a button asks for the click, then measures. */
-export function askForClick(req: MeasureRequest, onProgress?: (s: string) => void): Promise<void> {
-  return askClickFor(`${req.label}: the page measures itself in its own window. Your browser needs a click to open it.`, 'Measure', () => runMeasure(req, onProgress))
-}
-
-/** Measure, asking for a click when the browser refuses the window. */
-export async function measure(req: MeasureRequest, onProgress?: (s: string) => void): Promise<void> {
-  try {
-    await runMeasure(req, onProgress)
-  } catch (e) {
-    if (!(e instanceof MeasureBlocked)) throw e
-    await askForClick(req, onProgress)
-  }
-}
+/** Measure: in this tab, invisibly. */
+export const measure = runMeasure
 
 /** POST whose answer may be 202 { measure }: the page is measured here, then the same POST goes again
  *  with the jobId (the server builds from the measurement). */

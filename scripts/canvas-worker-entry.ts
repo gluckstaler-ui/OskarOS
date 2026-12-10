@@ -28,7 +28,7 @@ import { matchFace, faceFiles, parseCssImports, parseFontFaces, type FontFace } 
 import { parseCopy, topFrames, type CopyDoc, type CopyNode } from '../lib/canvas/copy'
 import type { InstalledFace, PageMeasure } from '../lib/canvas/measure-types'
 import { buildPrototype, PROTO_VERSION } from '../lib/canvas/interact/build'
-import { lookWalks, type CapturedWidth } from '../lib/canvas/interact/capture'
+import type { CapturedWidth } from '../lib/canvas/interact/capture'
 import { installedFaces, familyFaces } from '../lib/canvas/system-fonts'
 import { emojiFont, hasGlyph } from '../lib/canvas/glyph-fonts'
 import { obliqueFont } from '../lib/canvas/oblique-font'
@@ -554,7 +554,6 @@ async function main() {
   const sheetsRead = new Set<string>()
   const keyInfo = new Map<string, { selector: string; family: string; weight: number; italic: boolean }>()
   let title = 'Vibe'
-  let pageHref: string | undefined // the page's address in the browser that measured it
   let seq = 0
   // states of the page's behaviour (WP-INTERACTIVE-PROTOTYPES): their walks, and the capture per width
   const stateRoots: Node[] = []
@@ -570,7 +569,6 @@ async function main() {
     for (const [fam, faces] of Object.entries(m.installedFaces || {})) facesOf.set(fam, faces)
     const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || '', roots: [] as Node[] }
     const pageUrl = m.url || pj.url // what the browser loaded: its image addresses resolve against it
-    pageHref ??= pageUrl
     walked.push(entry)
     // one walk (the page at a width, or one state of an element) into the file's terms: ids unique across
     // the file, SVG keys likewise, its images read, the fonts its texts ask for noted
@@ -632,26 +630,14 @@ async function main() {
           for (const nested of parseCssImports(cssText, href)) if (!sheetsRead.has(nested)) sheetQueue.push({ href: nested, depth: depth + 1 })
         } catch { /* unreadable sheet: its faces stay unresolved */ }
       }
-      // what the page does at this width (WP-INTERACTIVE-PROTOTYPES): every state walked, taken the same way
+      // its screens (lib/canvas/interact/capture.ts), or its slides: every walk taken the same way
       if (mw.interact && !multi) {
         let k = 0
         const states = [
-          ...mw.interact.animations.flatMap(a => a.snapshots.map(sn => sn.walk)),
-          ...mw.interact.hovers.map(hv => hv.walk),
-          ...mw.interact.states.flatMap(st => (st.walk ? [st.walk] : [])),
-          ...lookWalks(mw.interact.data),
-          ...(mw.interact.timelines || []).flatMap(t => t.beats.map(b => b.walk)),
+          ...(mw.interact.screens || []).map(sc => sc.walk),
           ...(mw.interact.deck?.slides || []).flatMap(sl => [sl.walk, ...(sl.over || [])]),
         ] as any[]
-        // the walks share one table of layers (lib/canvas/interact/pack.ts): its entries are taken once
-        const pack = mw.interact.pack
-        if (pack) {
-          const layers = { type: 'FRAME', children: pack.nodes.map(([n]) => n) } as unknown as Node
-          await takeWalk(pack, layers, `w${width}`)
-          stateRoots.push(layers)
-        }
         for (const st of states) {
-          if ((st.file.document as any).ref !== undefined) continue
           await takeWalk(st, st.file.document as Node, `w${width}-s${++k}`)
           stateRoots.push(st.file.document as Node)
         }
@@ -878,17 +864,8 @@ async function main() {
   const canvases = multi
     ? walked.map((w, pi) => ({ id: `0:${pi + 1}`, name: `${w.page}${w.title ? ` — ${w.title}` : ''}`, type: 'CANVAS', backgroundColor: canvasBg, children: w.roots }))
     : [{ id: '0:1', name: title, type: 'CANVAS', backgroundColor: canvasBg, children: roots }]
-  // a timeline's soundtrack (WP-INTERACTIVE-PROTOTYPES, cinematics): one WAV beside the copy, played by the
-  // prototype from the timeline's first beat (the same sound at every width)
-  let sound: string | undefined
-  const track = captured.flatMap(c => c.timelines || []).find(t => t.sound)?.sound
-  if (track && job.out.startsWith(job.publicRoot + '/')) {
-    const wav = job.out.replace(/\.figcraft$/, '.sound.wav')
-    writeFileSync(wav, Buffer.from(track.wav, 'base64'))
-    sound = '/' + wav.slice(job.publicRoot.length + 1).split('/').map(encodeURIComponent).join('/')
-  }
   const file = proto
-    ? buildPrototype(title, captured, sound, pageHref)
+    ? buildPrototype(title, captured)
     : { name: multi ? `${title} — site` : title, document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 }
 
   const imported: Uint8Array = design.import_page(JSON.stringify(file), images)

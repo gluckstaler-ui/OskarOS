@@ -51,5 +51,5 @@ export interface MeasureRequest {
   label: string // what it is for, in Ralph's words ("Opening index.html on the canvas")
 }
 
-/** The widths a page is measured at. The window reports what it reached (a 13" screen may stop short). */
-export const MEASURE_WIDTHS = [1440, 768, 390]
+/** The width a page is measured at, once (Ralph, 10 Dec 2026: desktop only — a hidden frame of exactly this width). */
+export const MEASURE_WIDTHS = [1440]

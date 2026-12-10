@@ -1,9 +1,8 @@
-import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { copyHead, frameMark, hasEdits, wholeLayers, type CopyDoc } from './copy'
-import { keepEdits } from './open'
 
 const doc = (nodes: Record<string, object>, more: object = {}) => ({ name: 'd', pages: [1], nodes, ...more }) as unknown as CopyDoc
 
@@ -45,7 +44,7 @@ describe('wholeLayers: FigCraft files that keep only what differs from a compone
   })
 })
 
-describe('edits in a copy are never lost', () => {
+describe('a save after the walk is an edit', () => {
   const built = Date.parse('2026-12-03T10:00:00.000Z')
   const copyDoc = doc({ 1: { id: 1, name: 'P', type: 'page', children: [2] }, 2: { id: 2, name: 'F', type: 'frame', plugin_data: { 'oskar.syncedAt': new Date(built).toISOString() } } })
   const at = (savedAfterMs: number) => {
@@ -59,25 +58,6 @@ describe('edits in a copy are never lost', () => {
   it('a copy the walk made has none; a later save has', () => {
     expect(hasEdits(at(0).file, copyDoc)).toBe(false)
     expect(hasEdits(at(60_000).file, copyDoc)).toBe(true)
-  })
-
-  it('keeps every edited copy under its own name', () => {
-    const { dir, file } = at(60_000)
-    expect(keepEdits(file, copyDoc, 'a.html')).toMatch(/^a\.edited-2026-12-0\d-\d{4}00\.figcraft$/)
-    writeFileSync(file, 'y')
-    utimesSync(file, new Date(built + 120_000), new Date(built + 120_000))
-    expect(keepEdits(file, copyDoc, 'a.html')).toMatch(/^a\.edited-2026-12-0\d-\d{4}00\.figcraft$/)
-    expect(readdirSync(dir)).toHaveLength(2)
-  })
-
-  it('edits BUILD HTML took go to .prev; a copy without edits stays where it is', () => {
-    const { dir, file } = at(60_000)
-    writeFileSync(join(dir, 'a.sync-diff.json'), JSON.stringify({ htmlFile: 'other/a.html' }))
-    expect(keepEdits(file, copyDoc, 'a.html')).toMatch(/edited/) // another folder's a.html was handed over, not this one
-    const b = at(60_000)
-    writeFileSync(join(b.dir, 'a.sync-diff.json'), JSON.stringify({ htmlFile: 'a.html' }))
-    expect(keepEdits(b.file, copyDoc, 'a.html')).toBe('a.prev.figcraft')
-    expect(keepEdits(at(0).file, copyDoc, 'a.html')).toBeUndefined()
   })
 })
 

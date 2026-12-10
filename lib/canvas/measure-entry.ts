@@ -2,21 +2,20 @@
 // lib/canvas/measure-entry.ts → public/__canvas__/measure.js — the page measures itself.
 //
 // WP "Remove headless Chrome from the hub" (Ralph, 1 Dec 2026): our own pages measure their layout in
-// Ralph's browser, in a top-level window of their own (no iframe, no Chrome on the server), so
-// breakpoints, font loading and line breaks are exactly what a visitor gets.
+// Ralph's browser (no Chrome on the server), so breakpoints, font loading and line breaks are exactly what a
+// visitor gets. Since 10 Dec (Ralph: "the measuring can only be done once", desktop only) a page measures
+// itself ONCE, at the desktop width, in a hidden frame of the Oskar tab — no window, no click, no button.
 //
-// The opener (lib/canvas/measure-client.ts) opens the page at `?measure=<jobId>`, sets
-// window.__oskarMeasure = { jobId, index, widths } and adds this script — a live page never loads it.
-// It waits for fonts and images, brings scroll-revealed parts in, measures (lib/canvas/walk.ts, plus
-// what the design system reads: lib/canvas/ds-signals.ts), resizes the window to each next width and
-// measures again, POSTs everything to /api/canvas/measure and tells the opener. Every width is the one
-// the window really reached (innerWidth), never the one it asked for.
+// The Oskar tab (lib/canvas/measure-client.ts) loads the page at `?measure=<jobId>` in a frame exactly as wide
+// as the desktop width, sets window.__oskarMeasure = { jobId, index, widths } and adds this script — a live page
+// never loads it. It waits for fonts and images, brings scroll-revealed parts in, measures (lib/canvas/walk.ts,
+// its screens: lib/canvas/interact/capture.ts, and what the design system reads: lib/canvas/ds-signals.ts),
+// POSTs everything to /api/canvas/measure and tells the Oskar tab.
 //
 // Built by `npm run build:measure` (esbuild, IIFE). Same-origin only.
 // ============================================================================
 import { drawnFamily } from './walk'
-import { captureWidth, lookWalks } from './interact/capture'
-import { screenHeight } from './interact/screen'
+import { captureScreens } from './interact/capture'
 import { PROTO_VERSION } from './interact/version'
 import { extractDesktop, pageSignals, typeSizes } from './ds-signals'
 import type { MeasuredWidth } from './measure-types'
@@ -51,43 +50,20 @@ async function reveal() {
   await sleep(1500)
 }
 
-/** The window's content to `width` × the screen height for it (outer size = content + the window's own frame). */
-async function resizeContent(width: number) {
-  const height = screenHeight(width)
-  if (Math.abs(window.innerWidth - width) < 2 && Math.abs(window.innerHeight - height) < 2) return
-  const frame = window.outerWidth - window.innerWidth, bar = window.outerHeight - window.innerHeight
-  const resized = new Promise((r) => { window.addEventListener('resize', r, { once: true }); setTimeout(r, 1500) })
-  window.resizeTo(width + frame, height + bar)
-  await resized
-  await sleep(400)
-  await twoFrames()
-}
-
 async function main() {
   const job = window.__oskarMeasure
   if (!job || window.__oskarMeasureStarted) return
   window.__oskarMeasureStarted = true
-  const tell = (msg: Record<string, unknown>) => window.opener?.postMessage({ oskarMeasure: job.jobId, index: job.index, ...msg }, location.origin)
+  const tell = (msg: Record<string, unknown>) => (window.opener || window.parent)?.postMessage({ oskarMeasure: job.jobId, index: job.index, ...msg }, location.origin)
   try {
     await settle()
     await reveal()
     const desktop = extractDesktop()
     const signals = pageSignals()
-    const widths: MeasuredWidth[] = []
-    // a page that says it is N px wide (<meta name="viewport" content="width=1600">) is that wide on a tablet and
-    // a phone too: it has one layout
-    const fixed = /(?:^|[\s,;])width\s*=\s*(\d+)/i.exec(document.querySelector('meta[name="viewport" i]')?.getAttribute('content') || '')
-    for (const w of fixed ? job.widths.filter((x, i) => i === 0 || x >= Number(fixed[1])) : job.widths) {
-      await resizeContent(w)
-      const innerWidth = window.innerWidth
-      if (widths.some((m) => Math.abs(m.innerWidth - innerWidth) < 8)) continue // the window couldn't get there
-      await settle()
-      // the page at rest, walked, and what it does (WP-INTERACTIVE-PROTOTYPES): every state walked too
-      const cw = await captureWidth(innerWidth, (s) => tell({ progress: `${innerWidth}: ${s}` }))
-      widths.push({ innerWidth, walk: cw.base, type: typeSizes({ h1: 44, h2: 30, body: 16 }), interact: { version: PROTO_VERSION, animations: cw.animations, hovers: cw.hovers, states: cw.states, edges: cw.edges, truncated: cw.truncated, data: cw.data, timelines: cw.timelines, deck: cw.deck, pack: cw.pack, restAt: cw.restAt } })
-      tell({ progress: `${widths.length} width${widths.length > 1 ? 's' : ''} measured (${innerWidth})` })
-      if (cw.deck) break // slides have one size: no tablet, no phone
-    }
+    // once, at the width this frame is: the desktop (a deck at its own size)
+    const innerWidth = window.innerWidth
+    const cw = await captureScreens(innerWidth, (s) => tell({ progress: s }))
+    const widths: MeasuredWidth[] = [{ innerWidth, walk: cw.base, type: typeSizes({ h1: 44, h2: 30, body: 16 }), interact: { version: PROTO_VERSION, screens: cw.screens, clicks: cw.clicks, deck: cw.deck } }]
     // the stacks drawn with a font installed on the computer: the opener resolves and hands them over
     const web = new Set(Array.from(document.fonts).map((f) => f.family.replace(/^['"]|['"]$/g, '')))
     const installedStacks = new Set<string>()
@@ -101,15 +77,17 @@ async function main() {
     for (const w of widths) {
       visit((w.walk.file as any).document)
       const ix = w.interact!
-      for (const st of [...ix.animations.flatMap((a) => a.snapshots.map((s) => s.walk)), ...ix.hovers.map((h) => h.walk), ...ix.states.flatMap((st) => (st.walk ? [st.walk] : [])), ...lookWalks(ix.data), ...(ix.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)), ...(ix.deck?.slides || []).flatMap((sl) => [sl.walk, ...(sl.over || [])])]) visit(st.file.document)
-      for (const [n] of ix.pack?.nodes || []) visit(n)
-      for (const v of Object.values({ ...(w.walk.runFonts || {}), ...(ix.pack?.runFonts || {}) }) as { family: string }[]) if (!web.has(v.family)) installedStacks.add(v.family)
+      for (const st of [...ix.screens.map((sc) => sc.walk), ...(ix.deck?.slides || []).flatMap((sl) => [sl.walk, ...(sl.over || [])])]) {
+        visit(st.file.document)
+        for (const v of Object.values(st.runFonts || {}) as { family: string }[]) if (!web.has(v.family)) installedStacks.add(v.family)
+      }
+      for (const v of Object.values(w.walk.runFonts || {}) as { family: string }[]) if (!web.has(v.family)) installedStacks.add(v.family)
     }
     for (const s of [desktop.headingStack, desktop.bodyStack, desktop.monoStack]) if (s && !web.has(drawnFamily(s))) installedStacks.add(s)
     const loadedFonts = Array.from(document.fonts)
       .filter((f) => f.status === 'loaded')
       .map((f) => ({ family: f.family.replace(/^['"]|['"]$/g, ''), weight: f.weight, style: f.style, stretch: f.stretch }))
-    // gzipped: a page's states walked at three widths run to tens of megabytes of very repetitive JSON
+    // gzipped: a page and its screens walked are megabytes of very repetitive JSON
     // the page's own addresses: it was opened through /api/canvas/serve (the hook), its files are where they are
     const serve = '/api/canvas/serve/'
     const json = JSON.stringify({ jobId: job.jobId, index: job.index, href: location.href, title: document.title, widths, desktop, signals, loadedFonts, installedStacks: [...installedStacks] })

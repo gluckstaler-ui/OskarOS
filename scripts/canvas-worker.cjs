@@ -214,24 +214,8 @@ function topFrames(doc, sitePage) {
   return framesOf(doc.pages[0]);
 }
 
-// lib/canvas/interact/pack.ts
-function unpack(pack, at) {
-  const visit = (i, px, py) => {
-    const [own, kids] = pack.nodes[i];
-    const b = own.absoluteBoundingBox;
-    const n = { ...own, _ref: i };
-    const x = b ? b.x + px : px, y = b ? b.y + py : py;
-    if (b) n.absoluteBoundingBox = { x, y, width: b.width, height: b.height };
-    if (own.pluginData) n.pluginData = { ...own.pluginData, ...own.pluginData.oskar ? { oskar: { ...own.pluginData.oskar } } : {} };
-    if (kids.length || own.type === "FRAME") n.children = kids.map((k) => visit(k, x, y));
-    return n;
-  };
-  return visit(at.ref, at.x, at.y);
-}
-var layersOf = (n) => 1 + (n.children || []).reduce((a, c) => a + layersOf(c), 0);
-
 // lib/canvas/interact/version.ts
-var PROTO_VERSION = "38";
+var PROTO_VERSION = "39";
 
 // lib/canvas/interact/screen.ts
 function screenHeight(width) {
@@ -259,13 +243,6 @@ var shift = (n, dx, dy) => each(n, (k) => {
     k.absoluteBoundingBox.y += dy;
   }
 });
-var look = (n) => JSON.stringify(n, (k, v) => k === "id" ? void 0 : v);
-var placedLook = (n) => {
-  const c = clone(n);
-  shift(c, -c.absoluteBoundingBox.x, -c.absoluteBoundingBox.y);
-  return look(c);
-};
-var CHILD_LAYOUT = ["layoutAlign", "layoutGrow", "layoutPositioning", "layoutSizingHorizontal", "layoutSizingVertical", "constraints", "gridColumnAnchorIndex", "gridColumnSpan", "gridRowAnchorIndex", "gridRowSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign"];
 function easingOf(css) {
   const c = (css || "ease").trim();
   const named = { ease: [0.25, 0.1, 0.25, 1], "ease-in": [0.42, 0, 1, 1], "ease-out": [0, 0, 0.58, 1], "ease-in-out": [0.42, 0, 0.58, 1] };
@@ -276,704 +253,49 @@ function easingOf(css) {
   return { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: b[0], y1: b[1], x2: b[2], y2: b[3] } };
 }
 var smart = (ms, css) => ({ type: "SMART_ANIMATE", duration: Math.max(1, Math.round(ms)), easing: easingOf(css) });
-var changeTo = (dest, transition) => ({ type: "NODE", destinationId: dest, navigation: "CHANGE_TO", transition, preserveScrollPosition: false });
-var afterDelay = (ms) => ({ type: "AFTER_TIMEOUT", timeout: Math.max(1, Math.round(ms)) });
-var clean2 = (t) => t.replace(/[,=]/g, " ").replace(/\s+/g, " ").trim();
-function differing(a, b) {
-  if (!a._stale && !b._stale && a._ref !== void 0 && a._ref === b._ref) return [];
-  const id = idOf(a);
-  const own = (n) => JSON.stringify(n, (k, v) => k === "id" || k === "children" || k === "_ref" || k === "_stale" ? void 0 : k === "absoluteBoundingBox" && v ? { w: Math.round(v.width * 2), h: Math.round(v.height * 2) } : v);
-  const x = a.children || [], y = b.children || [];
-  const A = a.absoluteBoundingBox, B = b.absoluteBoundingBox;
-  const alike = own(a) === own(b) && x.length === y.length && x.every((c, i) => {
-    const d = y[i], p = c.absoluteBoundingBox, q = d.absoluteBoundingBox;
-    if (idOf(c) !== idOf(d)) return false;
-    if (p && q && A && B && (Math.abs(p.x - A.x - (q.x - B.x)) > 0.6 || Math.abs(p.y - A.y - (q.y - B.y)) > 0.6)) return false;
-    return !!idOf(c) || c._ref === d._ref || own(c) === own(d) && (c.children || []).length === (d.children || []).length;
+var navigate = (dest) => ({ type: "NODE", destinationId: dest, navigation: "NAVIGATE", transition: null, preserveScrollPosition: false });
+function buildScreens(title, cw, uid) {
+  const rest = cw.base.document.children[0].children[0];
+  const walks = [{ id: "s0", name: title, doc: rest }, ...cw.screens.map((s) => ({ id: s.id, name: `${title} \xB7 ${s.label}`, doc: s.walk.file.document }))];
+  const frameOf = new Map(walks.map((s) => [s.id, uid()]));
+  let x = 0;
+  const frames = walks.map((s) => {
+    const f = clone(s.doc), at = f.absoluteBoundingBox;
+    each(f, (k) => {
+      k.id = uid();
+    });
+    f.id = frameOf.get(s.id);
+    f.type = "FRAME";
+    f.name = s.name;
+    shift(f, x - at.x, -at.y);
+    x += at.width + 200;
+    const own = cw.clicks.filter((c) => c.from === s.id);
+    const fromRest = s.id === "s0" ? [] : cw.clicks.filter((c) => c.from === "s0" && !own.some((o) => o.target === c.target));
+    for (const c of [...own, ...fromRest]) {
+      const el = find(f, c.target);
+      if (!el) continue;
+      const action = c.open ? { type: "URL", url: c.open, openInNewTab: false } : c.to && c.to !== s.id && frameOf.has(c.to) ? navigate(frameOf.get(c.to)) : null;
+      if (action) el.interactions = [...el.interactions || [], { trigger: { type: "ON_CLICK" }, actions: [action] }];
+    }
+    return f;
   });
-  if (!alike) return id ? [id] : [""];
-  const out = [];
-  for (let i = 0; i < x.length; i++) {
-    const r = differing(x[i], y[i]);
-    if (r.includes("")) return id ? [id] : [""];
-    out.push(...r);
-  }
-  return out;
-}
-function buildWidth(cw, opts) {
-  const { uid } = opts;
-  const W = cw.width;
-  const deviceH = screenHeight(W);
-  const screenName = `${opts.title} \xB7 ${W}`;
-  const treeOf = (doc) => cw.pack && doc.ref !== void 0 ? unpack(cw.pack, doc) : clone(doc);
-  const docOf = (w) => treeOf(w.file.document);
-  const basePage = () => cw.pack && cw.restAt ? unpack(cw.pack, cw.restAt) : clone(cw.base.document.children[0].children[0]);
-  const stateOf = new Map(cw.states.map((st) => [st.id, st]));
-  const screens = /* @__PURE__ */ new Map();
-  const pageTree = (id) => id === "s0" ? basePage() : docOf(stateOf.get(id).walk);
-  const textIn = (n) => {
-    let t = "";
-    if (n) each(n, (k) => {
-      if (k.characters) t += k.characters + " ";
-    });
-    return clean2(t).slice(0, 36).trim();
-  };
-  for (const st of cw.states) {
-    if (st.screen !== st.id && st.id !== "s0") continue;
-    const index = /* @__PURE__ */ new Map();
-    each(pageTree(st.id), (n) => {
-      const id = idOf(n);
-      if (id && !index.has(id)) index.set(id, n);
-    });
-    const label = st.path.map((t, k) => {
-      const from = cw.states.find((x) => x.path.length === k && x.path.every((v, i) => v === st.path[i]));
-      const at = screens.get(from?.screen || "s0")?.index.get(t) || screens.get("s0")?.index.get(t);
-      const key = t.match(/\[([^\]]+)\]$/)?.[1];
-      return [key, textIn(at)].filter(Boolean).join(" ") || t.split("/").pop();
-    }).filter((l, k, a) => a.indexOf(l) === k).join(" \u203A ");
-    screens.set(st.id, { id: st.id, frameId: uid(), label, index, states: [], regions: /* @__PURE__ */ new Map(), parts: [], modal: st.modal });
-  }
-  for (const st of cw.states) if (st.id !== st.screen && screens.has(st.screen) && st.walk && st.roots) screens.get(st.screen).states.push(st);
-  const variables = [];
-  const variable = (r) => variables.push({ id: r.varId, name: r.name, key: r.varId, variableCollectionId: opts.collection, resolvedType: "STRING", valuesByMode: { [opts.mode]: r.variants[0].name }, remote: false, scopes: ["ALL_SCOPES"], hiddenFromPublishing: false });
-  const regionAt = /* @__PURE__ */ new Map();
-  const insideOf = /* @__PURE__ */ new Map();
-  for (const F of screens.values()) {
-    if (!F.states.length) continue;
-    const rootsOf = /* @__PURE__ */ new Map([[F.id, /* @__PURE__ */ new Map()]]);
-    for (const st of F.states) rootsOf.set(st.id, new Map((docOf(st.walk).children || []).filter((c) => idOf(c)).map((c) => [idOf(c), c])));
-    const lookIn = (g, state) => {
-      for (const [id, sub] of rootsOf.get(state)) {
-        if (id === g) return sub;
-        if (g.startsWith(id + "/")) return find(sub, g);
-      }
-      const t = clone(F.index.get(g));
-      for (const [id, sub] of rootsOf.get(state)) {
-        if (!id.startsWith(g + "/")) continue;
-        const swap = (n) => {
-          const kids = n.children || [];
-          for (let i = 0; i < kids.length; i++) {
-            if (idOf(kids[i]) === id) {
-              kids[i] = clone(sub);
-              n._stale = true;
-              return true;
-            }
-            if (swap(kids[i])) {
-              n._stale = true;
-              return true;
-            }
-          }
-          return false;
-        };
-        swap(t);
-      }
-      return t;
-    };
-    const nested = /* @__PURE__ */ new Map(), outside = /* @__PURE__ */ new Set();
-    const lookMemo = /* @__PURE__ */ new Map();
-    const lookOnce = (g, state) => {
-      const k = g + "|" + state;
-      if (!lookMemo.has(k)) lookMemo.set(k, lookIn(g, state));
-      return lookMemo.get(k);
-    };
-    for (const st of F.states) {
-      const depth = stateOf.get(F.id).path.length + 1;
-      const top = st.path.length > depth ? F.states.find((x) => x.path.length === depth && x.path.every((v, i) => v === st.path[i])) : void 0;
-      if (!top) continue;
-      const its = rootsOf.get(st.id), tops = rootsOf.get(top.id);
-      const changed = [];
-      let whole = [...tops.keys()].some((id) => ![...its.keys()].some((x) => x === id || id.startsWith(x + "/") || x.startsWith(id + "/")));
-      for (const [id, sub] of its) {
-        if (whole) break;
-        const was = lookOnce(id, top.id);
-        if (!was) {
-          whole = true;
-          break;
-        }
-        changed.push(...differing(was, sub));
-      }
-      if (whole || !changed.length || changed.some((c) => !c || tops.has(c))) continue;
-      const inside = (c) => [...tops.keys()].some((t) => c.startsWith(t + "/"));
-      const out = changed.filter((c) => !inside(c));
-      if (out.some((c) => !F.index.has(c))) continue;
-      const size = (id, state) => {
-        const t = lookOnce(id, state);
-        return t ? layersOf(t) : 0;
-      };
-      const within = changed.filter(inside);
-      if (!within.length || within.reduce((a, c) => a + size(c, top.id), 0) > 0.6 * [...tops.values()].reduce((a, t) => a + layersOf(t), 0)) continue;
-      nested.set(st.id, { top: top.id, changed: within });
-      for (const c of out) outside.add(c);
-    }
-    const ids = [.../* @__PURE__ */ new Set([...[...rootsOf].filter(([id]) => !nested.has(id)).flatMap(([, m]) => [...m.keys()]), ...outside])].filter((id) => F.index.has(id));
-    const ownLook = (tree, g, parts = ids) => {
-      const t = clone(tree);
-      const mask = (n) => {
-        delete n._ref;
-        delete n._stale;
-        const kids = n.children || [];
-        for (let i = 0; i < kids.length; i++) {
-          const id = idOf(kids[i]);
-          if (id && id !== g && parts.includes(id)) kids[i] = { name: id, absoluteBoundingBox: { x: 0, y: 0, width: 0, height: 0 } };
-          else mask(kids[i]);
-        }
-      };
-      mask(t);
-      return placedLook(t);
-    };
-    for (const g of ids) {
-      const slotOf = F.index.get(g);
-      const r = { id: g, ref: slotOf._ref, slot: slotOf.absoluteBoundingBox, varId: `VariableID:${uid()}`, name: `${F.label || "Start"} / ${textIn(F.index.get(g)) || F.index.get(g).name} \xB7 ${W}`, variants: [], of: /* @__PURE__ */ new Map() };
-      const looks = /* @__PURE__ */ new Map();
-      for (const id of [F.id, ...F.states.map((x) => x.id)]) {
-        const nest = nested.get(id);
-        if (nest && rootsOf.get(nest.top).size && [...rootsOf.get(nest.top).keys()].some((x) => x === g || x.startsWith(g + "/") && !outside.has(g))) {
-          const v2 = r.of.get(nest.top);
-          if (v2) {
-            r.of.set(id, v2);
-            r.variants.find((x) => x.name === v2).states.push(id);
-          }
-          continue;
-        }
-        const tree = lookOnce(g, id);
-        if (!tree) continue;
-        const l = ownLook(tree, g);
-        let v = looks.get(l);
-        if (!v) {
-          const st = stateOf.get(id), t = st.path[st.path.length - 1];
-          const label = id === F.id ? "Rest" : textIn(F.index.get(t)) || clean2((t || "").split("/").pop() || id);
-          const used = new Set(r.variants.map((x) => x.name));
-          let name = label;
-          for (let k = 2; used.has(name); k++) name = `${label} ${k}`;
-          v = { name, tree, states: [] };
-          r.variants.push(v);
-          looks.set(l, v);
-        }
-        v.states.push(id);
-        r.of.set(id, v.name);
-      }
-      if (r.variants.length < 2) continue;
-      F.regions.set(g, r);
-      if (!regionAt.has(g + "|" + r.ref)) regionAt.set(g + "|" + r.ref, r);
-      variable(r);
-    }
-    for (const top of new Set([...nested.values()].map((n) => n.top))) {
-      const own = [...nested].filter(([, n]) => n.top === top), parts = [...new Set(own.flatMap(([, n]) => n.changed))];
-      const map = /* @__PURE__ */ new Map();
-      const openedBy = stateOf.get(top).path.at(-1), label = openedBy.match(/\[([^\]]+)\]$/)?.[1] || textIn(F.index.get(openedBy)) || "Open";
-      for (const g of parts) {
-        const restLook = lookOnce(g, top);
-        if (!restLook) continue;
-        const r = { id: g, ref: restLook._ref, slot: restLook.absoluteBoundingBox, varId: `VariableID:${uid()}`, name: `${F.label || "Start"} / ${label} / ${textIn(restLook) || restLook.name} \xB7 ${W}`, variants: [], of: /* @__PURE__ */ new Map() };
-        const looks = /* @__PURE__ */ new Map();
-        for (const id of [top, ...own.map(([x]) => x)]) {
-          const tree = lookOnce(g, id);
-          if (!tree) continue;
-          const l = ownLook(tree, g, parts);
-          let v = looks.get(l);
-          if (!v) {
-            const t = stateOf.get(id).path.at(-1) || "";
-            const name0 = id === top ? "Rest" : clean2(t.match(/\[([^\]]+)\]$/)?.[1] || t.split("/").pop() || id), used = new Set(r.variants.map((x) => x.name));
-            let name = name0;
-            for (let k = 2; used.has(name); k++) name = `${name0} ${k}`;
-            v = { name, tree, states: [] };
-            r.variants.push(v);
-            looks.set(l, v);
-          }
-          v.states.push(id);
-          r.of.set(id, v.name);
-        }
-        if (r.variants.length < 2) continue;
-        map.set(g, r);
-        F.parts.push(r);
-        variable(r);
-      }
-      insideOf.set(top, map);
-    }
-  }
-  const regionOf = (F, n, states) => {
-    const id = idOf(n);
-    if (!id) return void 0;
-    for (const s of states) {
-      const r = insideOf.get(s)?.get(id);
-      if (r) return r;
-    }
-    return F.regions.get(id) || regionAt.get(id + "|" + n._ref);
-  };
-  const edgesFrom = /* @__PURE__ */ new Map();
-  for (const e of cw.edges) {
-    if (!edgesFrom.has(e.from)) edgesFrom.set(e.from, /* @__PURE__ */ new Map());
-    edgesFrom.get(e.from).set(e.target, e);
-  }
-  const explored = new Map(cw.states.map((st) => [st.id, new Set(st.explored || [])]));
-  const overlays = [];
-  const overlayFor = /* @__PURE__ */ new Map();
-  const overlay = (kind, message) => {
-    const k = kind + "\0" + message;
-    if (!overlayFor.has(k)) {
-      const f = alertFrame(kind, message, uid);
-      overlays.push(f);
-      overlayFor.set(k, f.id);
-    }
-    return overlayFor.get(k);
-  };
-  const linkTo = (url) => {
-    try {
-      const u = new URL(url), p = opts.pageUrl ? new URL(opts.pageUrl) : null;
-      return p && u.origin === p.origin && /\.html?$/i.test(u.pathname) ? `${u.origin}/canvas${u.pathname}` : url;
-    } catch {
-      return url;
-    }
-  };
-  const clicks = (F, target, states) => {
-    let e;
-    const inScreen = (x) => !!x?.to && stateOf.get(x.to).screen !== x.to;
-    if (states.includes(F.id)) e = edgesFrom.get(F.id)?.get(target);
-    if (!e) {
-      for (const s of states) if (s !== F.id && inScreen(edgesFrom.get(s)?.get(target))) {
-        e = edgesFrom.get(s).get(target);
-        break;
-      }
-    }
-    if (!e) e = edgesFrom.get(F.id)?.get(target);
-    if (!e) {
-      for (const s of states) if (s !== F.id && (e = edgesFrom.get(s)?.get(target))) break;
-    }
-    if (!e && !screens.get("s0").states.some((x) => states.includes(x.id))) {
-      const rest = edgesFrom.get("s0")?.get(target);
-      if (rest && F.id !== "s0" && (inScreen(rest) || rest.call)) e = rest;
-    }
-    if (!e) return [];
-    const actions = [];
-    if (e.call?.alert != null) actions.push({ type: "NODE", destinationId: overlay("alert", e.call.alert), navigation: "OVERLAY", transition: null });
-    else if (e.call?.confirm != null) actions.push({ type: "NODE", destinationId: overlay("confirm", e.call.confirm), navigation: "OVERLAY", transition: null });
-    else if (e.call?.open) actions.push({ type: "URL", url: linkTo(e.call.open), openInNewTab: false });
-    const tr = e.transition ? smart(e.transition.duration, e.transition.easing) : null;
-    const to = e.to ? stateOf.get(e.to) : void 0;
-    if (to) {
-      const G = screens.get(to.screen);
-      const here = G === F || e.shared || stateOf.get(e.from).screen === G.id;
-      const from = here && stateOf.get(e.from).screen === G.id ? e.from : G.id;
-      for (const r of [...G.regions.values(), ...G.parts]) {
-        const want = r.of.get(to.id), had = r.of.get(from);
-        if (want != null && want !== had) actions.push({ type: "SET_VARIABLE", variableId: r.varId, variableValue: { type: "STRING", resolvedType: "STRING", value: want } });
-      }
-      if (!here) actions.push({ type: "NODE", destinationId: G.frameId, navigation: "NAVIGATE", transition: tr, preserveScrollPosition: true });
-    }
-    return actions.length ? [{ trigger: { type: "ON_CLICK" }, actions, ...tr ? { transition: tr } : {} }] : [];
-  };
-  const PER_ROW = 10;
-  const order = [...screens.values()];
-  const heightOf = (F) => [...F.index.values()][0]?.absoluteBoundingBox?.height || deviceH;
-  const rowH = [];
-  order.forEach((F, k) => {
-    const r = Math.floor(k / PER_ROW);
-    rowH[r] = Math.max(rowH[r] || 0, heightOf(F));
-  });
-  const rowY = rowH.map((_, r) => rowH.slice(0, r).reduce((a, h) => a + h + 300, 0));
-  const components = {};
-  const componentSets = {};
-  const sets = [];
-  let setY = rowY[rowY.length - 1] + rowH[rowH.length - 1] + 900;
-  const addSet = (name, variants, slot) => {
-    const setId = uid();
-    const props = [...new Set(variants.flatMap((v) => Object.keys(v.props)))];
-    const gap = 40;
-    let vx = 0, hMax = 0;
-    const kids = [];
-    for (const v of variants) {
-      v.id = uid();
-      const vname = props.map((p) => `${p}=${v.props[p] ?? ""}`).join(", ");
-      const box = v.tree.absoluteBoundingBox || slot;
-      const w = Math.max(slot.width, box.width), h = Math.max(slot.height, box.height);
-      const comp = { id: v.id, name: vname, type: "COMPONENT", visible: true, absoluteBoundingBox: { x: vx, y: setY + gap, width: w, height: h }, fills: [], strokes: [], effects: [], clipsContent: false, children: [v.tree] };
-      shift(v.tree, vx - slot.x, setY + gap - slot.y);
-      kids.push(comp);
-      components[v.id] = { key: v.id, name: vname, description: "", componentSetId: setId, __node: comp };
-      vx += w + gap;
-      hMax = Math.max(hMax, h);
-    }
-    for (const v of variants) kids.find((k) => k.id === v.id).interactions = v.interactions.map((it) => ({ trigger: it.trigger, actions: [changeTo(it.__to.id, it.__transition)] }));
-    sets.push({
-      id: setId,
-      name: `${name} \xB7 ${W}`,
-      type: "COMPONENT_SET",
-      visible: true,
-      absoluteBoundingBox: { x: 0, y: setY, width: vx, height: hMax + 2 * gap },
-      fills: [],
-      strokes: [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.59, g: 0.28, b: 1, a: 1 } }],
-      strokeWeight: 1,
-      effects: [],
-      clipsContent: false,
-      componentPropertyDefinitions: Object.fromEntries(props.map((p) => [p, { type: "VARIANT", defaultValue: variants[0].props[p] ?? "", variantOptions: [...new Set(variants.map((v) => v.props[p] ?? ""))] }])),
-      children: kids
-    });
-    componentSets[setId] = { key: setId, name: `${name} \xB7 ${W}`, description: "" };
-    setY += hMax + 2 * gap + 60;
-  };
-  const instanceOf = (el, variantId) => {
-    const main2 = components[variantId].__node;
-    const inst = { id: uid(), name: el.name, type: "INSTANCE", componentId: variantId, visible: true, children: clone(main2.children), absoluteBoundingBox: clone(el.absoluteBoundingBox), fills: [], strokes: [], effects: [], clipsContent: false, pluginData: el.pluginData };
-    for (const f of CHILD_LAYOUT) if (el[f] !== void 0) inst[f] = el[f];
-    const mb = main2.absoluteBoundingBox;
-    for (const c of inst.children) shift(c, el.absoluteBoundingBox.x - mb.x, el.absoluteBoundingBox.y - mb.y);
-    each(inst, (k) => {
-      if (k !== inst) k.id = `I${inst.id};${k.id}`;
-    });
-    return inst;
-  };
-  const hoverAt = /* @__PURE__ */ new Map(), animAt = /* @__PURE__ */ new Map();
-  for (const h of cw.hovers) hoverAt.set(h.target + "|" + h.at?.ref, h);
-  for (const a of cw.animations) {
-    const k = a.target + "|" + a.at?.ref;
-    animAt.set(k, [...animAt.get(k) || [], a]);
-  }
-  const looksOf = /* @__PURE__ */ new Map();
-  const lookTrees = /* @__PURE__ */ new Map();
-  if (cw.data) {
-    const add = (g, name, tree) => {
-      const list = lookTrees.get(g) || (lookTrees.set(g, []), lookTrees.get(g));
-      let nm = name;
-      for (let k = 2; list.some((l) => l.name === nm); k++) nm = `${name} ${k}`;
-      list.push({ name: nm, tree });
-      return nm;
-    };
-    const listName = (l, k) => l.match(/\[([^\]]+)\]/g)?.pop()?.slice(1, -1) || `list ${k + 1}`;
-    for (const [item, byList] of Object.entries(cw.data.drag.looks || {})) for (const [list, lk] of Object.entries(byList)) {
-      const name = add(item, `In ${listName(list, cw.data.drag.zones.findIndex((z) => z.list === list))}`, () => {
-        const t = docOf(lk.walk);
-        each(t, (n) => {
-          const id = idOf(n);
-          if (id && id.startsWith(lk.at)) n.pluginData.oskar.id = item + id.slice(lk.at.length);
-        });
-        return t;
-      });
-      const m = looksOf.get(item) || { in: {} };
-      m.in[list] = name;
-      looksOf.set(item, m);
-    }
-    for (const i of cw.data.inputs) if (i.focus) looksOf.set(i.el, { ...looksOf.get(i.el) || { in: {} }, focus: add(i.el, "Focus", () => docOf(i.focus)) });
-  }
-  const restRef = /* @__PURE__ */ new Map();
-  for (const [id, n] of screens.get("s0").index) restRef.set(id, n._ref);
-  const builtFor = /* @__PURE__ */ new Map();
-  let introMs = 0;
-  const behaves = (id, ref) => hoverAt.has(id + "|" + ref) || animAt.has(id + "|" + ref) || lookTrees.has(id) && restRef.get(id) === ref;
-  const hidden = (F, n) => {
-    const id = idOf(n);
-    return !!F.modal && !!id && id !== F.modal && !id.startsWith(F.modal + "/") && !F.modal.startsWith(id + "/");
-  };
-  const doesInside = (F, n, states) => {
-    const out = [];
-    for (const c of n.children || []) each(c, (k) => {
-      const id = idOf(k);
-      if (!id) return;
-      if (hidden(F, k)) return;
-      const r = regionOf(F, k, states);
-      if (r) out.push(r.varId);
-      const ix = clicks(F, id, states);
-      if (ix.length) out.push(id + JSON.stringify(ix));
-    });
-    return out.join("");
-  };
-  const behaviourOf = (F, el, states) => {
-    const id = idOf(el), at = id + "|" + el._ref;
-    const key = at + "" + doesInside(F, el, states);
-    if (builtFor.has(key)) return builtFor.get(key);
-    builtFor.set(key, null);
-    const slot = el.absoluteBoundingBox;
-    const placed = (t, from) => {
-      const o = from || t.absoluteBoundingBox;
-      shift(t, slot.x - o.x, slot.y - o.y);
-      each(t, (k) => {
-        k.id = uid();
-      });
-      wire(F, t, states);
-      return t;
-    };
-    const rest = () => placed(clone(el), slot);
-    const hover = hoverAt.get(at), anims = (animAt.get(at) || []).filter((a) => a.snapshots.length >= 2);
-    const hoverV = (props) => ({ props: { ...props, State: "Hover" }, tree: placed(docOf(hover.walk), hover.at), interactions: [] });
-    const hoverTr = hover?.transition ? smart(hover.transition.duration, hover.transition.easing) : null;
-    const entry = anims.find((a) => a.timing.iterations != null), loop = anims.find((a) => a.timing.iterations == null);
-    const variants = [];
-    let start2 = 0, restAt = 0;
-    if (entry) {
-      const fromV = { props: { Enter: "From", State: "Default" }, tree: placed(docOf(entry.snapshots[0].walk), entry.at), interactions: [] };
-      const toV = { props: { Enter: "To", State: "Default" }, tree: rest(), interactions: [] };
-      variants.push(fromV, toV);
-      restAt = 1;
-      if (F.id === "s0") introMs = Math.max(introMs, entry.timing.delay + entry.timing.duration);
-      const ease = entry.keyframes[0]?.easing !== "linear" ? entry.keyframes[0]?.easing : entry.timing.easing;
-      fromV.interactions.push({ trigger: afterDelay(entry.timing.delay), actions: [], __to: toV, __transition: smart(entry.timing.duration, ease) });
-      if (hover) {
-        const hv = hoverV({ Enter: "To" });
-        variants.push(hv);
-        toV.interactions.push({ trigger: { type: "ON_HOVER" }, actions: [], __to: hv, __transition: hoverTr });
-      }
-    } else if (loop) {
-      const D = loop.timing.duration;
-      const seq = loop.snapshots.map((sn, i) => ({ offset: sn.offset, easing: loop.keyframes[i]?.easing || loop.timing.easing, look: JSON.stringify(sn.walk.file.document), sn, v: null }));
-      const states_ = [];
-      for (const f of seq) {
-        let k = states_.find((x) => x.look === f.look);
-        if (!k) {
-          k = { look: f.look, v: { props: { Frame: String(states_.length + 1) }, tree: placed(docOf(f.sn.walk), loop.at), interactions: [] } };
-          states_.push(k);
-        }
-        f.v = k.v;
-      }
-      if (states_.length >= 2) {
-        let hold = 0;
-        for (let i = 0; i < seq.length; i++) {
-          const a = seq[i], next = seq[(i + 1) % seq.length];
-          const span = i + 1 < seq.length ? (next.offset - a.offset) * D : 0;
-          if (next.v === a.v) {
-            hold += span;
-            continue;
-          }
-          a.v.interactions.push({ trigger: afterDelay(hold), actions: [], __to: next.v, __transition: i + 1 < seq.length ? smart(span, a.easing) : null });
-          hold = 0;
-        }
-        variants.push(...states_.map((x) => x.v));
-      }
-    } else {
-      const dv = { props: { State: "Default" }, tree: rest(), interactions: [] };
-      variants.push(dv);
-      if (hover) {
-        const hv = hoverV({});
-        variants.push(hv);
-        dv.interactions.push({ trigger: { type: "ON_HOVER" }, actions: [], __to: hv, __transition: hoverTr });
-      }
-      if (restRef.get(id) === el._ref) for (const l of lookTrees.get(id) || []) variants.push({ props: { State: l.name }, tree: placed(l.tree()), interactions: [] });
-    }
-    if (variants.length < 2) return null;
-    addSet(textIn(el) || el.name || "Component", variants, slot);
-    const b = { start: variants[start2].id, rest: variants[restAt].id, entry: !!entry };
-    builtFor.set(key, b);
-    return b;
-  };
-  const setFor = /* @__PURE__ */ new Map(), building = /* @__PURE__ */ new Set();
-  const setOf = (F, r) => {
-    if (building.has(r.varId)) return void 0;
-    const borrowed = F.regions.get(r.id) !== r && !F.parts.includes(r);
-    const statesOf = (v) => borrowed && v === r.variants[0] ? [F.id, ...v.states] : v.states;
-    const key = r.varId + "" + r.variants.map((v) => doesInside(F, { children: [v.tree] }, statesOf(v))).join("");
-    if (setFor.has(key)) return setFor.get(key);
-    building.add(r.varId);
-    const variants = r.variants.map((v) => {
-      const t = clone(v.tree);
-      each(t, (n) => {
-        n.id = uid();
-      });
-      const box = { children: [t] };
-      wire(F, box, statesOf(v));
-      return { props: { State: v.name }, tree: box.children[0], interactions: [] };
-    });
-    building.delete(r.varId);
-    addSet(r.name.replace(/ · \d+$/, ""), variants, r.slot);
-    setFor.set(key, variants[0].id);
-    return variants[0].id;
-  };
-  const wire = (F, root, states, play) => {
-    const visit = (n, isRoot) => {
-      const kids = n.children || [];
-      for (let i = 0; i < kids.length; i++) {
-        const k = kids[i], id = idOf(k);
-        if (hidden(F, k)) continue;
-        const r = regionOf(F, k, states), set = r && setOf(F, r);
-        if (r && set) {
-          const inst = instanceOf(k, set);
-          inst.boundVariables = { componentProperties: { State: { type: "VARIABLE_ALIAS", id: r.varId } } };
-          kids[i] = inst;
-          continue;
-        }
-        const b = id && behaves(id, k._ref) ? behaviourOf(F, k, states) : null;
-        if (b) {
-          const inst = instanceOf(k, b.entry && !(play ? play(id) : F.id !== "s0" && !restRef.has(id)) ? b.rest : b.start);
-          const ix = clicks(F, id, states);
-          if (ix.length) inst.interactions = ix;
-          kids[i] = inst;
-        } else visit(k, false);
-      }
-      const own = idOf(n);
-      if (own && !isRoot) {
-        const ix = clicks(F, own, states);
-        if (ix.length) n.interactions = [...n.interactions || [], ...ix];
-      }
-    };
-    visit(root, true);
-  };
-  const frames = [];
-  order.forEach((F, k) => {
-    const f = pageTree(F.id);
-    each(f, (n) => {
-      n.id = uid();
-    });
-    f.id = F.frameId;
-    f.name = F.label ? `${screenName} \xB7 ${F.label}` : screenName;
-    wire(F, f, [F.id]);
-    shift(f, k % PER_ROW * (W + 200) - f.absoluteBoundingBox.x, rowY[Math.floor(k / PER_ROW)] - f.absoluteBoundingBox.y);
-    frames.push(f);
-  });
-  const screen = frames[0];
-  let intro = null;
-  if (introMs > 0) {
-    const F = screens.get("s0");
-    intro = pageTree("s0");
-    each(intro, (n) => {
-      n.id = uid();
-    });
-    intro.name = `${screenName} \xB7 Intro`;
-    wire(F, intro, ["s0"], () => true);
-    shift(intro, -(W + 200) - intro.absoluteBoundingBox.x, -intro.absoluteBoundingBox.y);
-    intro.interactions = [{ trigger: afterDelay(introMs + 50), actions: [{ type: "NODE", destinationId: screen.id, navigation: "NAVIGATE", transition: null, preserveScrollPosition: false }] }];
-  }
-  for (const tl of cw.timelines || []) {
-    const ids = tl.beats.map(() => uid());
-    const y0 = rowY[rowY.length - 1] + rowH[rowH.length - 1] + 400;
-    tl.beats.forEach((b, k) => {
-      const f = docOf(b.walk);
-      each(f, (n) => {
-        n.id = uid();
-      });
-      f.id = ids[k];
-      f.name = `${screenName} \xB7 ${(b.at / 1e3).toFixed(2)} s`;
-      shift(f, k * (W + 200) - f.absoluteBoundingBox.x, y0 - f.absoluteBoundingBox.y);
-      const next = tl.beats[k + 1];
-      if (next) {
-        const gap = Math.max(1, next.at - b.at), motion = next.moving || b.moving;
-        f.interactions = [{ trigger: afterDelay(motion ? 1 : gap), actions: [{ type: "NODE", destinationId: ids[k + 1], navigation: "NAVIGATE", transition: motion ? smart(gap, "linear") : null, preserveScrollPosition: false }] }];
-      }
-      if (k === 0 && opts.sound) f.pluginData = { ...f.pluginData || {}, oskar: { ...f.pluginData?.oskar || {}, sound: opts.sound } };
-      frames.push(f);
-    });
-    for (const f of [screen, ...intro ? [intro] : []]) {
-      const trig = find(f, tl.trigger);
-      if (trig && ids.length) trig.interactions = [...trig.interactions || [], { trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: ids[0], navigation: "NAVIGATE", transition: null, preserveScrollPosition: false }] }];
-    }
-  }
-  const data = cw.data;
-  if (data) {
-    const items = new Set(data.drag.items);
-    const zoneList = new Map(data.drag.zones.map((z) => [z.zone, z.list]));
-    const computedAt = /* @__PURE__ */ new Map();
-    for (const c of data.computed) computedAt.set(c.el, [...computedAt.get(c.el) || [], c]);
-    const emptyOf = new Map((data.empty || []).map((e) => [e.list, e]));
-    const inputAt = new Map(data.inputs.map((i) => [i.el, i]));
-    const filterOf = /* @__PURE__ */ new Map();
-    for (const i of data.inputs) for (const [item, text] of Object.entries(i.filters?.items || {})) filterOf.set(item, { input: i.el, text });
-    const rgb = (c) => {
-      const m = c.match(/rgba?\(([^)]+)\)/);
-      if (!m) return null;
-      const [r, g, b, a = "1"] = m[1].split(/[ ,/]+/).filter(Boolean);
-      return { r: +r / 255, g: +g / 255, b: +b / 255, a: +a };
-    };
-    const mark = (n, k, v) => {
-      n.pluginData = { ...n.pluginData || {}, oskar: { ...n.pluginData?.oskar || {}, [k]: v } };
-    };
-    const texts = (n) => (n.children || []).filter((c) => c.type === "TEXT");
-    for (const root of [...frames, ...intro ? [intro] : [], ...sets]) each(root, (n) => {
-      const id = idOf(n);
-      if (!id) return;
-      if (items.has(id)) mark(n, "drag", String(data.drag.rank?.[id] ?? ""));
-      if (zoneList.has(id)) mark(n, "dropList", zoneList.get(id));
-      const f = filterOf.get(id);
-      if (f) mark(n, "filter", JSON.stringify(f));
-      const layers = texts(n), one = layers.length === 1, perLayer = /* @__PURE__ */ new Map();
-      for (const c of computedAt.get(id) || []) {
-        const t = layers[Math.min(c.text, layers.length - 1)];
-        if (t) perLayer.set(t, [...perLayer.get(t) || [], { kind: c.kind, lists: c.lists, field: c.field, sep: c.format.sep, shown: !!c.shown, nth: one ? c.nth || 0 : 0, ...c.words ? { one: c.words[0], many: c.words[1] } : {} }]);
-      }
-      for (const [t, specs] of perLayer) mark(t, "computed", JSON.stringify(specs));
-      const none = emptyOf.get(id);
-      if (none && n.type === "FRAME" && !(n.children || []).some((c) => c.pluginData?.oskar?.empty)) {
-        const e = docOf(none.walk), b = n.absoluteBoundingBox;
-        each(e, (k) => {
-          k.id = uid();
-        });
-        shift(e, b.x + none.x - e.absoluteBoundingBox.x, b.y + none.y - e.absoluteBoundingBox.y);
-        e.visible = false;
-        mark(e, "empty", "1");
-        (n.children ||= []).push(e);
-      }
-      if (looksOf.has(id)) mark(n, "looks", JSON.stringify(looksOf.get(id)));
-      const inp = inputAt.get(id);
-      if (inp) {
-        const t = texts(n)[0];
-        if (t) mark(t, "input", JSON.stringify({ key: inp.el, placeholder: inp.placeholder, color: rgb(inp.color) }));
-      }
-    });
-  }
-  let ox = 0;
-  const oy = rowY[rowY.length - 1] + rowH[rowH.length - 1] + 300;
-  for (const o of overlays) {
-    shift(o, ox - o.absoluteBoundingBox.x, oy - o.absoluteBoundingBox.y);
-    ox += o.absoluteBoundingBox.width + 80;
-  }
-  for (const c of Object.values(components)) delete c.__node;
-  for (const f of [...frames, ...intro ? [intro] : []]) if (f.absoluteBoundingBox.height > deviceH + 1) f.overflowDirection = "VERTICAL_SCROLLING";
-  const start = intro || screen;
-  const canvas = {
-    id: opts.pageId,
-    name: `${W}`,
-    type: "CANVAS",
-    backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 },
-    children: [...frames, ...intro ? [intro] : [], ...overlays, ...sets],
-    flowStartingPoints: [{ nodeId: start.id, name: screenName }],
-    prototypeStartNodeID: start.id,
-    prototypeDevice: { type: "CUSTOM", size: { width: W, height: deviceH }, rotation: "NONE" }
-  };
-  each(canvas, (n) => {
-    delete n._ref;
-    delete n._stale;
-  });
-  return { canvas, components, componentSets, variables };
-}
-function alertFrame(kind, message, uid) {
-  const W = 448, pad = 24;
-  const lines = Math.max(1, Math.ceil(message.length / 52));
-  const H = pad + 20 + 12 + lines * 20 + 24 + 32 + pad;
-  const font = { fontFamily: "Inter", fontPostScriptName: null, fontWeight: 400, fontSize: 14, textAlignHorizontal: "LEFT", textAlignVertical: "TOP", letterSpacing: 0, lineHeightPx: 20, lineHeightUnit: "PIXELS" };
-  const ink = { type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.13, g: 0.13, b: 0.13, a: 1 } };
-  const text = (chars, y, h, extra = {}) => ({ id: uid(), name: "Text", type: "TEXT", visible: true, characters: chars, absoluteBoundingBox: { x: pad, y, width: W - 2 * pad, height: h }, style: { ...font, ...extra }, fills: [ink], strokes: [], effects: [], characterStyleOverrides: [], styleOverrideTable: {} });
-  const btnY = H - pad - 32;
-  const button = (label, x, primary, close) => ({
-    id: uid(),
-    name: label,
-    type: "FRAME",
-    visible: true,
-    absoluteBoundingBox: { x, y: btnY, width: 72, height: 32 },
-    cornerRadius: 16,
-    fills: [primary ? { type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.1, g: 0.45, b: 0.91, a: 1 } } : { type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 1, g: 1, b: 1, a: 1 } }],
-    strokes: primary ? [] : [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 0.85, g: 0.86, b: 0.88, a: 1 } }],
-    strokeWeight: 1,
-    effects: [],
-    clipsContent: false,
-    interactions: close ? [{ trigger: { type: "ON_CLICK" }, actions: [{ type: "CLOSE" }] }] : [],
-    children: [{ id: uid(), name: "Text", type: "TEXT", visible: true, characters: label, absoluteBoundingBox: { x, y: btnY + 6, width: 72, height: 20 }, style: { ...font, fontWeight: 500, textAlignHorizontal: "CENTER" }, fills: [primary ? { ...ink, color: { r: 1, g: 1, b: 1, a: 1 } } : { ...ink, color: { r: 0.1, g: 0.45, b: 0.91, a: 1 } }], strokes: [], effects: [], characterStyleOverrides: [], styleOverrideTable: {} }]
-  });
-  const kids = [
-    text("localhost says", pad, 20, { fontWeight: 600, fontSize: 15 }),
-    text(message, pad + 20 + 12, lines * 20),
-    button("OK", W - pad - 72, true, true),
-    ...kind === "confirm" ? [button("Cancel", W - pad - 72 - 8 - 72, false, true)] : []
-  ];
+  const start = frameOf.get("s0");
   return {
-    id: uid(),
-    name: `${kind === "alert" ? "Alert" : "Confirm"} \xB7 ${message.slice(0, 48)}`,
-    type: "FRAME",
-    visible: true,
-    absoluteBoundingBox: { x: 0, y: 0, width: W, height: H },
-    cornerRadius: 8,
-    clipsContent: true,
-    fills: [{ type: "SOLID", visible: true, opacity: 1, blendMode: "NORMAL", color: { r: 1, g: 1, b: 1, a: 1 } }],
-    strokes: [],
-    effects: [{ type: "DROP_SHADOW", visible: true, blendMode: "NORMAL", color: { r: 0, g: 0, b: 0, a: 0.3 }, offset: { x: 0, y: 4 }, radius: 16, spread: 0 }],
-    overlayPositionType: "TOP_CENTER",
-    overlayBackgroundInteraction: "NONE",
-    overlayBackground: { type: "NONE" },
-    children: kids
+    name: title,
+    document: { id: "0:0", name: "Document", type: "DOCUMENT", children: [{
+      id: "0:1",
+      name: String(cw.width),
+      type: "CANVAS",
+      backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 },
+      children: frames,
+      flowStartingPoints: [{ nodeId: start, name: title }],
+      prototypeStartNodeID: start,
+      prototypeDevice: { type: "CUSTOM", size: { width: cw.width, height: screenHeight(cw.width) }, rotation: "NONE" }
+    }] },
+    components: {},
+    componentSets: {},
+    styles: {},
+    schemaVersion: 0
   };
 }
 function buildDeck(title, deck, uid) {
@@ -1074,38 +396,12 @@ function buildDeck(title, deck, uid) {
     schemaVersion: 0
   };
 }
-function buildPrototype(title, widths, sound, pageUrl) {
-  const deck = widths.find((w) => w.deck)?.deck;
-  if (deck) {
-    let k = 0;
-    return buildDeck(title, deck, () => `9000:${++k}`);
-  }
-  let n = 0;
-  const uid = () => `9000:${++n}`;
-  const components = {};
-  const componentSets = {};
-  const collection = "VariableCollectionId:9000:0", mode = "9000:0";
-  const variables = [];
-  const canvases = widths.map((cw, i) => {
-    const b = buildWidth(cw, { title, uid, pageId: `0:${i + 1}`, collection, mode, sound, pageUrl });
-    Object.assign(components, b.components);
-    Object.assign(componentSets, b.componentSets);
-    variables.push(...b.variables);
-    return b.canvas;
-  });
-  const meta = variables.length ? {
-    variableCollections: { [collection]: { id: collection, name: "Prototype state", key: collection, modes: [{ modeId: mode, name: "State" }], defaultModeId: mode, variableIds: variables.map((v) => v.id), remote: false, hiddenFromPublishing: false } },
-    variables: Object.fromEntries(variables.map((v) => [v.id, v]))
-  } : void 0;
-  return { name: title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components, componentSets, styles: {}, schemaVersion: 0, ...meta ? { meta } : {} };
+function buildPrototype(title, widths) {
+  let k = 0;
+  const uid = () => `9000:${++k}`;
+  const cw = widths[0];
+  return cw.deck ? buildDeck(title, cw.deck, uid) : buildScreens(title, cw, uid);
 }
-
-// lib/canvas/interact/capture.ts
-var lookWalks = (d) => [
-  ...Object.values(d?.drag.looks || {}).flatMap((byList) => Object.values(byList).map((l) => l.walk)),
-  ...(d?.inputs || []).flatMap((i) => i.focus ? [i.focus] : []),
-  ...(d?.empty || []).map((e) => e.walk)
-];
 
 // lib/canvas/system-fonts.ts
 var import_node_fs = require("node:fs");
@@ -2190,7 +1486,6 @@ async function main() {
   const sheetsRead = /* @__PURE__ */ new Set();
   const keyInfo = /* @__PURE__ */ new Map();
   let title = "Vibe";
-  let pageHref;
   let seq = 0;
   const stateRoots = [];
   const captured = [];
@@ -2203,7 +1498,6 @@ async function main() {
     for (const [fam, faces2] of Object.entries(m.installedFaces || {})) facesOf.set(fam, faces2);
     const entry = { page: pj.page, pageFile: pj.pageFile, stamp: m.stamp, title: m.title || "", roots: [] };
     const pageUrl = m.url || pj.url;
-    pageHref ??= pageUrl;
     walked.push(entry);
     const takeWalk = async (res, tree, label) => {
       const prefix = `${++seq}:`;
@@ -2277,21 +1571,10 @@ async function main() {
       if (mw.interact && !multi) {
         let k = 0;
         const states = [
-          ...mw.interact.animations.flatMap((a) => a.snapshots.map((sn) => sn.walk)),
-          ...mw.interact.hovers.map((hv) => hv.walk),
-          ...mw.interact.states.flatMap((st) => st.walk ? [st.walk] : []),
-          ...lookWalks(mw.interact.data),
-          ...(mw.interact.timelines || []).flatMap((t) => t.beats.map((b) => b.walk)),
+          ...(mw.interact.screens || []).map((sc) => sc.walk),
           ...(mw.interact.deck?.slides || []).flatMap((sl) => [sl.walk, ...sl.over || []])
         ];
-        const pack = mw.interact.pack;
-        if (pack) {
-          const layers = { type: "FRAME", children: pack.nodes.map(([n]) => n) };
-          await takeWalk(pack, layers, `w${width}`);
-          stateRoots.push(layers);
-        }
         for (const st of states) {
-          if (st.file.document.ref !== void 0) continue;
           await takeWalk(st, st.file.document, `w${width}-s${++k}`);
           stateRoots.push(st.file.document);
         }
@@ -2547,14 +1830,7 @@ async function main() {
   }
   const canvasBg = { r: 0.9, g: 0.9, b: 0.9, a: 1 };
   const canvases = multi ? walked.map((w, pi) => ({ id: `0:${pi + 1}`, name: `${w.page}${w.title ? ` \u2014 ${w.title}` : ""}`, type: "CANVAS", backgroundColor: canvasBg, children: w.roots })) : [{ id: "0:1", name: title, type: "CANVAS", backgroundColor: canvasBg, children: roots }];
-  let sound;
-  const track = captured.flatMap((c) => c.timelines || []).find((t) => t.sound)?.sound;
-  if (track && job.out.startsWith(job.publicRoot + "/")) {
-    const wav = job.out.replace(/\.figcraft$/, ".sound.wav");
-    (0, import_node_fs3.writeFileSync)(wav, Buffer.from(track.wav, "base64"));
-    sound = "/" + wav.slice(job.publicRoot.length + 1).split("/").map(encodeURIComponent).join("/");
-  }
-  const file = proto ? buildPrototype(title, captured, sound, pageHref) : { name: multi ? `${title} \u2014 site` : title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 };
+  const file = proto ? buildPrototype(title, captured) : { name: multi ? `${title} \u2014 site` : title, document: { id: "0:0", name: "Document", type: "DOCUMENT", children: canvases }, components: {}, componentSets: {}, styles: {}, schemaVersion: 0 };
   const imported = design.import_page(JSON.stringify(file), images);
   const h = design.open(imported);
   const pagesInfo = JSON.parse(design.inspect_assets(h)).pages || [];

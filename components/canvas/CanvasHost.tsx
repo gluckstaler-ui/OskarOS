@@ -2469,9 +2469,8 @@ export function CanvasHost({ sessionId, page: initialPage, initialDoc = 'vibe', 
                 <div>{status.text || 'Starting the canvas…'}{elapsed > 2 ? ` · ${Math.floor(elapsed / 60) ? `${Math.floor(elapsed / 60)}m ` : ''}${elapsed % 60}s` : ''}</div>
                 {status.kind === 'walking' && elapsed > 4 && (
                   <div style={{ marginTop: 10, fontSize: 11.5, opacity: 0.75, maxWidth: 420, lineHeight: 1.5, margin: '10px auto 0' }}>
-                    First open: the page is being walked at 1440 · 768 · 390 and its pictures packed
-                    into the working copy — a media-heavy page can take 2–3 minutes. This happens
-                    once; the copy is kept, and the next open is instant.
+                    First open: the page is measured once, at 1440, and its screens become frames.
+                    The copy is kept; every later open is instant.
                   </div>
                 )}
               </div>
