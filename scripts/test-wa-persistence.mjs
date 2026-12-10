@@ -19,7 +19,7 @@
 // If this passes, the persistent envelope store can recover media for any
 // message inside WhatsApp's CDN retention window (~30 days).
 // ============================================================================
-import { BufferJSON } from '@whiskeysockets/baileys'
+import { BufferJSON } from 'baileys'
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'

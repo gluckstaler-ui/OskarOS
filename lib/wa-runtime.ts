@@ -23,21 +23,7 @@ import { join, dirname } from 'path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'fs'
 import QRCode from 'qrcode'
 import pino from 'pino'
-import {
-  // Ralph 2026-06-03 · @ts-expect-error directive removed — Baileys types
-  // now expose makeWASocket cleanly; the suppression no longer applies.
-  makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  Browsers,
-  fetchLatestBaileysVersion,
-  fetchLatestWaWebVersion,
-  downloadMediaMessage,
-  BufferJSON,
-  type WAMessage,
-  type WASocket,
-  type AuthenticationState,
-} from '@whiskeysockets/baileys'
+import type { WAMessage, WASocket, AuthenticationState } from 'baileys'
 import {
   dispatchInboundMessage,
   lidBase,
@@ -49,6 +35,12 @@ import {
 // top-level import kept the boot-time copy of these modules for the life of
 // the process and later edits to them never reached inbound WhatsApp.
 import type { InboundPayload } from './wa-inbound-dispatch'
+
+// Baileys 7 (10 Dec 2026; 6.17.16 was a year old, WhatsApp closed its stream on the acks it sent — "stream errored
+// out", closes as badSession/timedOut all day — and 7.x no longer sends them). 7.x is ESM-only: Node loads it at
+// first use, the bundler leaves this import alone. A new package name, so a running server takes it without a restart.
+type Baileys = typeof import('baileys')
+const baileys = (): Promise<Baileys> => import(/* webpackIgnore: true */ 'baileys')
 
 // ─── Paths ──────────────────────────────────────────────────────────────────
 //
@@ -175,8 +167,9 @@ class WaRuntime {
   }
 
   // ─── Envelope persistence (BufferJSON round-trip) ─────────────────────
-  private persistMessage(m: WAMessage) {
+  private async persistMessage(m: WAMessage) {
     try {
+      const { BufferJSON } = await baileys()
       const waId = m?.key?.id
       if (!waId) return
       const safeId = safeWaId(waId)
@@ -191,8 +184,9 @@ class WaRuntime {
     }
   }
 
-  private loadPersistedMessage(waId: string): WAMessage | null {
+  private async loadPersistedMessage(waId: string): Promise<WAMessage | null> {
     try {
+      const { BufferJSON } = await baileys()
       if (!existsSync(MESSAGES_DIR)) return null
       const safeId = safeWaId(waId)
       const dates = readdirSync(MESSAGES_DIR).sort().reverse()
@@ -240,6 +234,7 @@ class WaRuntime {
     const waId = m.key?.id || `unknown_${Date.now()}`
     const ext = extFromMime(info.mime) || extFromFilename(info.fileName) || 'bin'
     try {
+      const { downloadMediaMessage } = await baileys()
       const buf = await downloadMediaMessage(
         m,
         'buffer',
@@ -338,6 +333,7 @@ class WaRuntime {
           mkdirSync(AUTH_DIR, { recursive: true })
         }
 
+        const { makeWASocket, useMultiFileAuthState, Browsers, fetchLatestBaileysVersion, fetchLatestWaWebVersion } = await baileys()
         const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR) as {
           state: AuthenticationState
           saveCreds: () => Promise<void>
@@ -381,7 +377,7 @@ class WaRuntime {
           getMessage: async (key) => {
             const waId = key?.id
             if (!waId) return undefined
-            const stored = this.loadPersistedMessage(waId)
+            const stored = await this.loadPersistedMessage(waId)
             return stored?.message ?? undefined
           },
         })
@@ -601,7 +597,7 @@ class WaRuntime {
     if (!this.sock || !this.isConnected()) {
       return { ok: false, error: 'bridge not connected', status: 503 }
     }
-    const m = this.loadPersistedMessage(waMessageId)
+    const m = await this.loadPersistedMessage(waMessageId)
     if (!m) {
       this.pushLog('warn', `redownload: no envelope found for ${waMessageId}`)
       return {
@@ -674,6 +670,7 @@ class WaRuntime {
       }
 
       if (connection === 'close') {
+        const { DisconnectReason } = await baileys()
         const statusCode = lastDisconnect?.error?.output?.statusCode
         const reason = statusCode
           ? (DisconnectReason as Record<number, string>)[statusCode] || `code ${statusCode}`

@@ -42,6 +42,7 @@
     "@types/node": "^25.9.1",
     "@types/react": "^19.2.15",
     "@whiskeysockets/baileys": "^6.17.16",
+    "baileys": "^7.2.0",
     "basic-ftp": "^6.0.1",
     "better-sqlite3": "^12.10.0",
     "bmp-js": "^0.1.0",

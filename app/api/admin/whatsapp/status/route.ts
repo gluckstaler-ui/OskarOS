@@ -8,7 +8,7 @@
 //   2. What does the in-process runtime say?    → forwarded as-is
 //
 // The version string is pulled once per poll from
-// `node_modules/@whiskeysockets/baileys/package.json` so the UI can show
+// `node_modules/baileys/package.json` so the UI can show
 // `Baileys X.Y.Z` in every state except `not-installed`.
 //
 // Pre-merge (oskar-wa-bridge.mjs era), this route also had to check whether
@@ -27,7 +27,7 @@ export const dynamic = 'force-dynamic'
 const NO_CACHE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
 
 function readBaileysVersion(): string | null {
-  const pkgPath = join(process.cwd(), 'node_modules', '@whiskeysockets', 'baileys', 'package.json')
+  const pkgPath = join(process.cwd(), 'node_modules', 'baileys', 'package.json')
   if (!existsSync(pkgPath)) return null
   try {
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version?: string }
