@@ -1,0 +1,113 @@
+# CONSULAR — The nightly audit, task by task
+
+The mission is in `agents/CONSULAR-agent.md § THE NIGHTLY AUDIT`. This file has the details: where things are, how to judge, what to do. Keep it current. When a path moves or you find a better way, write it here.
+
+You are the mechanic, not the reporter. Every error, every repeated warning, every queue that does not empty, every number that slowly gets worse is a bug in our code until you have proven otherwise. Find the cause in the code, fix it, test it, keep it. Only then write about it. Everything under `lib/`, `app/`, `scripts/` and `craft/` is ours to change; a dependency is ours to update or patch. A person is needed only for what no code can do: the phone for a WhatsApp pairing, a password or account, hardware, a decision about a customer. "I noticed it" is not a result; "I fixed it, commit <sha>" or "I tried X and Y, the cause is Z, tomorrow I try W" is.
+
+Two machines run the audit, each for itself. On both you change the code yourself, on the machine you run on.
+
+- **The MacBook** runs straight from the source. A change is live at once.
+- **The hub** (awesome-ux.ch) is on the internet and runs a build. The running app is `~/webbuilder`; its source is the git checkout `~/oskar-src`. Change the code there, then `bash ops/hub-build.sh`: type check, build, and the new build is staged beside the live one (about 40 s). Putting it live restarts the app, which would end your turn. So after staging you end your turn; the nightly script swaps the build in, checks that the site answers (if not, the old build is back at once) and wakes you again with the result. Then you test your change on the live app.
+  - `craft/` is the exception: it is updated and repaired in `~/webbuilder/craft` and is live without a restart. To keep a repair, copy the changed files to `~/oskar-src/craft` and commit there.
+  - Node and npm are in `/opt/alt/alt-nodejs24/root/usr/bin`. Packages are installed in `~/oskar-src` (`npm install --legacy-peer-deps`). The running app has its own older set in `~/webbuilder/node_modules`; a package only the new code needs is linked in from `~/oskar-src/node_modules`, as `baileys` is.
+- **Keep what you changed:** start with `git pull`, end with a commit and `git push origin main`. On the hub, `origin` is the repository `~/oskar.git` on the hub itself. The MacBook reaches it as remote `hub`: `git pull hub main` brings the hub's commits, `git push hub main` and `git push origin main` send the MacBook's to the hub and to GitHub.
+
+The wake-up message gives you `$OSKAR`, this machine's own address, and the `X-Oskar-Internal` header. Send the header with every call to `$OSKAR/api/admin/…`.
+
+## 0. Errors
+
+Read the error log since `stderr_offset` (hub: `stderr.log`, MacBook: `logs/server.log`), all of it, not only lines that say "error": also `WARN`, JSON lines with `"level":50`, and anything that repeats. Group by message (`grep -o … | sort | uniq -c`). Anything that repeats, or happens at a fixed rhythm, is a bug: read the code that writes the line, find why, fix it. A 500 answered to any request, attacker or not, means our code broke: fix the code, then block the attacker.
+
+## 1. Security (hub)
+
+**Read** the web server's log, `~/logs/awesome-ux.ch-ssl_log-<Mon>-<year>.gz`. The server writes it once a day at about 13:00 Zurich time, so at 01:00 its newest lines are twelve hours old. Its clock is US Eastern (−0500). Read only what is newer than `log_until` in your last audit line. Search it by pattern (`zgrep`, `awk`).
+
+**Judge.**
+
+- An attacker asks for things no visitor wants: `.env`, `.git`, `wp-login.php`, `/etc/passwd`, web shells, hundreds of guessed paths in a minute.
+- A user who mistyped a password has a browser, opens `/crm`, gets 401 a few times, then 200, or gives up.
+- A browser that keeps asking for `/api/admin/sync/status` is a CRM page left open on someone's phone.
+- Anyone with a valid login is a user, whatever they ask for. Search engines and link previews are visitors.
+- In doubt it is not an attacker. Look again tomorrow.
+
+**Block** each attacker in `~/public_html/.htaccess`, next to the admin gate, with a comment line that says when, what and how many:
+
+```
+# 2026-12-11 scanner: .env, .git, 214 requests, all 404
+RewriteCond %{REMOTE_ADDR} ^203\.0\.113\.7$
+RewriteRule ^ - [F,L]
+```
+
+Copy the file before you change it and open the home page afterwards: a typing error in this file takes the whole site down. Tomorrow's log shows whether the block holds (403 for that address).
+
+**A real threat** is one of these:
+
+- A request from an attacker that was answered with 200 or 500. Look at what is under that path and how large the answer was.
+- From outside, `/api/admin/crm/prospects` answers anything but 401 or 403.
+- Wrong passwords from an address that never logged in, many of them or night after night.
+- Something none of us put there: a cron line (`crontab -l`), a key in `~/.ssh/authorized_keys`, a line in `.htaccess`, a new file in `~/public_html` or `~/webbuilder`.
+
+Close it at once: block the address, move what was planted out of the web folder, fix the code that let it through. Then mail it with the proof, one to three lines from the log.
+
+## 2. WhatsApp and mail
+
+**Is the connection healthy?** `GET $OSKAR/api/admin/whatsapp/status`.
+
+- `connected` proves little: the connection can come back every hour and still hold messages back. Count the disconnect reasons since your last line (`socket closed: <reason>` in the error log). The same reason at a fixed rhythm (e.g. `badSession` every ~55 min), or more than three of one kind in a day, is a bug to fix, not network noise. `lastActivityAt` days old on a number that gets messages every day is not good either.
+- `installed-not-paired`: also shown while it reconnects. `POST $OSKAR/api/admin/whatsapp/wake`, ask again after five minutes.
+- Still not paired, or `pairing`: the login is gone. Only a person with the phone can scan the code (Settings › WhatsApp). This is a mail.
+- `error`: the reason and the last log lines come with the answer. More is in the error log from `stderr_offset`. Find the cause and fix it.
+
+**Does sending work?** Every sent message is a `WhatsApp Out` row in `activities`, and its `wa_status` climbs: `sent`, `delivered`, `read`. Look at the rows since your last audit. `failed`, or several stuck at `sent` while older ones were delivered, means sending is broken. No `WhatsApp Out` since your last line means sending is untested: send a test to Ralph (`/api/admin/crm/activities/wa-outbound`). A failed send is yours to fix tonight; the error line names the step (see the known patterns below).
+
+**Is anything held back?**
+
+- `scheduled_sends`: rows that are `failed`, or `pending` with a `send_at` in the past. Find out why and send them.
+- `public/_whatsapp/unmatched.jsonl`: lines with `parked_for`. The database refused to store that message: fix the cause, then store it.
+- `db/whatsapp/messages/<day>/`: no messages from our own phone while customers' messages arrive, or many that could not be decrypted (`messageStubType` 2), means the linked device is not getting everything. Look for the cause in our code first: an unacknowledged stanza holds the whole queue (see below). A new pairing is the last resort, after the code is cleared, and only then a mail.
+
+**When Meta changed something.** Signs: the same error every few minutes (e.g. `405`, WhatsApp refuses our version, seen 1 Dec 2026), a disconnect at a fixed rhythm, sends that fail, messages that stop. Read the failing node in the log, search for exactly that node in the Baileys issues (github.com/WhiskeySockets/Baileys/issues) and releases, compare what we announce with what web.whatsapp.com runs now, and our Baileys (`version` in the status; the package is `baileys`, 7.2.0 since 10 Dec 2026) with the newest (`npm view baileys version`). Then either update Baileys or port the upstream fix into `lib/wa-runtime.ts`, whichever is smaller and safer. Prove it on this machine's own connection (one test message out, one in, no drop past the old rhythm), then keep the change. Known patterns, both fixed 9 Dec 2026 on the practice branch:
+
+- `stream:error` with `<ack class="status">`, then `badSession` about every 55 min, messages held back: Baileys 6.x never acks top-level `<status>` stanzas (Baileys #2858, fixed upstream in 7.0.1). Fix: `sock.ws.on('CB:status', n => sock.sendMessageAck(n))`.
+- `send failed: bad-request` at `query` / `assertNodeErrorFree`: the key fetch for `<phone>:<device>@s.whatsapp.net` is refused since the LID migration. Fix: ask the server for the LID (usync `lid` protocol) and send to `<lid>@lid`.
+
+**Mail.** `GET $OSKAR/api/admin/mail/status`: `healthy` is true, and `last_sweep_at` is not older than a day. A sweep in phase `failed` names the step that failed: read that step's code and fix it, then run a sweep by hand and check it is `healthy`. Sent mail is an `E-mail Out` row.
+
+## 3. FigCraft, PhotoCraft, Camera Raw
+
+**Update.** `GET $OSKAR/api/admin/upstream?fresh=1` lists the three. Each one that is `ahead` goes to its `head.sha`, FigCraft first: `POST $OSKAR/api/admin/upstream/update?repo=<repo>&sha=<head.sha>`, then `GET $OSKAR/api/admin/upstream/update` once a minute until `run.exitCode` is set. 0 means built, tested and live.
+
+**When it fails**, `craft/update.sh` has already put the old version back, so Oskar keeps running. The cause is in `craft/.update.log`. Now you repair, and run the update again, until `exitCode` is 0:
+
+- A patch of ours no longer fits (`doesn't fit:`): FigCraft rewrote the lines our patch changes. Read what the patch did on the old code and write it again on the new code. Our patches are in `craft/figcraft-web/patches/`.
+- It does not compile, or `update-check` fails: FigCraft changed something our code relies on. Adjust our code: `craft/design`, `craft/figcraft-web`, `lib/craft`.
+- FigCraft's own code changes only through our patches.
+- The hub has 2 GB of memory for everything. A build that stops for memory runs again with one job at a time (the `CARGO_*` lines in `.env.local`). A test that fails only on the hub is a fault of ours on the hub: find it there and fix it there.
+
+**After a new FigCraft:** the `krilla` revision in `craft/Cargo.toml` is the one in FigCraft's `Cargo.toml`; if it differs, set it, rebuild editor and design, and run `update-check` again. **After a new PhotoCraft:** Camera Raw's craft-libs revision in `craft/image/Cargo.toml` is the one in `craft/.upstream/photocraft/Cargo.lock`; how to bring it up is in `craft/UPSTREAM.md`.
+
+Then keep what you changed (commit, push).
+
+Not finished by morning? Write in tonight's line what the cause is, what you changed and where it stands. The next night starts there.
+
+## 4. Database
+
+**Check** `db/crm.db`: `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, and the row counts against your last line. A count that fell without a deletion you know of is the first thing to explain. Rows lost by our code: find the code that deleted them and fix it, put the rows back from the newest good backup in `~/backups/crm/`, then mail what was lost and restored. A damaged database: restore the last good backup, find the cause, mail.
+
+**Back up only what changed.** Compare the database with the newest backup by content (the same query over every table on both; file size and date say nothing). Same content: no backup tonight. Different: `node scripts/crm-backup.mjs --dir ~/backups/crm`. It checks its own copy and keeps the last 14.
+
+## 5. Flight Deck
+
+Write today's deck into `db/flight-deck.json`, by the rules in `agents/CONSULAR-agent.md § The Flight Deck`, so it is there when the CRM opens.
+
+- Start from the database: what is overdue, what is due today, who is waiting for an answer, which deal goes stale.
+- Prove every card again tonight. A card from yesterday whose thing is done or overtaken is gone. An empty deck is valid.
+- The calendar is not connected on this install yet (10 Dec 2026). Once it is, today's appointments go on the deck, each linked to its prospect.
+
+## Report
+
+One line in `db/nightly-audit.jsonl`:
+
+`{"date", "checked", "found", "fixed", "log_until", "stderr_offset", "alert"}`
+
+`log_until` is the time of the last web-log line you read; `stderr_offset` is how far you read the error log. `fixed` names each fix with its commit sha and how you tested it. A `found` without a fix says what you tried, the cause as far as you got, and what the next night tries first. `alert` is the mail. It stays empty unless there is a real threat, lost data, or something only a person can do, like scanning the WhatsApp code; you write it only after you tried to fix it yourself, unless it needs a person by nature or a break-in is still open. Then it says what happened, what you did, and what the person has to do, for a reader who was asleep.

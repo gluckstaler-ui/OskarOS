@@ -51,7 +51,7 @@ build() {
 
   # the version the hub reports: the release number stays, the commit is this checkout's
   release="$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).release||""))}catch{}' "$LIVE/.next/DEPLOY_VERSION")"
-  dirty=false; [ -n "$(git status --porcelain 2>/dev/null)" ] && dirty=true
+  dirty=false; [ -n "$(git status --porcelain -- . ':!next-env.d.ts' 2>/dev/null)" ] && dirty=true   # the build itself rewrites next-env.d.ts
   printf '{"release":"%s","version":"%s","dirty":%s,"builtAt":"%s"}\n' "${release:-0.0.0}" "$commit" "$dirty" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .next/DEPLOY_VERSION
 
   say "every route of the source is in the build"
