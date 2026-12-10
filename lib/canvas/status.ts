@@ -7,7 +7,7 @@
 // ============================================================================
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { frameMark, hasEdits, readCopy, readLibraryManifest } from './copy'
+import { frameMark, hasEdits, readCopyHead, readLibraryManifest } from './copy'
 import { pageStamp } from './stamp'
 import { productionOf, workingCopyPath } from './open'
 import type { CanvasDocEntry, CanvasSessionStatus, DesignSystemMeta, FigmaFileEntry, VibeCanvasState } from './m3-types'
@@ -100,9 +100,9 @@ export function getCanvasSessionStatus(sessionId: string, sessionDir: string, pu
     let status: VibeCanvasState = 'not-walked'
     if (copyExists) {
       try {
-        const doc = readCopy(copyPath)
         // in a production site file, read THIS page's frames (marked oskar.page)
         const sitePage = basename(copyPath).toLowerCase() === 'site.figcraft' ? relPage : undefined
+        const doc = readCopyHead(copyPath, sitePage)
         const recordedStamp = frameMark(doc, 'stamp', sitePage)
         const liveStamp = pageStamp(fullHtml, publicRoot)
         if (recordedStamp && recordedStamp !== liveStamp) {

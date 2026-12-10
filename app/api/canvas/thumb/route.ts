@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import sharp from 'sharp'
 import { resolveInside, resolveSessionDir } from '@/lib/session-paths'
-import { zipEntry } from '@/lib/canvas/copy'
+import { zipFileEntry } from '@/lib/canvas/copy'
 import { copyStem, runWorker } from '@/lib/canvas/open'
 import { placeholderSvg } from '@/lib/thumbnail-generator'
 
@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic'
 function figcraftEmbeddedThumb(figPath: string): Buffer | null {
   if (!existsSync(figPath)) return null
   try {
-    return zipEntry(readFileSync(figPath), 'thumbnail.png')
+    return zipFileEntry(figPath, 'thumbnail.png')?.data ?? null
   } catch {
     return null
   }

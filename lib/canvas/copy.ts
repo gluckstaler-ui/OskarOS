@@ -5,8 +5,8 @@
 // the pages and the variables. The open and exit routes read the stamp, the frames and the variables at
 // open from it in milliseconds — the design module (hundreds of MB on a big page) stays in its worker.
 // ============================================================================
-import { readFileSync, statSync } from 'node:fs'
-import { inflateRawSync } from 'node:zlib'
+import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
+import { constants as zlibConstants, inflateRawSync } from 'node:zlib'
 
 /** One entry of a zip, by name (stored or deflated), or null when the zip has no such entry. */
 export function zipEntry(zip: Buffer, name: string): Buffer | null {
@@ -30,6 +30,57 @@ export function zipEntry(zip: Buffer, name: string): Buffer | null {
     p += 46 + nameLen + extraLen + commentLen
   }
   return null
+}
+
+/** `length` bytes of an open file from `at` (a read may return fewer than asked for). */
+function readAt(fd: number, length: number, at: number): Buffer {
+  const out = Buffer.alloc(length)
+  for (let got = 0; got < length; ) {
+    const n = readSync(fd, out, got, length - got, at + got)
+    if (n === 0) return out.subarray(0, got)
+    got += n
+  }
+  return out
+}
+
+/**
+ * One entry of a zip on disk, reading only the zip's directory and that entry — a canvas copy of a big
+ * page is 40 MB on disk and 400 MB unpacked. With `limit`, only the entry's first `limit` stored bytes:
+ * a deflate stream cut short unpacks to the start of the entry. `whole` says whether all of it was read.
+ */
+export function zipFileEntry(path: string, name: string, limit = Infinity): { data: Buffer; whole: boolean } | null {
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const tailLength = Math.min(size, 65_557)
+    const tail = readAt(fd, tailLength, size - tailLength)
+    let eocd = -1
+    for (let i = tail.length - 22; i >= 0; i--) {
+      if (tail.readUInt32LE(i) === 0x06054b50) { eocd = i; break }
+    }
+    if (eocd < 0) return null
+    const count = tail.readUInt16LE(eocd + 10)
+    const dir = readAt(fd, tail.readUInt32LE(eocd + 12), tail.readUInt32LE(eocd + 16))
+    let p = 0
+    for (let i = 0; i < count && p + 46 <= dir.length && dir.readUInt32LE(p) === 0x02014b50; i++) {
+      const method = dir.readUInt16LE(p + 10), stored = dir.readUInt32LE(p + 20)
+      const nameLen = dir.readUInt16LE(p + 28), extraLen = dir.readUInt16LE(p + 30), commentLen = dir.readUInt16LE(p + 32)
+      if (dir.toString('utf8', p + 46, p + 46 + nameLen) === name) {
+        const local = dir.readUInt32LE(p + 42)
+        const header = readAt(fd, 30, local)
+        const start = local + 30 + header.readUInt16LE(26) + header.readUInt16LE(28)
+        const whole = stored <= limit
+        const raw = readAt(fd, whole ? stored : limit, start)
+        if (method === 0) return { data: raw, whole }
+        if (method !== 8) return null
+        return { data: inflateRawSync(raw, whole ? {} : { finishFlush: zlibConstants.Z_SYNC_FLUSH }), whole }
+      }
+      p += 46 + nameLen + extraLen + commentLen
+    }
+    return null
+  } finally {
+    closeSync(fd)
+  }
 }
 
 export interface CopyNode {
@@ -64,9 +115,9 @@ export interface LibraryManifestSummary {
 /** Reads `library/manifest.json` from a `.figcraft` zip in <1 ms, or null if not published as a library. */
 export function readLibraryManifest(path: string): LibraryManifestSummary | null {
   try {
-    const raw = zipEntry(readFileSync(path), 'library/manifest.json')
+    const raw = zipFileEntry(path, 'library/manifest.json')
     if (!raw) return null
-    const m = JSON.parse(raw.toString('utf8')) as {
+    const m = JSON.parse(raw.data.toString('utf8')) as {
       id?: string
       name?: string
       version?: number
@@ -100,6 +151,144 @@ export function parseCopy(zip: Buffer, label = 'working copy'): CopyDoc {
   const json = zipEntry(zip, 'document.json')
   if (!json) throw new Error(`${label}: no document.json`)
   return wholeLayers(JSON.parse(json.toString('utf8')))
+}
+
+/**
+ * The pages and the frames on them that carry Oskar's marks — what `frameMark` and `hasEdits` read — without
+ * the rest of the copy. Reading a 400 MB document whole takes 2 s and 2.5 GB, and the status route reads
+ * every copy of a session; FigCraft writes `pages` before `nodes` and the layers by id, so the pages and their
+ * first frames sit in the first few hundred KB. A site file (`sitePage` given) needs every page's frames, a
+ * page's copy only the first page's. `topFrames` of it lists only the frames read (see `copyHead`).
+ */
+export function readCopyHead(path: string, sitePage?: string): CopyDoc {
+  for (let limit = 1 << 18; ; limit *= 8) {
+    const entry = zipFileEntry(path, 'document.json', limit)
+    if (!entry) throw new Error(`${path}: no document.json`)
+    const head = copyHead(entry.data.toString('utf8'), sitePage, entry.whole)
+    if (head) return head
+    if (entry.whole) throw new Error(`${path}: document.json ends inside a value`)
+  }
+}
+
+/** The index after the JSON value that starts at s[i], or -1 when the text stops inside it. */
+function valueEnd(s: string, i: number): number {
+  const c = s.charCodeAt(i)
+  if (c === 34) {
+    for (i++; i < s.length; i++) {
+      const d = s.charCodeAt(i)
+      if (d === 92) i++
+      else if (d === 34) return i + 1
+    }
+    return -1
+  }
+  if (c === 123 || c === 91) {
+    let depth = 0
+    for (; i < s.length; i++) {
+      const d = s.charCodeAt(i)
+      if (d === 34) {
+        for (i++; i < s.length; i++) {
+          const e = s.charCodeAt(i)
+          if (e === 92) i++
+          else if (e === 34) break
+        }
+      } else if (d === 123 || d === 91) depth++
+      else if ((d === 125 || d === 93) && --depth === 0) return i + 1
+    }
+    return -1
+  }
+  for (; i < s.length; i++) {
+    const d = s.charCodeAt(i)
+    if (d === 44 || d === 125 || d === 93 || d <= 32) return i
+  }
+  return -1
+}
+
+/**
+ * `readCopyHead` on the text of document.json (whole, or its start): the doc, or null when the start ends
+ * before the frames it needs. A prototype's page holds hundreds of screens spread through the document, so a
+ * page counts as read once its frames are, in order, up to the first that carries each mark (`oskar.stamp`,
+ * `oskar.syncedAt`, and `oskar.page` in a site file) — the frame `frameMark` returns — or all of them.
+ * Read whole, a layer listed before its page is found on a second pass.
+ */
+export function copyHead(s: string, sitePage?: string, whole = false): CopyDoc | null {
+  const skip = (i: number) => {
+    while (i < s.length && s.charCodeAt(i) <= 32) i++
+    return i
+  }
+  const marks = sitePage ? ['oskar.stamp', 'oskar.syncedAt', 'oskar.page'] : ['oskar.stamp', 'oskar.syncedAt']
+  let name = ''
+  let pages: number[] | null = null
+  const nodes: Record<string, CopyNode> = {}
+  const pagesRead = () => (pages ? (sitePage ? pages : pages.slice(0, 1)) : [])
+  let wanted = new Set<string>()
+  const want = () => {
+    wanted = new Set()
+    for (const p of pagesRead()) {
+      wanted.add(String(p))
+      for (const c of nodes[String(p)]?.children || []) wanted.add(String(c))
+    }
+  }
+  const pageRead = (p: number) => {
+    const page = nodes[String(p)]
+    if (!page) return false
+    const missing = new Set(marks)
+    for (const c of page.children || []) {
+      const frame = nodes[String(c)]
+      if (!frame) return false
+      for (const m of missing) if (frame.plugin_data?.[m]) missing.delete(m)
+      if (!missing.size) return true
+    }
+    return true
+  }
+  const complete = () => !!pages && pagesRead().every(pageRead)
+  const doc = (): CopyDoc => ({ name, pages: pages || [], nodes })
+
+  for (let pass = 0; pass < 2; pass++) {
+    let i = skip(0)
+    if (s[i] !== '{') return null
+    i++
+    for (;;) {
+      i = skip(i)
+      if (i >= s.length) return whole ? doc() : null
+      if (s[i] === '}') break
+      if (s[i] === ',') { i++; continue }
+      const keyEnd = valueEnd(s, i)
+      if (keyEnd < 0) return null
+      const key = JSON.parse(s.slice(i, keyEnd)) as string
+      i = skip(skip(keyEnd) + 1) // past the colon
+      if (key !== 'nodes') {
+        const end = valueEnd(s, i)
+        if (end < 0) return null
+        if (key === 'pages') {
+          pages = JSON.parse(s.slice(i, end)) as number[]
+          want()
+        } else if (key === 'name') name = JSON.parse(s.slice(i, end)) as string
+        i = end
+        continue
+      }
+      i++ // into the layers
+      for (;;) {
+        i = skip(i)
+        if (i >= s.length) return null
+        if (s[i] === '}') { i++; break }
+        if (s[i] === ',') { i++; continue }
+        const idEnd = valueEnd(s, i)
+        if (idEnd < 0) return null
+        const id = JSON.parse(s.slice(i, idEnd)) as string
+        i = skip(skip(idEnd) + 1)
+        const end = valueEnd(s, i)
+        if (end < 0) return null
+        if (wanted.has(id) && !nodes[id]) {
+          nodes[id] = JSON.parse(s.slice(i, end)) as CopyNode
+          if (nodes[id].type === 'page') want()
+          if (complete()) return doc()
+        }
+        i = end
+      }
+    }
+    if (complete() || !whole) break
+  }
+  return whole ? doc() : null
 }
 
 /** What every layer has, whatever its kind (FigCraft's Node); the rest of a record belongs to its kind. */

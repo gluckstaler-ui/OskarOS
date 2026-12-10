@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { hasEdits, wholeLayers, type CopyDoc } from './copy'
+import { copyHead, frameMark, hasEdits, wholeLayers, type CopyDoc } from './copy'
 import { keepEdits } from './open'
 
 const doc = (nodes: Record<string, object>, more: object = {}) => ({ name: 'd', pages: [1], nodes, ...more }) as unknown as CopyDoc
@@ -78,5 +78,41 @@ describe('edits in a copy are never lost', () => {
     writeFileSync(join(b.dir, 'a.sync-diff.json'), JSON.stringify({ htmlFile: 'a.html' }))
     expect(keepEdits(b.file, copyDoc, 'a.html')).toBe('a.prev.figcraft')
     expect(keepEdits(at(0).file, copyDoc, 'a.html')).toBeUndefined()
+  })
+})
+
+describe('copyHead: the marks without reading the whole copy', () => {
+  const marked = { 'oskar.stamp': 'abc', 'oskar.syncedAt': '2026-12-10T00:00:00.000Z' }
+  const text = JSON.stringify({
+    format: 'figcraft',
+    name: 'Kanban',
+    pages: [2, 9],
+    vectors: [{ vertices: [{ x: 1, y: '}{"]' }] }],
+    nodes: {
+      2: { id: 2, name: '1440', type: 'page', children: [3, 7] },
+      3: { id: 3, name: 'Screen', type: 'frame', parent: 2, plugin_data: marked },
+      4: { id: 4, name: 'Big', type: 'text', parent: 3, characters: 'x'.repeat(5000) },
+      7: { id: 7, name: 'Hover', type: 'frame', parent: 2 },
+      9: { id: 9, name: '390', type: 'page', children: [10] },
+      10: { id: 10, name: 'Screen', type: 'frame', parent: 9, plugin_data: marked },
+    },
+  })
+
+  it('stops at the first frame carrying the marks, and gives what frameMark would', () => {
+    const head = copyHead(text.slice(0, text.indexOf('"4":')))!
+    expect(head.name).toBe('Kanban')
+    expect(Object.keys(head.nodes).sort()).toEqual(['2', '3'])
+    expect(frameMark(head, 'stamp')).toBe('abc')
+    expect(frameMark(head, 'syncedAt')).toBe(marked['oskar.syncedAt'])
+  })
+
+  it('asks for more when the start ends before the frame', () => {
+    expect(copyHead(text.slice(0, text.indexOf('"3":') + 20))).toBeNull()
+  })
+
+  it('finds a frame listed before its page when the text is whole', () => {
+    const late = JSON.stringify({ name: 'L', pages: [5], nodes: { 1: { id: 1, name: 'F', type: 'frame', parent: 5, plugin_data: marked }, 5: { id: 5, name: 'P', type: 'page', children: [1] } } })
+    expect(copyHead(late)).toBeNull()
+    expect(frameMark(copyHead(late, undefined, true)!, 'stamp')).toBe('abc')
   })
 })
