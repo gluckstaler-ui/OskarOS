@@ -71,7 +71,8 @@ export type DeckMove = { by: number } | { to: number }
  *  its keys, where a click on a slide leads (in parts of its width), its buttons. */
 export interface CapturedDeck {
   width: number; height: number
-  slides: { label: string; id: string; walk: StateWalk; over?: StateWalk[]; /** how it comes in: the slide at moments of its entry (ms), each moving on to the next; `walk` is where it ends */ beats?: { at: number; moving: boolean; walk: StateWalk }[]; end?: number }[]
+  /** a slide as it stands once its entry has run: one frame in Figma (Ralph, 10 Dec: never a frame per moment) */
+  slides: { label: string; id: string; walk: StateWalk; over?: StateWalk[] }[]
   keys?: { key: string; move: DeckMove }[]
   zones?: { from: number; to: number; move: DeckMove }[]
   buttons?: { id: string; slide?: number; move?: DeckMove; open?: string }[]
@@ -683,80 +684,28 @@ async function captureDeck(width: number, stage: any, hook: any, log: (s: string
     visit(document.body)
     return found
   }
-  const settle = async () => {
-    // the slide's entry: timers and frames it set running get 4 s (virtual with the hook), then every
-    // finite animation ends where it ends
-    if (hook) { if (!hook.clock.virtual()) hook.clock.start(); hook.clock.advance(hook.clock.now() + 4000) }
+  /** The slide's entry runs to its end: timers and frames it set running get `ms` (virtual with the hook), then
+   *  every finite animation ends where it ends. A slide is one frame, as it stands once it has come in. */
+  const settle = async (ms = 4000) => {
+    if (hook) { if (!hook.clock.virtual()) hook.clock.start(); hook.clock.advance(hook.clock.now() + ms) }
     else await sleep(1200)
     await frames()
     for (const a of document.getAnimations()) { const t = a.effect?.getTiming(); if (t && t.iterations !== Infinity) a.finish(); else { a.pause(); a.currentTime = 0 } }
     await frames()
   }
-  /** Goes to slide i and walks it while it comes in: entrances, counters, lines that draw themselves, pictures that
-   *  follow each other — every 0.13 s while something moves, at every change else, until it has settled. */
-  const enter = async (i: number): Promise<{ beats: { at: number; moving: boolean; walk: StateWalk }[]; end: number }> => {
-    const s = slides[i], beats: { at: number; moving: boolean; walk: StateWalk }[] = []
-    if (!hook || !hook.clock) { stage.goTo(i); return { beats, end: 0 } }
-    const clock = hook.clock
-    if (!clock.virtual()) clock.start()
-    const background = new Set<number>(clock.list().map((t: any) => t.id))
-    const t0 = clock.now(), STEP = 130, CHANGE = 200
-    const born = new Map<Animation, number>()
-    let dirty = false, last = -Infinity, look = ''
-    const mo = new MutationObserver((recs) => { if (recs.some((r) => s.contains(r.target) && !(r.target instanceof HTMLCanvasElement))) dirty = true })
-    const watch = () => mo.observe(s, { subtree: true, attributes: true, childList: true, characterData: true })
-    const mine = (a: Animation) => { const t = (a.effect as KeyframeEffect | null)?.target; return !!t && s.contains(t) }
-    const endOf = (a: Animation) => { const t = a.effect!.getTiming(); return (Number(t.delay) || 0) + (Number(t.duration) || 0) * (Number(t.iterations) || 1) }
-    const finite = (a: Animation) => a.effect?.getTiming().iterations !== Infinity
-    let until = t0 + 4000
-    const pose = () => {
-      let moving = false
-      for (const a of document.getAnimations()) {
-        if (!born.has(a)) { born.set(a, clock.now()); if (mine(a) && finite(a)) until = Math.max(until, Math.min(t0 + 12000, clock.now() + endOf(a))) }
-        a.pause()
-        const into = clock.now() - born.get(a)!
-        if (finite(a)) { a.currentTime = Math.min(into, endOf(a)); const d = Number(a.effect!.getTiming().delay) || 0; if (mine(a) && into < endOf(a) && into >= d - STEP) moving = true } else a.currentTime = into
-      }
-      return moving
-    }
-    const walkBeat = async (moving: boolean) => {
-      mo.disconnect()
-      // every layer where it stands at this moment, without auto layout: the same layers from moment to moment
-      const walk = await walkState(width, identity(s), undefined, 1), now = JSON.stringify([walk.file.document, walk.svgs], (k, v) => (k === 'id' ? undefined : v))
-      if (now !== look) { beats.push({ at: Math.round(clock.now() - t0), moving, walk }); look = now }
-      else if (beats.length) beats[beats.length - 1].moving = beats[beats.length - 1].moving && moving
-      mo.takeRecords(); watch()
-      dirty = false; last = clock.now()
-    }
-    watch()
-    stage.goTo(i)
-    await task(); await task()
-    let moving = pose()
-    await walkBeat(moving)
-    while (clock.now() < until && beats.length < 90) {
-      const timers = clock.list().filter((t: any) => !background.has(t.id) && !t.raf && t.every == null).map((t: any) => t.due as number)
-      // an entrance still waiting for its delay: time jumps to just before it
-      const starts = document.getAnimations().filter((a) => mine(a) && finite(a)).map((a) => born.get(a)! + (Number(a.effect!.getTiming().delay) || 0)).filter((t) => t > clock.now() + 1)
-      const soon = [...timers, ...starts, ...(moving ? [last + STEP] : []), ...(dirty ? [last + CHANGE] : []), clock.now() + (clock.list().some((t: any) => !background.has(t.id) && t.raf) ? STEP : 500)].filter((t) => t > clock.now() + 0.5)
-      clock.advance(Math.min(until, ...soon))
-      await task(); await task()
-      moving = pose()
-      if ((dirty || moving) && clock.now() - last >= STEP - 1) await walkBeat(moving)
-    }
-    mo.disconnect()
-    return { beats, end: Math.round(clock.now() - t0) }
-  }
   // the deck stands on its first slide already: away from it and back, it comes in like the others
   if (slides.length > 1) { stage.goTo(1); await settle() }
   for (let i = 0; i < slides.length; i++) {
-    const { beats, end } = await enter(i)
-    await settle()
+    stage.goTo(i)
+    await task(); await task()
+    // as long as the moments of an entry were followed before (4 s, then 4 s more): counters, typed lines, pictures in turn
+    await settle(8000)
     const s = slides[i]
     const label = s.getAttribute('data-label') || s.getAttribute('data-screen-label') || `Slide ${i + 1}`
     const over: StateWalk[] = []
     for (const e of furniture()) over.push(await walkState(width, identity(e)))
-    out.slides.push({ label, id: identity(s), walk: await walkState(width, identity(s)), ...(over.length ? { over } : {}), ...(beats.length > 1 ? { beats, end } : {}) })
-    log(`slide ${i + 1}/${slides.length}: ${label}${beats.length > 1 ? ` (${beats.length} moments over ${(end / 1000).toFixed(1)} s)` : ''}`)
+    out.slides.push({ label, id: identity(s), walk: await walkState(width, identity(s)), ...(over.length ? { over } : {}) })
+    log(`slide ${i + 1}/${slides.length}: ${label}`)
   }
 
   // ── how it is moved through: every key and every place of a slide tried from two slides

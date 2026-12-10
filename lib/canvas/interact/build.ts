@@ -678,8 +678,6 @@ function alertFrame(kind: 'alert' | 'confirm', message: string, uid: () => strin
  *  keys (→ Space PageDown: next, ← PageUp: back, Home, End, 1–9) and a click go to the slide they name. */
 function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
   const ids = deck.slides.map(() => uid())
-  // where a slide is entered: its first moment, or itself
-  const firsts = deck.slides.map((sl, i) => (sl.beats?.length ? uid() : ids[i]))
   // slides that share a morphing layer (the page's view-transition-name) go to each other with Smart animate
   const morphs = deck.slides.map((sl) => { const m = new Set<string>(); each(sl.walk.file.document as N, (n) => { if (n.pluginData?.oskar?.morph) m.add(n.pluginData.oskar.morph) }); return m })
   const n = ids.length
@@ -687,8 +685,7 @@ function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
   const go = (k: number) => {
     const to = Math.max(0, Math.min(n - 1, k))
     const shared = [...morphs[from]].some((m) => morphs[to].has(m))
-    // (back to a slide: it comes in again, as on the page)
-    return { type: 'NODE', destinationId: firsts[to], navigation: 'NAVIGATE', transition: shared ? smart(400, 'ease') : null, preserveScrollPosition: false }
+    return { type: 'NODE', destinationId: ids[to], navigation: 'NAVIGATE', transition: shared ? smart(400, 'ease') : null, preserveScrollPosition: false }
   }
   /** where a move leads from slide i; nowhere at the ends of the deck */
   const target = (m: DeckMove, i: number): number | null => { const k = 'by' in m ? i + m.by : m.to < 0 ? n - 1 : m.to; return k === i || k < 0 || k >= n ? null : k }
@@ -740,26 +737,13 @@ function buildDeck(title: string, deck: CapturedDeck, uid: () => string): N {
     }
     return f
   }
-  // the slides side by side, as they stand; under each the moments of its entrance, which hand over to one another
-  // (Smart animate while something moves, a cut where the page only changed) and then to the slide
-  const frames = deck.slides.flatMap((sl, i) => {
-    const x = i * (deck.width + 200), name = `${String(i + 1).padStart(2, '0')} ${sl.label}`
-    const beats = sl.beats || [], bids = beats.map((_, k) => (k ? uid() : firsts[i]))
-    const out = [slideFrame(i, sl.walk, ids[i], name, x, 0)]
-    beats.forEach((b, k) => {
-      const f = slideFrame(i, b.walk, bids[k], `${name} · ${(b.at / 1000).toFixed(2)} s`, x, (k + 1) * (deck.height + 200))
-      const next = beats[k + 1], gap = Math.max(1, (next ? next.at : Math.max(sl.end || 0, b.at + 130)) - b.at)
-      const motion = b.moving || !!next?.moving, wait = motion && gap <= 400 ? 1 : motion ? gap - 130 : gap
-      f.interactions.push({ trigger: afterDelay(wait), actions: [{ type: 'NODE', destinationId: next ? bids[k + 1] : ids[i], navigation: 'NAVIGATE', transition: motion && next ? smart(Math.max(1, gap - wait), 'linear') : null, preserveScrollPosition: false }] })
-      out.push(f)
-    })
-    return out
-  })
+  // the slides side by side, one frame each, as they stand once they have come in
+  const frames = deck.slides.map((sl, i) => slideFrame(i, sl.walk, ids[i], `${String(i + 1).padStart(2, '0')} ${sl.label}`, i * (deck.width + 200), 0))
   return {
     name: title,
     document: { id: '0:0', name: 'Document', type: 'DOCUMENT', children: [{
       id: '0:1', name: 'Deck', type: 'CANVAS', backgroundColor: { r: 0.9, g: 0.9, b: 0.9, a: 1 }, children: frames,
-      flowStartingPoints: [{ nodeId: firsts[0], name: title }], prototypeStartNodeID: firsts[0],
+      flowStartingPoints: [{ nodeId: ids[0], name: title }], prototypeStartNodeID: ids[0],
       prototypeDevice: { type: 'CUSTOM', size: { width: deck.width, height: deck.height }, rotation: 'NONE' },
     }] },
     components: {}, componentSets: {}, styles: {}, schemaVersion: 0,

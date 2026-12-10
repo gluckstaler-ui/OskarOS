@@ -55,13 +55,14 @@ converter from what that taught → run it on everything → done only when all 
    - hovers, endless and entry animations, alert/confirm/links, scroll boxes;
    - live data: what can be dragged where (and in which order the page keeps its lists), counts and sums, text fields,
      what a search filters, what an empty list shows;
-   - a deck (`<deck-stage>`): every slide, how it comes in (a moment every 0.13 s while something moves), what stands over
+   - a deck (`<deck-stage>`): every slide as it stands once it has come in (its entry run to its end), what stands over
      the slides, and its keys, click zones and buttons — found by pressing them from two slides.
    - `interact/pack.ts`: all walks share one table of layers; an entry's number is the look.
 3. **Build** (`interact/build.ts`, in the worker): every screen a frame, side by side, clicks NAVIGATE; a small change is a
    component set bound to a string variable; a change inside an opened state is a part inside that state's variant; hovers
-   and loops are interactive components shared wherever they look the same. A deck: a frame per slide in one row, the
-   moments of its entrance under it, chained by After delay.
+   and loops are interactive components shared wherever they look the same. A deck: ONE frame per slide, in one row
+   (Ralph, 10 Dec: the moments of each entrance as frames under it — 16 slides, 181 frames — were "completely bananas";
+   removed, converter 38).
 4. **Player**: FigCraft's own, with Oskar's patch (`craft/figcraft-web/patches/z-proto-player.patch`, dev branch `oskar-port`):
    per-instance animation, live data over whatever shows (`present/data.rs`), soundtracks, chains that keep their time.
    Run its tests after every change: `cargo test -p figcraft-ui-egui --lib present` (148).
