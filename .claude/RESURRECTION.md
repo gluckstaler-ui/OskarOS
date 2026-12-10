@@ -1107,3 +1107,36 @@ Page: `public/proposals/nano-banana-3/` (http://localhost:3000/proposals/nano-ba
 - **Edits keep the photo's detail** (0.997 on a real portrait, same as a plain curve): do not argue "the model redraws". **Upscale invents** (eye colour changed on a real face).
 - **Found in the code:** new pictures are always saved as `.jpg` (`app/api/generate-image/route.ts:100`); 194 of 600 records carry a ratio like `** 16:9` (`app/api/chat-stream/route.ts:83`); only the first picture of an answer is kept (`lib/gemini.ts:351, :510`); the agents are told "Nano outputs JPG only" (`agents/creative-director-agent.md:709`).
 - **Presets:** 78 in the file (its header says 70); 8 ever used, Home Staging 50 of 67 preset calls.
+
+## 2026-12-10 (evening) — Nano Banana 3 study, second pass (Fable 5.2): the screen, the presets, the prompting guide
+
+Ralph on the first page (which another agent had meanwhile turned into a launch announcement with three mockups): the mockups were not thought through, the page was far too technical, and the presets said nothing about which to boot and what replaces them. He named the method: ask Gemini over Vertex for the top 20 real workflows, explain what we do, ask for feedback and for the best way to prompt.
+
+**What is on the page now** (`public/proposals/nano-banana-3/`, git-ignored, local only):
+- `mock.js` + `mock.css`: Oskar's IMAGE screen redrawn at its real proportions (library 4 : centre 6, presets 2 : prompt 4), onyx colours, the real tab list. Seven steps on real results. Section 01 of `index.html`.
+- `consult.js` (built from the Gemini answers) + `presets.js`: verdict per preset, the new list, the guide. Sections 05 and 06.
+- `prompting-guide-nb3.md`: the guide, ready for the image part of `agents/CD-PROMPTING.md`. NOT put there: Ralph decides when.
+- `gemini-conversation.md`: the three questions and answers, unedited.
+
+**The layer design** (the answer to "PSD or PNG, how do I pick layers"):
+- A layered picture is ONE library tile with a count; the count opens the layers underneath.
+- PNG per layer on disk + the flat picture; the PSD is written on Download only (38 ms for five layers with the built `craft-image pack-psd`, macOS reads it). The code another agent added on 10 Dec writes a PSD at creation: I advise against keeping it (stale after one edit, 16 MB).
+- Layers are a row of named tiles in the lower-left card (the corner of Compose's Scene/Subjects and Video's Sources). Click picks, click again lets go, several at once; the eye switches a layer off; the name under a tile goes into the prompt. A layer clicked in the library fills a Compose/Layout/Video slot like any picture.
+- At the real width of that column the row MUST sit above the presets: below them it scrolls out of sight (seen in the first screenshot at real proportions).
+- Plain names: Result: Picture/Layers/Vector (not Out: Raster/PSD/SVG), Background: Solid/Clear, Paint area (not Mask), no Think switch, no Defringe button.
+
+**What the new calls showed** (one call each, about $1 in all):
+- Split a café photo: empty table + 4 objects, 113 s, $0.23. No names returned, order not kept. Without `imageSize` the layers came back at 1K.
+- The text model (gemini-3.8-flash) names five layers in 13 s. Give it `maxOutputTokens` ≥ 2000: thinking counts against it (300 cut the answer off).
+- TWO layers + the whole photo in, one instruction → two layers out, in place (99.2 % / 99.5 % outline overlap), 71 s. Gemini had reasoned this was impossible.
+- Replace the object on a layer: a lone layer lands elsewhere; layer + whole photo ("the first image is one layer of the photo in the second image … same frame", HIGH) put the new object on the old one's spot, 139 s.
+- Text straight to four layers: works, 273 s, $0.26, 88 MB answer, names included.
+- A layer as a Compose subject: works as it is, 11 s.
+
+**The Gemini consult:** `gemini-4-neon` answers on Vertex `generateContent` (global); `gemini-4-neon-high` is 404 there. `tools: [{ googleSearch: {} }]` gives sources. A script that sets `global.window` before `google-auth-library` breaks the token fetch ("fetchImpl is not a function"): delete it first. Its sources are real: Google's study of 2.1 M conversations (arXiv 2611.08749) and Google's NB3 prompting guide of 9 Dec + the Cloud docs page on layers — I opened all three.
+
+**Presets:** 87 (78 + 9 added on 10 Dec) → 29, plus 7 Camera Raw looks and 6 layout grids. 28 gone, 14 local, 14 folded, 7 replaced, 23 new text, 1 kept: Home Staging stays word for word (Ralph's text, 50 of 67 preset uses; Gemini's rewrite was shorter and worse). Gemini's largest point: the Creative Director wrote 533 of 600 prompts, so presets and local tools must be things the agent calls.
+
+**Nothing in Oskar's code or agent files was changed.** Open for Ralph: which packages (A–L in section 07), whether the guide goes into the Creative Director's instructions, whether the new preset list replaces `lib/image-presets.ts`.
+
+**Lesson (his correction):** a mockup of Oskar is Oskar's own screen at its real proportions with the interaction it already has (slots filled from the library), named for the person. Drawing a separate "inspector" with its own vocabulary was the failure.
