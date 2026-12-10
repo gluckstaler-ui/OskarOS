@@ -21,14 +21,16 @@ while true; do
   for _ in $(seq 36); do kill -0 "$pid" 2>/dev/null || break; sleep 5; done
   # Asks once every 5 minutes, like ops/oskar-check.sh on awesome-ux.ch (Ralph 2026-11-15).
   # Only when that one ask fails does it ask twice more, 10 s apart; three failures → restart.
+  # It asks an API route AND the start page: a dev server whose compiler is wedged still answers /api/dream in
+  # 0.7 s while every page takes 30–40 s or times out (10 Dec 2026, 18 h old, 5.7 GB): only the page shows it.
   while kill -0 "$pid" 2>/dev/null; do
     fails=0
     for try in 1 2 3; do
-      curl -s -o /dev/null -m 30 "http://localhost:$PORT/api/dream" && break
+      curl -s -o /dev/null -m 30 "http://localhost:$PORT/api/dream" && curl -s -o /dev/null -m 20 "http://localhost:$PORT/" && break
       fails=$((fails+1)); sleep 10
     done
     if [ "$fails" -ge 3 ]; then
-      echo "$(date '+%F %T') [oskar.sh] no answer 3x — restarting" >> "$LOG"
+      echo "$(date '+%F %T') [oskar.sh] no answer (or the start page slower than 20 s) 3x — restarting" >> "$LOG"
       stop_server "$pid"; break
     fi
     # 5 minutes to the next ask, but a server that ends (Restart Server, a crash) is noticed within 5 s:

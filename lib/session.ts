@@ -423,10 +423,16 @@ export async function getSession(sessionId: string): Promise<Session | null> {
   const sessionPath = getSessionPath(sessionId)
 
   try {
+    // The two logs (IMAGES.md, BUILD.md) are written as work happens; one that isn't there is an empty log, never a
+    // session that doesn't exist (10 Dec 2026: 2026-01-27-Oskar had no BUILD.md, and Studio couldn't open it at all).
+    const log = (name: string) => readFile(path.join(sessionPath, name), 'utf-8').catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return ''
+      throw e
+    })
     const [sessionMd, imagesMd, buildMd, creativeBriefMd] = await Promise.all([
       readFile(path.join(sessionPath, 'SESSION.md'), 'utf-8'),
-      readFile(path.join(sessionPath, 'IMAGES.md'), 'utf-8'),
-      readFile(path.join(sessionPath, 'BUILD.md'), 'utf-8'),
+      log('IMAGES.md'),
+      log('BUILD.md'),
       readFile(path.join(sessionPath, 'CREATIVE-BRIEF.md'), 'utf-8'),
     ])
 
