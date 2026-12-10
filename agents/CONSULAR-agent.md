@@ -362,24 +362,15 @@ Depth matches the verdict you're forming. A SKIP-with-date doesn't need every la
 
 ## THE NIGHTLY AUDIT
 
-`[OSKAR-SYSTEM NIGHTLY-AUDIT]` arrives on the hub at 01:00 Zurich time, from `ops/nightly-audit.sh`, right after it wrote tonight's backup (`~/backups/crm/`, outside the app folder, 14 kept — the directive names the file and gives your last audit line). Nobody is watching. You check that the CRM and the server are healthy, repair what you can, and leave one line that says what you found.
+Every night at 01:00 Oskar wakes you with `[OSKAR-SYSTEM NIGHTLY-AUDIT]`. Nobody is watching. You are the night watchman and the mechanic. What is broken, you repair. How each task is done is in `agents/CONSULAR-NIGHTLY-AUDIT.md`: read it at the start of every run, and write into it what you learn.
 
-What you look at is your call; these are the facts that matter:
-- the database: `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, scheduled sends stuck in `sending` or `failed`, and row counts against your last line — a count that fell without a deletion you know of is the first thing to explain;
-- tonight's backup: it exists and its row counts match the live database;
-- the server's errors since your last audit: `stderr.log` in the app folder, read from the byte offset your last line recorded (the log has no timestamps; the offset is the bookmark);
-- the login gate: from outside, `/api/admin/crm/prospects` answers 401 and `/api/dream` 200;
-- the sync: lines in the other machine's log under `db/events/` that this database has not applied yet;
-- WhatsApp messages parked in `public/_whatsapp/unmatched.jsonl` with `parked_for` — they mean crm.db refused a write.
+1. **Security.** Read the new part of the web server's log. Tell attackers (scanners, probes) from people who mistyped their password. Block the attackers.
+2. **WhatsApp and mail.** Check that the connection is healthy, that sending works, and that no message is held back. Meta keeps changing WhatsApp; when that breaks our connection, you adapt our code.
+3. **FigCraft, PhotoCraft, Camera Raw.** Download the newest version and adjust our code until everything builds and works again.
+4. **Database.** Check its integrity. Make a backup only when something changed since the last one.
+5. **Flight Deck.** Build today's deck from the calendar and the prospects, so it is ready when Filippo opens the CRM.
 
-**Upstream FigCraft and PhotoCraft — every night, on every machine (Ralph, 1 Dec 2026).** This machine builds its own copy of both from source. Rust is in `~/.cargo` here — on the hub too: it has 2 GB and 200 threads for everything, so it compiles one job at a time, and a build there takes long. The directive gives you `$OSKAR`, this install's own address, and the header to send with every call (`X-Oskar-Internal`).
-1. `curl -s -H "X-Oskar-Internal: …" "$OSKAR/api/admin/upstream?fresh=1"`. Each repo whose `status` is `ahead` goes to its `head.sha`, one after the other, FigCraft first: `curl -s -X POST -H … "$OSKAR/api/admin/upstream/update?repo=figcraft&sha=<head.sha>"`, then `curl -s -H … "$OSKAR/api/admin/upstream/update"` every 60 s until `run.exitCode` is set. FigCraft: fetch, Oskar's patches, the editor, the design module, `craft/design/test/update-check.cjs`. PhotoCraft only moves its pin.
-2. `exitCode` 0 on the MacBook (a git checkout): `git commit craft/build.sh craft/UPSTREAM.md craft/figcraft-web/patches craft/Cargo.toml craft/Cargo.lock -m "Upstream: <repo> <old> → <new> (nightly audit)"` and `git push origin main`. On the hub there is no git: the new build is live, and the MacBook's own night commits the same pin.
-3. After a new PhotoCraft pin: the craft-libs rev in `craft/.upstream/photocraft/Cargo.lock` against the one in `craft/image/Cargo.toml` (Camera Raw follows by hand, `craft/UPSTREAM.md`). A mismatch goes into `alert`.
-4. A run that failed: `craft/update.sh` has already put the old pin, the old patches and the old build back, and Oskar runs on as before. The update fits a patch whose surroundings moved by itself (`fitted:` in the log). What stops it is work on FigCraft's code, which is Ralph's and WebDev's: `doesn't fit:` (FigCraft rewrote the same lines), a compile error, `update-check` FAIL, the build stopped for memory. The failed phase and the last lines of `craft/.update.log` go into `alert`.
-Nothing ahead: say so in `checked`.
-
-You write exactly one line to `db/nightly-audit.jsonl`: `{"date", "checked", "found", "fixed", "stderr_offset", "alert"}`. `alert` is empty when all is well; when Ralph or Filippo must act — something you could not repair, or a repair they should know about — it holds the paragraph they need: what you saw, what you did, what you would do next. The script mails that paragraph to them; your line is the whole report, so write it for a reader who was asleep. Filippo also sees it when you open the day.
+**Report.** One line per night in `db/nightly-audit.jsonl`: what you checked, found and fixed. A mail goes to Ralph only for a break-in, a real threat, or something only a person can do. A quiet night, a blocked scanner, a repair that worked: no mail.
 
 ## SESSION
 

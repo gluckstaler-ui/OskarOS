@@ -3,13 +3,13 @@
 # ops/nightly-audit.sh — 01:00 Zurich on the hub (refactor Step 2.5); on the MacBook by launchd (ops/launchd/, 1 Dec 2026),
 #   where its own nightly agent is Claude Code (OSKAR_NIGHTLY_AGENT=claude, 10 Dec 2026; see wake below).
 #
-#  1. tonight's crm.db copy in ~/backups/crm, the last 14 kept (scripts/crm-backup.mjs)
+#  1. (the backup is the Consular's: only when the database changed, scripts/crm-backup.mjs)
 #  2. wakes the Consular for its nightly audit      (POST /api/admin/crm/consular/chat)
 #     — what it checks, fixes and records is its duty in
 #     agents/CONSULAR-agent.md § THE NIGHTLY AUDIT; it writes one line to
 #     db/nightly-audit.jsonl, with "alert" set when a person must act.
 #  3. mails OSKAR_ALERT_EMAIL when that line carries an alert, or when the
-#     backup or the wake-up failed (then the Consular could not report it).
+#     wake-up failed (then the Consular could not report it).
 #     Through the CRM's own mail account (OSKAR_MAIL_* in .env.local), by curl.
 #
 # cron's environment has no node/npx on PATH: the full binary path is used.
@@ -30,10 +30,8 @@ ALERT_TO="$(envval OSKAR_ALERT_EMAIL)"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 problems=()
 
-# 1. backup
-# outside the app folder (moved there on the hub on 1 Dec 2026: a deploy or a cleanup of ~/webbuilder can't touch it)
-backup="$("$NODE" scripts/crm-backup.mjs --dir "$HOME/backups/crm" 2>/dev/null)" || problems+=("Backup failed: ${backup:-no output}")
-echo "$(stamp) backup $backup" >> "$LOG"
+# 1. (the backup is the Consular's since 10 Dec 2026: it compares the database with the newest copy in ~/backups/crm
+#    and runs scripts/crm-backup.mjs only when something changed; agents/CONSULAR-NIGHTLY-AUDIT.md § 4)
 
 # 2. the Consular's audit — the internal token lets it past the login gate
 token="$("$NODE" -e '
@@ -43,7 +41,7 @@ token="$("$NODE" -e '
 lines() { [ -f db/nightly-audit.jsonl ] && wc -l < db/nightly-audit.jsonl || echo 0; }
 before="$(lines)"
 last="$(tail -n 1 db/nightly-audit.jsonl 2>/dev/null)"
-msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Tonight's backup: ${backup:-none}. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT) and write its line to db/nightly-audit.jsonl. The upstream duty is part of it: \$OSKAR = ${BASE}, header X-Oskar-Internal: ${token:-nightly-audit}."
+msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT, the details in agents/CONSULAR-NIGHTLY-AUDIT.md) and write its line to db/nightly-audit.jsonl. The upstream duty is part of it: \$OSKAR = ${BASE}, header X-Oskar-Internal: ${token:-nightly-audit}."
 # The header ALWAYS goes: the edge gate in ~/public_html/.htaccess (Consular, 28 Nov) answers 403 to
 # /api/admin/* without Authorization or X-Oskar-Internal, whether or not Oskar's own gate is on — the
 # audits of 29 Nov, 30 Nov and 1 Dec got 403 because OSKAR_AUTH_SECRET is unset on the hub and no
