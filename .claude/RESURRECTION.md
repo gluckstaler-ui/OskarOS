@@ -1141,3 +1141,22 @@ Ralph on the first page (which another agent had meanwhile turned into a launch 
 **Nothing in Oskar's code or agent files was changed.** Open for Ralph: which packages (A–L in section 07), whether the guide goes into the Creative Director's instructions, whether the new preset list replaces `lib/image-presets.ts`.
 
 **Lesson (his correction):** a mockup of Oskar is Oskar's own screen at its real proportions with the interaction it already has (slots filled from the library), named for the person. Drawing a separate "inspector" with its own vocabulary was the failure.
+
+## 2026-12-10 (night) — Nano Banana 3, third pass (Fable 5.2): the IMAGE tab as a working prototype, designed with Nano Banana itself
+
+Ralph rejected the second pass twice. (1) "I asked for mockups and they are not there": below 1,100 px my page reflowed the screen into stacked boxes, and his pane is 1,071 px. (2) "You don't understand mockup. You draw the IMAGE tab with all its ingredients and show how everything would flow and work. In each subtab we have presets, your job was to find out which should be replaced by what. There will probably be more subtabs for the new functionalities, like layering. I expect a fully functional prototype where I can see each subtab." (3) "You didn't talk to the Gemini of Nano Banana": I had asked gemini-4-neon. The questions go to `gemini-nano-banana-3` itself, which answers in words when no picture is asked for.
+
+**What exists now** (`public/proposals/nano-banana-3/`, git-ignored, local):
+- `prototype.html` + `proto.js` + `proto.css` + `proto-data.js`: the whole IMAGE tab at 1680 × 1010, scaled as one piece to any window (never reflows). All eleven subtabs work: View (vector inspector, Upscale only for generated pictures), Generate, Edit (Paint area with a real brush, "Find by words"), **Layers (new)**, Camera Raw (looks), Compose, Layout (grids, drawn live), Brand (deliverables + Branded Mockup with a surface photo), Img Ops, Video, Vid → Vid. Each preset plays the model's REAL answer for that preset, made for a fictional winery ("Paradiso"); "Before → now" in each subtab shows what became of every old preset. http://localhost:3000/proposals/nano-banana-3/prototype.html
+- `index.html` embeds it (iframe) in section 01; sections 05 and 06 (`presets.js`, `nb-data.js`) now show Nano Banana's own answers. Neon's material is gone from the page.
+- `nano-banana-conversation.md` (three turns, unedited), `prompting-guide-nb3.md` (its rules + where it is wrong about itself).
+
+**Nano Banana 3's design** (its second and third answers): ONE new subtab, Layers. Vector, clear background, painted area, extending stay inside Generate/Edit/Brand; vector editing (words, colours, groups) and Upscale live in View. Presets: Generate 6, Edit 7, Layers 3, Compose 3 (were 18 / 33 / 15); Brand keeps 7 deliverables + Branded Mockup; 6 Camera Raw looks; 5 layout grids. Layers: a stack of named rows (eye, pick one / ⌘-click several), free local actions (move, fade, merge, duplicate, delete, save as picture, Camera Raw, flatten, download), model actions (recolour, change material, replace, split further, add a thing, cut one more out) with the exact request text for each.
+
+**How to talk to it:** `generateContent` on `gemini-nano-banana-3` with text only and no `responseModalities` returns text; keep the model's parts (they carry `thoughtSignature`) and send them back in the next turn; a picture can go along. It is WRONG about itself in places: says it is "Imagen 3", says vector with live text and layer splitting should not get buttons (both work, both documented by Google), writes `transparency: true`. Use it for jobs and wording; check its claims about switches against a test or Google's page.
+
+**Calls:** more than two image calls at once bring the 429s back (first batch: 3 parallel + the chat → up to 9 retries each, two jobs failed and passed on the second run). Mask edit: the base picture may be at most 2048 px on EITHER side (a 1100 × 1467 poster scaled to 2048 wide → 400). "Mask from words" works: 11 s, a clean white outline on black.
+
+**Lessons:** a mockup of Oskar = the whole tab, every subtab, working, at any window width. Check the page at the width of HIS pane (1,071 px), not only at 1,440. When he says "ask Gemini" about an image model, he means that model.
+
+**Nothing in Oskar's code, presets file or agent files was changed.**
