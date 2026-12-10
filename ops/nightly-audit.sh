@@ -43,15 +43,33 @@ lines() { [ -f db/nightly-audit.jsonl ] && wc -l < db/nightly-audit.jsonl || ech
 before="$(lines)"
 last="$(tail -n 1 db/nightly-audit.jsonl 2>/dev/null)"
 msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Tonight's backup: ${backup:-none}. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT) and write its line to db/nightly-audit.jsonl. The upstream duty is part of it: \$OSKAR = ${BASE}, header X-Oskar-Internal: ${token:-nightly-audit}."
-body="$("$NODE" -e 'process.stdout.write(JSON.stringify({ message: process.argv[1] }))' "$msg")"
 # The header ALWAYS goes: the edge gate in ~/public_html/.htaccess (Consular, 28 Nov) answers 403 to
 # /api/admin/* without Authorization or X-Oskar-Internal, whether or not Oskar's own gate is on — the
 # audits of 29 Nov, 30 Nov and 1 Dec got 403 because OSKAR_AUTH_SECRET is unset on the hub and no
 # header was sent. The signed token when the secret is set; else the job's name (Oskar's gate is off).
-code="$(curl -s -o logs/nightly-audit-reply.json -w '%{http_code}' --max-time 7200 -X POST \
-  -H 'Content-Type: application/json' -H "X-Oskar-Internal: ${token:-nightly-audit}" \
-  -d "$body" "$BASE/api/admin/crm/consular/chat")"
+wake() {   # $1 = the message; prints the HTTP code, the reply lands in logs/nightly-audit-reply.json
+  local body; body="$("$NODE" -e 'process.stdout.write(JSON.stringify({ message: process.argv[1] }))' "$1")"
+  curl -s -o logs/nightly-audit-reply.json -w '%{http_code}' --max-time 7200 -X POST \
+    -H 'Content-Type: application/json' -H "X-Oskar-Internal: ${token:-nightly-audit}" \
+    -d "$body" "$BASE/api/admin/crm/consular/chat"
+}
+code="$(wake "$msg")"
 echo "$(stamp) consular http $code" >> "$LOG"
+
+# 2a. The hub builds its own code (10 Dec 2026). When the Consular staged a build (ops/hub-build.sh in ~/oskar-src),
+#     it goes live here: the swap ends every process of the app, so it cannot run inside the Consular's turn. Then
+#     the Consular is woken again to check its change. Three rounds at most. (No pipe on the swap line: a pipe's
+#     other commands run in this folder and the restart would end them.)
+SRC="${OSKAR_SRC_DIR:-$HOME/oskar-src}"
+round=0
+while [ -f tmp/build-ready ] && [ -f "$SRC/ops/hub-build.sh" ] && [ "$round" -lt 3 ]; do
+  round=$((round+1))
+  bash "$SRC/ops/hub-build.sh" swap > logs/hub-swap.log 2>&1
+  swapped="$(tail -n 2 logs/hub-swap.log | tr '\n' ' ')"
+  echo "$(stamp) swap $round: $swapped" >> "$LOG"
+  code="$(wake "[OSKAR-SYSTEM NIGHTLY-AUDIT] Continued, round $round. The build you staged: ${swapped}Check what you changed and go on with the audit where you stopped. Keep ONE line for tonight in db/nightly-audit.jsonl: if you wrote one already, replace it.")"
+  echo "$(stamp) consular http $code (round $round)" >> "$LOG"
+done
 [ "$code" = "200" ] || problems+=("The Consular could not be woken (HTTP $code). Reply: $(head -c 400 logs/nightly-audit-reply.json 2>/dev/null)")
 after="$(lines)"
 if [ "$code" = "200" ] && [ "$after" -le "$before" ]; then

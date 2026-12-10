@@ -4,6 +4,9 @@ const nextConfig = {
   // tab runs an older build than the server and loads the page fresh instead of calling a server action the
   // new build doesn't have ("Failed to find Server Action"). Unset on a dev server.
   deploymentId: process.env.OSKAR_DEPLOYMENT_ID || undefined,
+  // The hub has 2 GB for everything (10 Dec 2026, measured): `next build` holds ~0.8 GB after compiling and its
+  // type check wants ~1 GB beside it. ops/hub-build.sh runs `tsc --noEmit` first, alone, then builds with this set.
+  typescript: { ignoreBuildErrors: process.env.OSKAR_BUILD_TYPECHECKED === '1' },
   // The dev-mode "N" badge sits bottom-left — exactly where the phone layout's
   // first bottom-bar button lives (Ralph 2026-11-04, responsive /crm).
   devIndicators: false,
@@ -12,6 +15,10 @@ const nextConfig = {
   // request … /_next/webpack-hmr"). The machine's own names; a site's public domains go in on that machine.
   allowedDevOrigins: ['*.local', '127.0.0.1'],
   experimental: {
+    // A build on the hub, which has 2 GB for everything (ops/hub-build.sh sets both; unset elsewhere): Next takes one
+    // page-data worker per core (the hub shows 24 → 23 workers), and Turbopack keeps what it compiled in memory.
+    ...(process.env.OSKAR_BUILD_CPUS ? { cpus: Number(process.env.OSKAR_BUILD_CPUS) } : {}),
+    ...(process.env.OSKAR_BUILD_TURBO_MB ? { turbopackMemoryLimit: Number(process.env.OSKAR_BUILD_TURBO_MB) * 1024 * 1024 } : {}),
     serverActions: {
       bodySizeLimit: '10mb',
       // HTTP/2 dev proxy (Caddy on :8443 -> next dev :3000). Without this,
