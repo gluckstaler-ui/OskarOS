@@ -10,23 +10,26 @@
 //     reader (bridge callers, tool collectors, WebDev's build_done parser) works unchanged;
 //   · permissions come from ~/.gemini/antigravity-cli/settings.json; in print mode nothing waits for approval
 //     (tested 2026-11-18: node, curl, sqlite3 outside the allow list ran without a stop);
-//   · it signs in with Ralph's Gemini subscription, see agyEnv. The sign-in must be made from Oskar's own process
-//     (Oskar runs from cron; a sign-in from a desktop Terminal is not visible to it). To repeat it: from Oskar's
-//     process run `agy acp --login`, give Ralph the printed link in a code block, feed his code to the same waiting
-//     process, then `agy -p "ok" --model gemini-4-neon-high`. No restart (2026-11-21, done by the Consular).
+//   · it signs in with Ralph's Gemini subscription, kept in a FILE (~/.gemini/antigravity-cli/antigravity-oauth-token):
+//     Oskar runs from cron, which can't read the login keychain. Every agy run of Oskar's gets
+//     AGY_CLI_FORCE_FILE_TOKEN_STORAGE (agyEnv), so agy neither looks in the keychain nor moves the sign-in there
+//     (the 5 Dec 2026 auto-update did, and every agy turn on the Mac answered "authentication required" from 6 Dec).
+//     To sign in again, from any Terminal, no restart: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy acp --login`
+//     (Ralph signs in to Google in the browser it opens), then the same variable with `agy -p "ok" --model gemini-4-neon-high`.
 // ============================================================================
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { ensureMcpConfig, MCP_SERVER_NAME, type AgentRole } from './mcp-config'
 
-/** Extra environment for every agy run: none — agy signs in with Ralph's Gemini subscription (keychain login),
+/** Extra environment for every agy run: the sign-in from its file, never the keychain (see the head of this file).
+ *  agy signs in with Ralph's Gemini subscription,
  *  billed to the subscription (Ralph 2026-11-18). Measured the same day, same 3-command task in Oskar's exact
  *  invocation: subscription Gemini 4 Argon High 34 s; Vertex (service account, `us`) Carbon High stalled twice
  *  (no final answer at 240 s / 420 s), Argon High through Vertex also unfinished at 240 s. The practice mini
  *  stays on Vertex (its own fork). The subscription has no Gemini 4 Carbon — the brain is Neon since 2026-11-21
  *  (lib/models.ts). */
 export function agyEnv(): Record<string, string> {
-  return {}
+  return { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' }
 }
 
 /** The folder agy runs in: the real path. Oskar's cwd is the link /Oskar, which agy's project (the real
