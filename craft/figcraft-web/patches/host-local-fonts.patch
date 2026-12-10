@@ -1,5 +1,5 @@
 diff --git a/apps/figcraft-web/src/local_fonts.rs b/apps/figcraft-web/src/local_fonts.rs
-index 80347e5..7ebe256 100644
+index 80347e5ed..7ebe25605 100644
 --- a/apps/figcraft-web/src/local_fonts.rs
 +++ b/apps/figcraft-web/src/local_fonts.rs
 @@ -41,6 +41,26 @@ pub fn ask(ctx: egui::Context) {
@@ -30,10 +30,10 @@ index 80347e5..7ebe256 100644
  fn text(font: &JsValue, key: &str) -> String {
      Reflect::get(font, &key.into()).ok().and_then(|v| v.as_string()).unwrap_or_default()
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index e25a57c..9be814d 100644
+index ed9385d2b..8bcc6f65a 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
-@@ -99,6 +99,11 @@ pub fn start() {
+@@ -156,6 +156,11 @@ pub fn start() {
                          if let Err(e) = crate::api::install() {
                              log::error!("couldn't install window.figcraft: {e:?}");
                          }

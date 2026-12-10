@@ -1,8 +1,8 @@
 diff --git a/apps/figcraft-web/src/api.rs b/apps/figcraft-web/src/api.rs
-index cb82820..faeb97b 100644
+index 2335b21ac..58ee45b70 100644
 --- a/apps/figcraft-web/src/api.rs
 +++ b/apps/figcraft-web/src/api.rs
-@@ -178,6 +178,11 @@ pub fn install() -> Result<(), JsValue> {
+@@ -179,6 +179,11 @@ pub fn install() -> Result<(), JsValue> {
          .into_js_value(),
      )?;
      set_fn(&obj, "captureDownloads", Closure::<dyn Fn(bool)>::new(|on: bool| CAPTURE.with(|c| c.set(on))).into_js_value())?;

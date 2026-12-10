@@ -1,11 +1,11 @@
 diff --git a/crates/format/src/rest.rs b/crates/format/src/rest.rs
-index c024661..60e5c7f 100644
+index 946de9069..8af3e11dd 100644
 --- a/crates/format/src/rest.rs
 +++ b/crates/format/src/rest.rs
-@@ -558,6 +558,21 @@ impl<'a> Ctx<'a> {
+@@ -598,6 +598,21 @@ impl<'a> Ctx<'a> {
+         if self.fig_sources.is_some() {
+             n.guides = crate::fig::layer_guides(j);
          }
-         n.transform = local(space.world, world);
-         self.common(&mut n, j, parent_mode);
 +        // Oskar's patch (craft/figcraft-web/patches/rest-plugin-data.patch): keep plugin data,
 +        // `pluginData` / `sharedPluginData` as {namespace: {key: text}}, as `namespace.key` entries.
 +        for field in ["pluginData", "sharedPluginData"] {

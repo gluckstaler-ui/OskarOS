@@ -2,7 +2,9 @@
 //  1. the new design module opens every working copy of the test session (files the old engine saved);
 //  2. the new editor starts on the canvas page and shows the vibe as frames;
 //  3. two small pages (present-board.html, present-deck.html) are converted on the new engine and played: the
-//     same real clicks, typing, drags and keys on the page and in Present, the pictures compared after each.
+//     same real clicks, typing, drags and keys on the page and in Present, the pictures compared after each;
+//  4. the way back (BUILD HTML): a headline changed in a working copy is found by the canvas-to-HTML diff
+//     (scripts/ds-worker.cjs, what app/api/canvas/sync-html hands WebDev), with the page element it belongs to.
 // usage: node craft/design/test/update-check.cjs [--base=http://localhost:$PORT]    exit 0 = pass (PORT: the server's, 3000 when unset)
 const fs = require('fs'), path = require('path')
 const ROOT = path.resolve(__dirname, '../../..')
@@ -144,6 +146,24 @@ const check = (ok, what, detail) => { results.push(ok); console.log(`${ok ? 'PAS
     }
     check(errors.length === 0, 'no page errors', errors.slice(0, 3))
   } finally { await b.close() }
+
+  // 4 · the way back: an edit on the canvas reaches the HTML side
+  try {
+    const src = path.join(FIG, PAGE.replace('.html', '.figcraft')), tmp = path.join(require('os').tmpdir(), `update-check-${process.pid}.figcraft`)
+    const h = d.open(new Uint8Array(fs.readFileSync(src)))
+    // a text the walk anchored to a page element: the first one with a selector and some words
+    const anchors = JSON.parse(d.anchors(h)).filter(a => a.oskar && a.oskar.selector && /text/i.test(a.type))
+    const target = anchors[0]
+    if (!target) throw new Error('no anchored text in ' + PAGE)
+    d.edit_batch(h, JSON.stringify([{ command: 'text.set', params: { id: target.id, characters: 'Changed by the update check' } }]))
+    fs.writeFileSync(tmp, Buffer.from(d.save(h)))
+    d.close(h)
+    const out = tmp + '.json'
+    require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'scripts/ds-worker.cjs'), JSON.stringify({ action: 'diff', sessionId: S, sessionDir: path.join(ROOT, 'public', S), page: PAGE, workingCopyPath: tmp, resultPath: out })], { cwd: ROOT, timeout: 180000, stdio: 'pipe' })
+    const diff = JSON.parse(fs.readFileSync(out, 'utf8')), found = (diff.changes || []).find(c => c.nodeId === target.id)
+    check(!!found && found.selector === target.oskar.selector, 'the way back: a headline changed on the canvas is found, with its page element', found ? { selector: found.selector, kind: found.kind, changes: diff.changeCount } : { changes: diff.changeCount, wanted: target.oskar.selector })
+    fs.rmSync(tmp, { force: true }); fs.rmSync(out, { force: true })
+  } catch (e) { check(false, 'the way back: a headline changed on the canvas is found, with its page element', String(e).slice(0, 300)) }
 
   const failed = results.filter(r => !r).length
   console.log(`\n${results.length - failed}/${results.length} passed`)

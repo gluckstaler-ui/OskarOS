@@ -55,11 +55,11 @@ index 000000000..1c502f36e
 +    }
 +}
 diff --git a/apps/figcraft-web/src/main.rs b/apps/figcraft-web/src/main.rs
-index c5451bc02..3465adc2e 100644
+index e5b7e8ad0..db7b12485 100644
 --- a/apps/figcraft-web/src/main.rs
 +++ b/apps/figcraft-web/src/main.rs
-@@ -48,6 +48,8 @@
- mod api;
+@@ -54,6 +54,8 @@ mod api;
+ mod embed_entry_tests;
  #[cfg(target_arch = "wasm32")]
  mod host;
 +#[cfg(target_arch = "wasm32")]
@@ -68,10 +68,10 @@ index c5451bc02..3465adc2e 100644
  mod host_publish;
  #[cfg(test)]
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index df66c97b2..7671b0221 100644
+index 8bcc6f65a..0626d1981 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
-@@ -129,6 +129,9 @@ pub fn start() {
+@@ -161,6 +161,9 @@ pub fn start() {
                          if let Err(e) = crate::local_fonts::expose(cc.egui_ctx.clone()) {
                              log::error!("couldn't install askLocalFonts: {e:?}");
                          }
@@ -81,7 +81,7 @@ index df66c97b2..7671b0221 100644
                      }
                      // The host's files arrive on the app's own open path (a dropped file's).
                      if let Some(bridge) = &app_bridge {
-@@ -312,6 +315,14 @@ impl eframe::App for WebShell {
+@@ -348,6 +351,14 @@ impl eframe::App for WebShell {
      }
  
      fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -96,9 +96,9 @@ index df66c97b2..7671b0221 100644
          self.fig.control_queue.extend(crate::api::take_requests());
          self.fig.ui(ui);
          // The fonts on this computer that text asked for this frame are read; once one is in,
-@@ -382,6 +393,16 @@ impl Services for WebServices {
-     fn host_file(&self) -> Option<String> {
-         self.host.as_ref()?.host_file()
+@@ -420,6 +431,16 @@ impl Services for WebServices {
+     fn host_file(&self, doc: u64) -> Option<String> {
+         self.host.as_ref()?.host_file(doc)
      }
 +    fn host_action(&mut self, action: &str, payload: serde_json::Value) {
 +        crate::host_catalog::dispatch_action(action, payload);
@@ -114,10 +114,10 @@ index df66c97b2..7671b0221 100644
          figcraft_ui_egui::egui_copy_text(&self.ctx, s);
      }
 diff --git a/crates/engine/src/assets/library.rs b/crates/engine/src/assets/library.rs
-index 80c8b0c52..3cee36210 100644
+index 97fbec337..ac40d90a7 100644
 --- a/crates/engine/src/assets/library.rs
 +++ b/crates/engine/src/assets/library.rs
-@@ -555,9 +555,29 @@ struct Entry {
+@@ -589,9 +589,29 @@ struct Entry {
      /// When the file was read: a stamp only proves the file unchanged once its modification time
      /// is safely older than that, since file systems keep the time in coarse ticks.
      read_at: Option<std::time::SystemTime>,
@@ -147,7 +147,7 @@ index 80c8b0c52..3cee36210 100644
  /// How far a file's modification time must lie before its read for the stamp to be trusted.
  const RACY_STAMP: std::time::Duration = std::time::Duration::from_secs(2);
  
-@@ -588,6 +608,14 @@ impl Cache {
+@@ -622,6 +642,14 @@ impl Cache {
      /// [`load`](Self::load), refusing files larger than `max_bytes`. A server library link gives
      /// what was last fetched ([`Session::load_library`](crate::Session::load_library) fetches).
      pub fn load_limited(&mut self, path: &str, max_bytes: u64) -> Result<Arc<PublishedLibrary>> {
@@ -162,7 +162,7 @@ index 80c8b0c52..3cee36210 100644
          if crate::library_server::is_server_link(path) {
              return match self.cached(path) {
                  Some(r) => r.cloned().map_err(|e| EngineError::Other(e.to_string())),
-@@ -619,7 +647,7 @@ impl Cache {
+@@ -653,7 +681,7 @@ impl Cache {
          if self.entries.len() >= MAX_CACHED && !self.entries.contains_key(path) {
              self.entries.clear();
          }
@@ -171,7 +171,7 @@ index 80c8b0c52..3cee36210 100644
          result.map_err(EngineError::Other)
      }
  
-@@ -628,12 +656,27 @@ impl Cache {
+@@ -662,12 +690,27 @@ impl Cache {
          self.entries.get(path).map(|e| e.result.as_ref().map_err(String::as_str))
      }
  
@@ -200,7 +200,7 @@ index 80c8b0c52..3cee36210 100644
      }
  }
  
-@@ -741,8 +784,10 @@ pub fn relate_links(doc: &mut Document, doc_path: &str) {
+@@ -775,8 +818,10 @@ pub fn relate_links(doc: &mut Document, doc_path: &str) {
          return;
      }
      for l in &mut doc.libraries_mut().enabled {
@@ -213,7 +213,7 @@ index 80c8b0c52..3cee36210 100644
          {
              l.path = relative;
          }
-@@ -757,12 +802,12 @@ pub fn relate_links(doc: &mut Document, doc_path: &str) {
+@@ -791,12 +836,12 @@ pub fn relate_links(doc: &mut Document, doc_path: &str) {
  /// working directory.
  /// The open document keeps only the absolute `path`.
  pub fn resolve_links(doc: &mut Document, doc_path: &str) {
@@ -229,7 +229,7 @@ index 80c8b0c52..3cee36210 100644
              continue;
          }
 diff --git a/crates/engine/src/assets/library_server.rs b/crates/engine/src/assets/library_server.rs
-index f8ddf0e50..e590eab78 100644
+index 8c5d456f4..9d78ed1aa 100644
 --- a/crates/engine/src/assets/library_server.rs
 +++ b/crates/engine/src/assets/library_server.rs
 @@ -43,8 +43,14 @@ pub fn is_server_link(path: &str) -> bool {
@@ -248,7 +248,7 @@ index f8ddf0e50..e590eab78 100644
      if !is_server_link(path) {
          return path.to_string();
      }
-@@ -233,6 +239,12 @@ impl Session {
+@@ -258,6 +264,12 @@ impl Session {
      /// newer version first (`library.updates`, `library.list`). Fetches report how the active
      /// document uses the library.
      pub fn fetch_library(&mut self, path: &str, fresh: bool) -> Result<Arc<PublishedLibrary>> {
@@ -262,7 +262,7 @@ index f8ddf0e50..e590eab78 100644
              // A library link is stored in the document, so opening someone else's file would
              // otherwise reach whatever path it names. Only a path on this computer is followed: a
 diff --git a/crates/engine/src/cmd/library.rs b/crates/engine/src/cmd/library.rs
-index 7d8765029..3ef3971de 100644
+index 48b411e74..485fad76e 100644
 --- a/crates/engine/src/cmd/library.rs
 +++ b/crates/engine/src/cmd/library.rs
 @@ -54,10 +54,17 @@ pub fn specs() -> Vec<CommandSpec> {
@@ -284,7 +284,7 @@ index 7d8765029..3ef3971de 100644
          spec!(
              "library.usage",
              "Library usage",
-@@ -667,11 +674,50 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
+@@ -770,11 +777,50 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
      Ok(res)
  }
  
@@ -338,8 +338,36 @@ index 7d8765029..3ef3971de 100644
      if is_server_link(&path) {
          // Added by you: its server may be checked for updates from now on (#1097).
          s.allow_library(&path);
+diff --git a/crates/ui-egui/locales/en.toml b/crates/ui-egui/locales/en.toml
+index 4013b4861..0615180f3 100644
+--- a/crates/ui-egui/locales/en.toml
++++ b/crates/ui-egui/locales/en.toml
+@@ -8,6 +8,23 @@
+ name = "English"
+ 
+ [ui]
++# Oskar's patch (z-host-libraries-catalog): the session's pages and design systems on Home and in Assets
++"Available design systems" = "Available design systems"
++"Canvas edited" = "Canvas edited"
++"Click to open library file" = "Click to open library file"
++"Converted" = "Converted"
++"HTML updated" = "HTML updated"
++"HTML · Not converted" = "HTML · Not converted"
++"Library" = "Library"
++"No pages in this filter" = "No pages in this filter"
++"Not converted · HTML" = "Not converted · HTML"
++"Project" = "Project"
++"Saved file" = "Saved file"
++"Session project" = "Session project"
++"Switch to All to see every page and library in this session." = "Switch to All to see every page and library in this session."
++"Synced" = "Synced"
++"Use library" = "Use library"
++
+ "% of all commits" = "% of all commits"
+ "(no longer published)" = "(no longer published)"
+ "({n} warnings: some entries were skipped)" = { one = "({n} warning: some entries were skipped)", other = "({n} warnings: some entries were skipped)" }
 diff --git a/crates/ui-egui/src/app/files.rs b/crates/ui-egui/src/app/files.rs
-index 460e8e1b3..270a10b7b 100644
+index b1a32c1d9..df42a8f4d 100644
 --- a/crates/ui-egui/src/app/files.rs
 +++ b/crates/ui-egui/src/app/files.rs
 @@ -8,6 +8,10 @@ use figcraft_engine::cmd::file::FileSnapshot;
@@ -350,26 +378,26 @@ index 460e8e1b3..270a10b7b 100644
 +            if self.services.host_save_as(&suggested) {
 +                return;
 +            }
-             self.save_download(None);
+             let _ = self.save_download(None);
              return;
          }
 diff --git a/crates/ui-egui/src/home.rs b/crates/ui-egui/src/home.rs
-index c6f451ed2..ec9ed6662 100644
+index 564ae2df4..9c7e0efde 100644
 --- a/crates/ui-egui/src/home.rs
 +++ b/crates/ui-egui/src/home.rs
-@@ -26,6 +26,8 @@ pub enum Section {
-     Recents,
-     Online,
-     Templates,
+@@ -34,6 +34,8 @@ pub enum Section {
+     Favorites,
+     /// One folder's page ([`Home::folder`]).
+     Folder,
 +    /// Host-provided session project (pages & Design System libraries).
 +    Project,
  }
  
  impl Section {
-@@ -42,14 +44,28 @@ impl Section {
-             Section::Recents => "recents",
-             Section::Online => "online",
-             Section::Templates => "templates",
+@@ -57,10 +59,14 @@ impl Section {
+             Section::Folders => "folders",
+             Section::Favorites => "favorites",
+             Section::Folder => "folder",
 +            Section::Project => "project",
          }
      }
@@ -378,7 +406,10 @@ index c6f451ed2..ec9ed6662 100644
 +        if id == "project" {
 +            return Some(Section::Project);
 +        }
-         Section::ALL.into_iter().map(|(section, ..)| section).find(|section| section.id() == id)
+         Section::ALL.into_iter().map(|(section, ..)| section).chain([Section::Folder]).find(|section| section.id() == id)
+     }
+ 
+@@ -70,6 +76,16 @@ impl Section {
      }
  }
  
@@ -395,10 +426,10 @@ index c6f451ed2..ec9ed6662 100644
  /// The home screen's own state.
  #[derive(Default)]
  pub struct Home {
-@@ -61,6 +77,11 @@ pub struct Home {
-     pub kind: Option<Kind>,
-     /// The recent files: what is known about each, and the selection.
-     pub recents: crate::home_recents::Recents,
+@@ -85,6 +101,11 @@ pub struct Home {
+     pub folder: Option<String>,
+     /// The project library's pages, dialogs and sidebar.
+     pub projects: crate::home_projects::ProjectsUi,
 +    /// Host session project filter & grid/list toggle.
 +    pub project_filter: ProjectFilter,
 +    pub project_view: crate::home_recents::View,
@@ -407,15 +438,15 @@ index c6f451ed2..ec9ed6662 100644
  }
  
  const SIDEBAR: f32 = 240.0;
-@@ -180,6 +201,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+@@ -204,6 +225,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
                          if app.ui.home_view.file_query.trim().is_empty() {
                              match app.ui.home_view.section {
                                  Section::Templates => templates(app, ui, &t),
 +                                Section::Project => project_section(app, ui, &t),
+                                 section if section.library() && crate::home_projects::available() => crate::home_projects::section(app, ui, &t),
                                  _ => recents(app, ui, &t),
                              }
-                         } else {
-@@ -253,6 +275,48 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
+@@ -288,6 +310,48 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
          }
          y += 34.0;
      }
@@ -462,9 +493,9 @@ index c6f451ed2..ec9ed6662 100644
 +        y += 34.0;
 +    }
      let pref_y = (left.max.y - 44.0).max(y + 12.0);
-     if pref_y > y + 12.0 {
-         ui.painter().line_segment([pos2(left.min.x + 12.0, pref_y - 6.0), pos2(left.max.x - 12.0, pref_y - 6.0)], Stroke::new(1.0, t.border));
-@@ -290,7 +354,8 @@ fn file_matches(name: &str, location: &str, query: &str) -> bool {
+     // The favourites under them, down to Preferences.
+     let rest = Rect::from_min_max(pos2(left.min.x + 8.0, y + 14.0), pos2(left.max.x - 8.0, pref_y - 12.0));
+@@ -328,7 +392,8 @@ fn file_matches(name: &str, location: &str, query: &str) -> bool {
  fn search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
      heading(ui, t, tr("Search results"));
      let query = app.ui.home_view.file_query.trim().to_lowercase();
@@ -472,9 +503,9 @@ index c6f451ed2..ec9ed6662 100644
 +    let mut count = project_search_results(app, ui, t, &query);
 +    count += open_files(app, ui, t, &query);
      count += crate::home_recents::section(app, ui, t, &query);
+     count += crate::home_projects::search(app, ui, t, &query);
  
-     let online: Vec<_> = app.session.prefs.online_files.iter().filter(|f| file_matches(&f.name, &f.server, &query)).cloned().collect();
-@@ -660,3 +725,455 @@ pub(crate) fn cached_thumbnails(ctx: &egui::Context, dark: bool) -> Vec<&'static
+@@ -706,3 +771,455 @@ pub(crate) fn cached_thumbnails(ctx: &egui::Context, dark: bool) -> Vec<&'static
      let thumbs: Thumbs = ctx.data(|d| d.get_temp(Id::unique("template_thumbs"))).unwrap_or_default();
      thumbs.0.iter().filter(|((_, d), thumb)| *d == dark && thumb.is_some()).map(|((id, _), _)| *id).collect()
  }
@@ -931,10 +962,10 @@ index c6f451ed2..ec9ed6662 100644
 +    chosen
 +}
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index 2bfa87bf9..030be41b8 100644
+index 63c95f8c8..67f1a95ef 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -819,8 +819,13 @@ pub struct UiState {
+@@ -932,8 +932,13 @@ pub struct UiState {
      /// Save was answered: the files save next frame, once a panel field the click took the
      /// keyboard from has committed what was typed (as [`UiState::after_field`]).
      pub save_on_close: bool,
@@ -948,7 +979,7 @@ index 2bfa87bf9..030be41b8 100644
  impl Default for UiState {
      /// Seed the default UI state (panel widths, tabs, pages, Home, presenters, pickers and
      /// dialogs off, and the rest of the transient UI fields); `FigApp::new` overrides panel
-@@ -966,6 +971,7 @@ impl Default for UiState {
+@@ -1090,6 +1095,7 @@ impl Default for UiState {
              close_tab: None,
              close_after_save_as: None,
              save_on_close: false,
@@ -957,10 +988,10 @@ index 2bfa87bf9..030be41b8 100644
      }
  }
 diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
-index 36485ae4c..0e0c36ead 100644
+index b0c6ac716..c28772f11 100644
 --- a/crates/ui-egui/src/panels/assets_panel.rs
 +++ b/crates/ui-egui/src/panels/assets_panel.rs
-@@ -651,45 +651,61 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+@@ -689,45 +689,61 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
      let collapsed_id = Id::unique("asset_collapsed_libraries");
      let collapsed: HashSet<String> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
      let mut act = None;
@@ -1056,17 +1087,17 @@ index 36485ae4c..0e0c36ead 100644
          }
      });
      render_thumbs(ui, w, &mut thumbs, &wanted);
-@@ -987,7 +1003,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -1036,7 +1052,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
          form = PublishForm::default();
          // Other files read the saved file.
          app.save();
 -        let saved = app.session.ds().is_ok_and(|d| d.path.is_some() && !d.is_dirty());
 +        app.services.host_action("library.published", r.clone());
-+        let saved = app.session.ds().is_ok_and(|d| d.path.is_some() && !d.is_dirty()) || app.services.host_file().is_some();
++        let saved = app.session.ds().is_ok_and(|d| d.path.is_some() && !d.is_dirty()) || app.host_save_name().is_some();
          let v = r["version"].as_u64().unwrap_or(0);
          app.toast(if saved {
              trf("Published version {v}", &[("v", &v)])
-@@ -1271,6 +1288,54 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -1363,6 +1380,54 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
              }
          });
      }
@@ -1083,7 +1114,7 @@ index 36485ae4c..0e0c36ead 100644
 +            let text_w = (w - PAD - 88.0).max(40.0);
 +            crate::bidi::paint_name(ui.painter(), pos2(r.min.x + PAD, r.min.y + 13.0), &entry.name, semibold(11.0), t.text, text_w);
 +            let sub = crate::widgets::elide_font(ui, &entry.subtitle, text_w, regular(10.0));
-+            ui.painter().text(pos2(r.min.x + PAD, r.min.y + 28.0), Align2::LEFT_CENTER, sub, regular(10.0), t.text_secondary);
++            ui.painter().text(pos2(r.min.x + PAD, r.min.y + 28.0), egui::Align2::LEFT_CENTER, sub, regular(10.0), t.text_secondary);
 +            if !entry.active {
 +                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
 +                    pos2(r.max.x - 84.0, r.min.y + 8.0),
@@ -1099,7 +1130,7 @@ index 36485ae4c..0e0c36ead 100644
 +                }
 +            } else {
 +                let lbl = tr("This file");
-+                ui.painter().text(pos2(r.max.x - PAD, r.center().y), Align2::RIGHT_CENTER, lbl, regular(10.0), t.text_secondary);
++                ui.painter().text(pos2(r.max.x - PAD, r.center().y), egui::Align2::RIGHT_CENTER, lbl, regular(10.0), t.text_secondary);
 +            }
 +            let click_area = Rect::from_min_size(pos2(r.min.x + PAD, r.min.y), vec2(text_w, r.height()));
 +            if ui
@@ -1120,8 +1151,8 @@ index 36485ae4c..0e0c36ead 100644
 +    }
      ui.add_space(4.0);
      let mut add = false;
-     ui.horizontal(|ui| {
-@@ -1316,8 +1381,8 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+     start_row(ui, |ui| {
+@@ -1403,8 +1468,8 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
          });
      }
      if add && !crate::menus::dev_mode_refuses(app, ADD) {
@@ -1133,7 +1164,7 @@ index 36485ae4c..0e0c36ead 100644
              }
          });
 diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
-index f068bc9a6..8e2619124 100644
+index c9abf0d19..e9840cb32 100644
 --- a/crates/ui-egui/src/services.rs
 +++ b/crates/ui-egui/src/services.rs
 @@ -3,6 +3,60 @@ use figcraft_engine::cmd::file::FileSnapshot;
@@ -1197,7 +1228,7 @@ index f068bc9a6..8e2619124 100644
  /// Platform services the app crate provides (file dialogs, clipboard, URLs).
  pub trait Services {
      /// Where the in-app agent keeps `agents.json` (its providers and API keys): the app's
-@@ -114,6 +168,13 @@ pub trait Services {
+@@ -157,6 +211,13 @@ pub trait Services {
      /// Ask for them (the browser asks the person): they join the font list by name, each read when
      /// text uses it.
      fn ask_for_local_fonts(&mut self) {}

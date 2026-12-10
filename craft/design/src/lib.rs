@@ -329,13 +329,7 @@ pub fn inspect_assets(handle: u32) -> Result<String, JsError> {
             .styles
             .iter()
             .map(|st| {
-                let kind = match &st.kind {
-                    figcraft_doc::StyleKind::Paint { .. } => "paint",
-                    figcraft_doc::StyleKind::Text { .. } => "text",
-                    figcraft_doc::StyleKind::Effect { .. } => "effect",
-                    figcraft_doc::StyleKind::Grid { .. } => "grid",
-                };
-                json!({ "id": st.id, "name": st.name, "type": kind })
+                json!({ "id": st.id, "name": st.name, "type": st.kind.type_name() })
             })
             .collect();
         let collections: Vec<Value> = d

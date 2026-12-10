@@ -15,4 +15,4 @@ debug = false
 # From FigCraft's own patch table (its Cargo.toml [patch.crates-io]): without it, craft-pdf, which the
 # engine links unconditionally, stops with eight errors.
 [patch.crates-io]
-krilla = { git = "https://github.com/storytold/craft-libs", rev = "d45308b704a4c60e3538c38294b911ba6fa514f0" }
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "31eba2aca48c77f0cfbba05ad3acabdca0286f42" }

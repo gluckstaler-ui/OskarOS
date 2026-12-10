@@ -2,10 +2,10 @@
 
 | Upstream | Commit | Checkout |
 |---|---|---|
-| storytold/figcraft | `dcc2562` (4 Dec 2026) | `.upstream/figcraft` |
-| storytold/photocraft | `e81eeb0` (1 Dec 2026) | `.upstream/photocraft` |
-| storytold/craft-fonts | `16bbfc3` (30 Nov 2026) | `.upstream/craft-fonts` — the editor's built-in faces and UI font (Inter); FigCraft's `.cargo/config.toml` reads `../craft-fonts` |
-| storytold/craft-libs | as each upstream's Cargo.lock pins it (FigCraft `d00725a7`, PhotoCraft `0b064039`; Camera Raw's rev in `image/Cargo.toml` follows PhotoCraft's) | via cargo |
+| storytold/figcraft | `6d88536` (10 Dec 2026) | `.upstream/figcraft` |
+| storytold/photocraft | `11765f9` (10 Dec 2026) | `.upstream/photocraft` |
+| storytold/craft-fonts | `a47c57f` (8 Dec 2026) | `.upstream/craft-fonts` — the editor's built-in faces and UI font (Inter); FigCraft's `.cargo/config.toml` reads `../craft-fonts` |
+| storytold/craft-libs | as each upstream's Cargo.lock pins it (FigCraft `d00725a7`, PhotoCraft `16bddc30` — Camera Raw still on `0b064039` until its tests pass on the new one; Camera Raw's rev in `image/Cargo.toml` follows PhotoCraft's) | via cargo |
 
 `.upstream/` is a working checkout, not tracked by git: `build.sh` recreates it at the pins above.
 Patches Oskar carries live in `figcraft-web/patches/` and are re-applied on every update.
