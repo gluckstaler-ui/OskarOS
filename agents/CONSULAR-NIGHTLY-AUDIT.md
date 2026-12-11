@@ -18,6 +18,8 @@ The wake-up message gives you `$OSKAR`, this machine's own address, and the `X-O
 
 Read the error log since `stderr_offset` (hub: `stderr.log`, MacBook: `logs/server.log`), all of it, not only lines that say "error": also `WARN`, JSON lines with `"level":50`, and anything that repeats. Group by message (`grep -o … | sort | uniq -c`). Anything that repeats, or happens at a fixed rhythm, is a bug: read the code that writes the line, find why, fix it. A 500 answered to any request, attacker or not, means our code broke: fix the code, then block the attacker.
 
+On the MacBook the log has no dates on most lines. The `[wa-runtime] [hh:mm:ss]` clock is UTC; a day is found from the nearest `"time":<epoch ms>` or `?t=<epoch ms>`. Compile errors (`⨯ ./…`), the 500s on `/` and `/crm` beside them, and a `canvas-worker fatal` are usually a file caught half-edited while someone works: open the page now (200?) and look whether the same input ran clean later, before you go looking for a bug. Open (10 Dec 2026, about 17:10 and 20:40 Zurich): blocks where every request took 34 s, with WhatsApp `timedOut` and mail `ENOTFOUND` beside them. The network was gone, the Mac did not sleep (`pmset -g log`); what in our code makes local requests wait on the network is not found yet.
+
 ## 1. Security (hub)
 
 **Read** the web server's log, `~/logs/awesome-ux.ch-ssl_log-<Mon>-<year>.gz`. The server writes it once a day at about 13:00 Zurich time, so at 01:00 its newest lines are twelve hours old. Its clock is US Eastern (−0500). Read only what is newer than `log_until` in your last audit line. Search it by pattern (`zgrep`, `awk`).
@@ -66,12 +68,16 @@ Close it at once: block the address, move what was planted out of the web folder
 - `public/_whatsapp/unmatched.jsonl`: lines with `parked_for`. The database refused to store that message: fix the cause, then store it.
 - `db/whatsapp/messages/<day>/`: no messages from our own phone while customers' messages arrive, or many that could not be decrypted (`messageStubType` 2), means the linked device is not getting everything. Look for the cause in our code first: an unacknowledged stanza holds the whole queue (see below). A new pairing is the last resort, after the code is cleared, and only then a mail.
 
+- A `🔒 [Nachricht konnte nicht entschlüsselt werden …]` placeholder that stays, in `activities` or in `unmatched.jsonl`: the sender's phone sends the message again under the same id a few seconds later. Until 11 Dec 2026 our dedup dropped that second, real message as "already forwarded" (four on 10 Dec, after the move to Baileys 7.2.0, `decryptPreKey failed: unknown prekey`). Now the real message replaces the placeholder (`lib/wa-routing.mjs`, `lib/wa-inbound-dispatch.ts`) and its envelope replaces the stub on disk. A placeholder older than a minute is again a bug.
+
+**The send test on the MacBook** goes to the linked number itself (`{"phone":"<status.phone>","body":…}`): it proves the send path and writes to nobody else. It leaves no `WhatsApp Out` row; the route's `wa_message_id` is the proof.
+
 **When Meta changed something.** Signs: the same error every few minutes (e.g. `405`, WhatsApp refuses our version, seen 1 Dec 2026), a disconnect at a fixed rhythm, sends that fail, messages that stop. Read the failing node in the log, search for exactly that node in the Baileys issues (github.com/WhiskeySockets/Baileys/issues) and releases, compare what we announce with what web.whatsapp.com runs now, and our Baileys (`version` in the status; the package is `baileys`, 7.2.0 since 10 Dec 2026) with the newest (`npm view baileys version`). Then either update Baileys or port the upstream fix into `lib/wa-runtime.ts`, whichever is smaller and safer. Prove it on this machine's own connection (one test message out, one in, no drop past the old rhythm), then keep the change. Known patterns, both fixed 9 Dec 2026 on the practice branch:
 
 - `stream:error` with `<ack class="status">`, then `badSession` about every 55 min, messages held back: Baileys 6.x never acks top-level `<status>` stanzas (Baileys #2858, fixed upstream in 7.0.1). Fix: `sock.ws.on('CB:status', n => sock.sendMessageAck(n))`.
 - `send failed: bad-request` at `query` / `assertNodeErrorFree`: the key fetch for `<phone>:<device>@s.whatsapp.net` is refused since the LID migration. Fix: ask the server for the LID (usync `lid` protocol) and send to `<lid>@lid`.
 
-**Mail.** `GET $OSKAR/api/admin/mail/status`: `healthy` is true, and `last_sweep_at` is not older than a day. A sweep in phase `failed` names the step that failed: read that step's code and fix it, then run a sweep by hand and check it is `healthy`. Sent mail is an `E-mail Out` row.
+**Mail.** `GET $OSKAR/api/admin/mail/status`: `healthy` is true, and `last_sweep_at` is not older than a day. A sweep in phase `failed` names the step that failed: read that step's code and fix it, then run a sweep by hand and check it is `healthy`. Sent mail is an `E-mail Out` row. `last_sweep_at` null with `phase` `idle` while `[auto-respond] 15-minute heartbeat` lines are in the log means the status does not see the heartbeat's sweeps (found 11 Dec 2026: the progress was a module-level object; it is on `globalThis` now, which the heartbeat picks up at the next server start). Until it does, judge by the log (`[mail-eyes] sweep failed`) and by a sweep run by hand: `POST $OSKAR/api/admin/mail/sweep`.
 
 ## 3. FigCraft, PhotoCraft, Camera Raw
 
@@ -80,7 +86,10 @@ Close it at once: block the address, move what was planted out of the web folder
 **When it fails**, `craft/update.sh` has already put the old version back, so Oskar keeps running. The cause is in `craft/.update.log`. Now you repair, and run the update again, until `exitCode` is 0:
 
 - A patch of ours no longer fits (`doesn't fit:`): FigCraft rewrote the lines our patch changes. Read what the patch did on the old code and write it again on the new code. Our patches are in `craft/figcraft-web/patches/`.
+  The way that worked (11 Dec 2026, `z-host-libraries-catalog` and `z-proto-player` on d21f82e): in `craft/.upstream/figcraft`, check out the old pin and apply all patches with `git apply --index` (so git has the old files), `reset --hard`, check out the new sha, apply the patches in order with `--index`, the one that fails with `--3way`. Note `git write-tree` before each. Resolve the marked files by hand (almost always both sides stay: FigCraft added lines next to ours), `git add` them, and write `git diff <tree before> $(git write-tree)` over the patch file. Go on with the next patch from that state. Then `reset --hard` and run the update again.
 - It does not compile, or `update-check` fails: FigCraft changed something our code relies on. Adjust our code: `craft/design`, `craft/figcraft-web`, `lib/craft`.
+  Before you look for the cause in FigCraft, ask what of ours changed since the last update that passed (`git log` since that run on `scripts/canvas-worker*`, `lib/canvas`, `craft/design`). On 11 Dec 2026 five Present checks (hover, typing, drag) failed on d21f82e and cost two builds of guessing in the player: the importer had been rebuilt the evening before (be21d76, screens only) and no longer converts those; the checks were the old importer's. Whether the same check fails on the old pin was not run that night, and it is the first thing to run: `node craft/design/test/update-check.cjs` on the current build  on the current build, when a check fails that the patches do not touch.
+- Someone may be working in the tree at night (Ralph, or his own Claude session). `git status` at the start and `find . -newermt '<an hour ago>' -type f` (without node_modules, .next, .git, craft/.upstream) show it. Commit only your own files by name, never `git add -A`, and leave files they are editing alone. `craft/image` with uncommitted changes: the PhotoCraft pin moves, Camera Raw's craft-libs rev waits until that work is committed.
 - FigCraft's own code changes only through our patches.
 - The hub has 2 GB of memory for everything. A build that stops for memory runs again with one job at a time (the `CARGO_*` lines in `.env.local`). A test that fails only on the hub is a fault of ours on the hub: find it there and fix it there.
 
@@ -102,6 +111,7 @@ Write today's deck into `db/flight-deck.json`, by the rules in `agents/CONSULAR-
 
 - Start from the database: what is overdue, what is due today, who is waiting for an answer, which deal goes stale.
 - Prove every card again tonight. A card from yesterday whose thing is done or overtaken is gone. An empty deck is valid.
+- On the MacBook the database is Ralph's own: lead ids differ from the hub's, P001 is Filippo's own thread (standing order in `db/SESSION.md`: stay out of that feed), and P002, P004, P016, P017 are demo rows.
 - The calendar is not connected on this install yet (10 Dec 2026). Once it is, today's appointments go on the deck, each linked to its prospect.
 
 ## Report

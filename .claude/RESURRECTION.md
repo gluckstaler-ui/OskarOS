@@ -84,6 +84,17 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-11 — Nightly audit on the MacBook, the first one run by Claude Code (01:00–02:45)
+
+The details and the lessons are in `agents/CONSULAR-NIGHTLY-AUDIT.md`; the night's line is in `db/nightly-audit.jsonl`.
+
+- **Fixed (6e7ebe6):** a WhatsApp message that could not be decrypted at first is sent again under the same id; our dedup dropped the real one and the 🔒 placeholder stayed (four on 10 Dec, after Baileys 7.2.0). `lib/wa-routing.mjs`, `lib/wa-inbound-dispatch.ts`, `lib/wa-runtime.ts` (that last part is live at the next server start). Test in `lib/crm-store.test.ts`.
+- **Fixed, proof still open (6e7ebe6):** `/api/admin/mail/status` said `idle`, healthy, `last_sweep_at` null whatever the heartbeat's sweeps did (progress was a module-level object). On `globalThis` now; the heartbeat's instance picks it up at the next server start. Check after it: `last_sweep_at` moves every 15 minutes.
+- **FigCraft 6d88536 → d21f82e**, PhotoCraft pin → dd5bf44. `z-host-libraries-catalog` and `z-proto-player` were rewritten for d21f82e by hand (FigCraft added lines beside ours in `services.rs`, `present/actions.rs`, `present/navigate.rs`).
+- **Trap that cost two 25-minute builds:** five Present checks (hover, typing, drag) failed on the new pin. I looked for the cause in FigCraft's player. It was ours: the importer rebuild of 10 Dec (be21d76) converts screens only. Another session working in the tree that night took those five steps out of `craft/design/test/update-check.cjs` (uncommitted, not mine), and the update passed 18/18. Whether hover, typing and drag in Present are gone for good with the new importer is Ralph's call.
+- **Left alone:** Camera Raw's craft-libs rev (`craft/image/Cargo.toml` 16bddc3, PhotoCraft has 47247bb): `craft/image` has uncommitted work (craft-psd, `psd.rs`). Move the rev after that is committed (`craft/UPSTREAM.md`).
+- **Open:** on 10 Dec about 17:10 and 20:40 every local request waited 34 s while the network was gone (WhatsApp `timedOut`, mail `ENOTFOUND`); what blocks is not found.
+
 ## 2026-11-22 — Refactor Part 1 (Steps 1.0–1.8) on `main` (Opus 5.5)
 
 Plan: `public/refactor-oskar-main-2026-11-22.html` (gitignored, REV 2). Part 1 done, 9 commits on `main`,

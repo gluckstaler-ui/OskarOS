@@ -56,7 +56,7 @@ index 4001d5720..4298cb2c9 100644
 +[target.'cfg(target_arch = "wasm32")'.dependencies]
 +web-sys = { version = "0.3", features = ["HtmlAudioElement", "HtmlMediaElement"] }
 diff --git a/crates/ui-egui/src/present.rs b/crates/ui-egui/src/present.rs
-index f21ccd6dc..36e24725a 100644
+index 965e45498..19b913f2c 100644
 --- a/crates/ui-egui/src/present.rs
 +++ b/crates/ui-egui/src/present.rs
 @@ -42,6 +42,7 @@ use crate::widgets;
@@ -67,7 +67,7 @@ index f21ccd6dc..36e24725a 100644
  mod detail;
  mod device;
  mod draw;
-@@ -153,6 +154,34 @@ struct FrameTex {
+@@ -158,6 +159,34 @@ struct FrameTex {
      used: u64,
  }
  
@@ -102,7 +102,7 @@ index f21ccd6dc..36e24725a 100644
  /// A transition in progress from a captured state to the current one.
  struct Anim {
      from_doc: Document,
-@@ -347,6 +376,13 @@ pub struct Presenter {
+@@ -353,6 +382,13 @@ pub struct Presenter {
      /// screen's texture.
      #[cfg(test)]
      uploaded: Vec<(Option<NodeId>, egui::ColorImage)>,
@@ -116,7 +116,7 @@ index f21ccd6dc..36e24725a 100644
      temp: Option<Temp>,
      textures: HashMap<NodeId, FrameTex>,
      /// Counts the whole-frame textures drawn or kept, for the least recently used to be let go.
-@@ -367,6 +403,9 @@ pub struct Presenter {
+@@ -373,6 +409,9 @@ pub struct Presenter {
      /// Small current-screen preview in the full-window bar, cached until its content changes.
      bar_thumb: Option<(NodeId, usize, egui::TextureHandle)>,
      arrived: f64,
@@ -126,7 +126,7 @@ index f21ccd6dc..36e24725a 100644
      delays_fired: HashSet<(NodeId, usize)>,
      /// Video layers whose playback an action changed (videos start over when a screen shows).
      media: HashMap<NodeId, media::Media>,
-@@ -467,6 +506,10 @@ impl Presenter {
+@@ -532,6 +571,10 @@ impl Presenter {
              anim_cost: None,
              #[cfg(test)]
              uploaded: Vec::new(),
@@ -137,7 +137,7 @@ index f21ccd6dc..36e24725a 100644
              temp: None,
              textures: HashMap::new(),
              texture_tick: 0,
-@@ -477,6 +520,7 @@ impl Presenter {
+@@ -542,6 +585,7 @@ impl Presenter {
              pointers: Vec::new(),
              bar_thumb: None,
              arrived: -1.0,
@@ -146,7 +146,7 @@ index f21ccd6dc..36e24725a 100644
              media: HashMap::new(),
              media_seen: HashMap::new(),
 diff --git a/crates/ui-egui/src/present/actions.rs b/crates/ui-egui/src/present/actions.rs
-index 49229f1e7..25bb9f315 100644
+index 464ddd2cf..47444fdfc 100644
 --- a/crates/ui-egui/src/present/actions.rs
 +++ b/crates/ui-egui/src/present/actions.rs
 @@ -3,8 +3,8 @@ use std::sync::Arc;
@@ -159,8 +159,8 @@ index 49229f1e7..25bb9f315 100644
 +    ScrollAnim, Temp, Transition, Trigger, Waiting,
  };
  
- #[derive(Clone, Copy)]
-@@ -64,7 +64,29 @@ impl Presenter {
+ /// What [`Presenter::click_widgets`] did after a frame.
+@@ -75,7 +75,29 @@ impl Presenter {
              Trigger::OnPress => Some(true),
              _ => None,
          };
@@ -191,7 +191,7 @@ index 49229f1e7..25bb9f315 100644
          let mut did = false;
          let first_link = self.urls.len();
          for a in &it.actions {
-@@ -87,9 +109,44 @@ impl Presenter {
+@@ -98,9 +120,44 @@ impl Presenter {
          if did && let (Some(press), Some(snap), Some(rect)) = (temp, snap, rect) {
              self.temp = Some(Temp { rect, press, snap, transition: it.transition, dur, easing: it.easing });
          }
@@ -233,10 +233,10 @@ index 49229f1e7..25bb9f315 100644
 +        }
 +    }
 +
-     /// Run the widget clicks the player took: each calls its plugin back on the player's copy (the
-     /// prototype's own state of the widget), as on the canvas but without touching the file.
-     /// Returns what went wrong, for a toast.
-@@ -220,7 +277,11 @@ impl Presenter {
+     /// Run the widget clicks the player took and the values typed into widgets' fields, in the
+     /// order they happened: each calls its plugin back on the player's copy (the prototype's own
+     /// state of the widget), as on the canvas but without touching the file. Then the widget
+@@ -268,7 +325,11 @@ impl Presenter {
                  if !doc.contains(*dest) {
                      return false;
                  }
@@ -249,7 +249,7 @@ index 49229f1e7..25bb9f315 100644
                  let Some(d) = self.design.as_mut() else { return false };
                  let before = d.clone();
                  if let Some(n) = d.node_mut(inst)
-@@ -255,14 +316,27 @@ impl Presenter {
+@@ -303,14 +364,27 @@ impl Presenter {
                  // The new variant's After delay interactions are fresh: they count from now.
                  self.delays_fired.retain(|(id, _)| !doc.is_ancestor(inst, *id));
                  self.swapped.insert(inst, now);
@@ -1074,7 +1074,7 @@ index 7a9133b1f..1ccc3c156 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
-index 138d7c5cc..eab82ada2 100644
+index 4b8adba58..d298320d5 100644
 --- a/crates/ui-egui/src/present/input.rs
 +++ b/crates/ui-egui/src/present/input.rs
 @@ -94,13 +94,17 @@ fn hover(p: &mut Presenter, doc: &Document, root: NodeId, hits: &[(NodeId, Rect)
@@ -1096,7 +1096,7 @@ index 138d7c5cc..eab82ada2 100644
  }
  
  /// Scrolls the first of `targets` the wheel can still move, and smooths the wheel's speed over
-@@ -409,6 +413,8 @@ pub(super) struct InputMode {
+@@ -435,6 +439,8 @@ pub(super) struct InputMode {
  
  pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: InputMode) {
      let InputMode { over_area, clicks, keys_on, pane, now } = mode;
@@ -1105,7 +1105,7 @@ index 138d7c5cc..eab82ada2 100644
      let (pos, pressed, released, down, wheel, velocity, dt, (keys, repeats), focused, keys_down) = ctx.input(|i| {
          // The keyboard repeating a held key.
          let repeats: Vec<egui::Key> = i
-@@ -444,7 +450,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -470,7 +476,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              i.keys_down.clone(),
          )
      });
@@ -1114,7 +1114,7 @@ index 138d7c5cc..eab82ada2 100644
      // Keys held while the player stops taking the keyboard (and anything held while the window
      // loses the focus) are let go of without playing their releases: their hold times cancel.
      if !focused {
-@@ -491,6 +497,19 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -517,6 +523,19 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              return;
          }
      }
@@ -1134,7 +1134,7 @@ index 138d7c5cc..eab82ada2 100644
      // The wheel scrolls the innermost frame under the pointer that can still move that way, else
      // pans a view bigger than the window. When it stops it coasts on, slowing down.
      if wheel != Vec2::ZERO
-@@ -519,6 +538,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -545,6 +564,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
      if hover(p, doc, root, &hits, now) {
          return;
      }
@@ -1145,7 +1145,7 @@ index 138d7c5cc..eab82ada2 100644
      // Press / drag / release.
      if pressed && pos.is_some() && over_area {
          p.press = pos;
-@@ -615,13 +638,38 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -637,13 +660,38 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
      if play_keys(p, ctx, l, root, pane, now) {
          return;
      }
@@ -1191,10 +1191,10 @@ index 138d7c5cc..eab82ada2 100644
      }
      // Video triggers (as their videos come round; not while animating), on the screen and every
 diff --git a/crates/ui-egui/src/present/navigate.rs b/crates/ui-egui/src/present/navigate.rs
-index 3925d401f..6e38bf905 100644
+index f6f74dc9b..7fb2960b9 100644
 --- a/crates/ui-egui/src/present/navigate.rs
 +++ b/crates/ui-egui/src/present/navigate.rs
-@@ -42,6 +42,10 @@ impl Presenter {
+@@ -44,6 +44,10 @@ impl Presenter {
          self.closing.retain(|(_, o)| doc.contains(o.id));
          // These hold states of the document before the edit.
          self.temp = None;
@@ -1205,7 +1205,7 @@ index 3925d401f..6e38bf905 100644
          // The edit's variants replace the runtime ones: their swap times no longer apply.
          self.swapped.clear();
          self.anim = None;
-@@ -63,6 +67,12 @@ impl Presenter {
+@@ -65,6 +69,12 @@ impl Presenter {
      pub(super) fn relayout(&mut self) {
          let mut d = self.design.clone();
          if let Some(d) = d.as_mut() {
@@ -1218,7 +1218,7 @@ index 3925d401f..6e38bf905 100644
              if let Some(size) = self.fit {
                  figcraft_engine::cmd::proto::respond(d, self.current, size);
              }
-@@ -178,6 +188,10 @@ impl Presenter {
+@@ -180,6 +190,10 @@ impl Presenter {
              figcraft_engine::proto_run::remember_sections(doc, self.current, &mut self.sections);
          }
          self.arrived = now;
@@ -1229,7 +1229,7 @@ index 3925d401f..6e38bf905 100644
          self.delays_fired.clear();
          self.media.clear();
          self.media_seen.clear();
-@@ -201,6 +215,9 @@ impl Presenter {
+@@ -203,6 +217,9 @@ impl Presenter {
          self.stop_scrolling();
          self.pan = None;
          self.temp = None;
@@ -1239,22 +1239,22 @@ index 3925d401f..6e38bf905 100644
          self.current = frame;
          self.relayout();
          if let Some(s) = kept
-@@ -227,6 +244,10 @@ impl Presenter {
-         self.temp = None;
-         self.held.clear();
-         self.key_queue.clear();
+@@ -233,6 +250,10 @@ impl Presenter {
+         // the copy it is about to drop, go with it.
+         self.field_edit = None;
+         self.widget_events.clear();
 +        // Oskar's patch: per-instance changes belong to the screen they ran on
 +        self.locals.clear();
 +        self.local_temps.clear();
 +        self.live = super::data::Live::default();
          self.design = self.original.clone();
-         self.relayout();
-         self.arrive(now);
+         // Widget timers asked for before the restart belong to the run it ends.
+         self.widget_timers = figcraft_engine::widgets::CopyTimers::default();
 diff --git a/crates/ui-egui/src/present/transition.rs b/crates/ui-egui/src/present/transition.rs
-index 09403c1fd..a5b1badbd 100644
+index 00d836c5d..bb3528baa 100644
 --- a/crates/ui-egui/src/present/transition.rs
 +++ b/crates/ui-egui/src/present/transition.rs
-@@ -87,10 +87,27 @@ pub fn lerp_transform(a: Affine, sa: (f64, f64), b: Affine, sb: (f64, f64), size
+@@ -50,10 +50,27 @@ pub fn lerp_transform(a: Affine, sa: (f64, f64), b: Affine, sb: (f64, f64), size
  }
  
  fn lerp_paints(from: &[Paint], to: &mut [Paint], t: f64) {

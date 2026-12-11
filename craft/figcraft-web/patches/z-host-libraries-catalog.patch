@@ -55,7 +55,7 @@ index 000000000..1c502f36e
 +    }
 +}
 diff --git a/apps/figcraft-web/src/main.rs b/apps/figcraft-web/src/main.rs
-index e5b7e8ad0..db7b12485 100644
+index c4a0997d0..9016ff480 100644
 --- a/apps/figcraft-web/src/main.rs
 +++ b/apps/figcraft-web/src/main.rs
 @@ -54,6 +54,8 @@ mod api;
@@ -68,10 +68,10 @@ index e5b7e8ad0..db7b12485 100644
  mod host_publish;
  #[cfg(test)]
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index 8bcc6f65a..0626d1981 100644
+index b8b7aef9e..7259f9a29 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
-@@ -161,6 +161,9 @@ pub fn start() {
+@@ -174,6 +174,9 @@ pub fn start() {
                          if let Err(e) = crate::local_fonts::expose(cc.egui_ctx.clone()) {
                              log::error!("couldn't install askLocalFonts: {e:?}");
                          }
@@ -81,7 +81,7 @@ index 8bcc6f65a..0626d1981 100644
                      }
                      // The host's files arrive on the app's own open path (a dropped file's).
                      if let Some(bridge) = &app_bridge {
-@@ -348,6 +351,14 @@ impl eframe::App for WebShell {
+@@ -361,6 +364,14 @@ impl eframe::App for WebShell {
      }
  
      fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -96,7 +96,7 @@ index 8bcc6f65a..0626d1981 100644
          self.fig.control_queue.extend(crate::api::take_requests());
          self.fig.ui(ui);
          // The fonts on this computer that text asked for this frame are read; once one is in,
-@@ -420,6 +431,16 @@ impl Services for WebServices {
+@@ -437,6 +448,16 @@ impl Services for WebServices {
      fn host_file(&self, doc: u64) -> Option<String> {
          self.host.as_ref()?.host_file(doc)
      }
@@ -339,7 +339,7 @@ index 48b411e74..485fad76e 100644
          // Added by you: its server may be checked for updates from now on (#1097).
          s.allow_library(&path);
 diff --git a/crates/ui-egui/locales/en.toml b/crates/ui-egui/locales/en.toml
-index 4013b4861..0615180f3 100644
+index 2ce85c4b8..19e3d09aa 100644
 --- a/crates/ui-egui/locales/en.toml
 +++ b/crates/ui-egui/locales/en.toml
 @@ -8,6 +8,23 @@
@@ -367,7 +367,7 @@ index 4013b4861..0615180f3 100644
  "(no longer published)" = "(no longer published)"
  "({n} warnings: some entries were skipped)" = { one = "({n} warning: some entries were skipped)", other = "({n} warnings: some entries were skipped)" }
 diff --git a/crates/ui-egui/src/app/files.rs b/crates/ui-egui/src/app/files.rs
-index b1a32c1d9..df42a8f4d 100644
+index 1662dcec8..ebfd61fd2 100644
 --- a/crates/ui-egui/src/app/files.rs
 +++ b/crates/ui-egui/src/app/files.rs
 @@ -8,6 +8,10 @@ use figcraft_engine::cmd::file::FileSnapshot;
@@ -962,10 +962,10 @@ index 564ae2df4..9c7e0efde 100644
 +    chosen
 +}
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index 63c95f8c8..67f1a95ef 100644
+index fc3bcdda1..f9cebd6e0 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -932,8 +932,13 @@ pub struct UiState {
+@@ -939,8 +939,13 @@ pub struct UiState {
      /// Save was answered: the files save next frame, once a panel field the click took the
      /// keyboard from has committed what was typed (as [`UiState::after_field`]).
      pub save_on_close: bool,
@@ -979,7 +979,7 @@ index 63c95f8c8..67f1a95ef 100644
  impl Default for UiState {
      /// Seed the default UI state (panel widths, tabs, pages, Home, presenters, pickers and
      /// dialogs off, and the rest of the transient UI fields); `FigApp::new` overrides panel
-@@ -1090,6 +1095,7 @@ impl Default for UiState {
+@@ -1097,6 +1102,7 @@ impl Default for UiState {
              close_tab: None,
              close_after_save_as: None,
              save_on_close: false,
@@ -1164,7 +1164,7 @@ index b0c6ac716..c28772f11 100644
              }
          });
 diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
-index c9abf0d19..e9840cb32 100644
+index 3e3254703..ca38437f8 100644
 --- a/crates/ui-egui/src/services.rs
 +++ b/crates/ui-egui/src/services.rs
 @@ -3,6 +3,60 @@ use figcraft_engine::cmd::file::FileSnapshot;
@@ -1228,10 +1228,10 @@ index c9abf0d19..e9840cb32 100644
  /// Platform services the app crate provides (file dialogs, clipboard, URLs).
  pub trait Services {
      /// Where the in-app agent keeps `agents.json` (its providers and API keys): the app's
-@@ -157,6 +211,13 @@ pub trait Services {
-     /// Ask for them (the browser asks the person): they join the font list by name, each read when
-     /// text uses it.
-     fn ask_for_local_fonts(&mut self) {}
+@@ -177,6 +231,13 @@ pub trait Services {
+     }
+     /// Silence the loop playing, if any.
+     fn loop_stop(&mut self) {}
 +    /// Dispatch a host-defined action (e.g. opening a session page, enabling a session library).
 +    fn host_action(&mut self, _action: &str, _payload: Value) {}
 +    /// Ask the host page to open a Save As dialog for the current document; returns `true` if
