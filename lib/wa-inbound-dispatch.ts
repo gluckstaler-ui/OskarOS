@@ -14,7 +14,8 @@
 // ============================================================================
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { readSheet, updateProspect, appendActivity, normalizeWhatsAppNumber } from './crm-store'
+import { readSheet, updateProspect, appendActivity, updateActivity, updateMediaByMessageId, normalizeWhatsAppNumber } from './crm-store'
+import { UNDECRYPTED_PLACEHOLDER } from './wa-routing.mjs'
 
 export interface InboundPayload {
   phone?: string
@@ -111,6 +112,10 @@ export async function dispatchInboundToCrm(payload: InboundPayload): Promise<Inb
 
   if (!matched) {
     try {
+      // The real message after a failed decrypt takes the place of its placeholder.
+      if (payload.wa_message_id && text !== UNDECRYPTED_PLACEHOLDER) {
+        rewriteUnmatched(e => !(e.wa_message_id === payload.wa_message_id && e.body === UNDECRYPTED_PLACEHOLDER))
+      }
       appendUnmatched({
         phone: incomingPhone,
         push_name: payload.push_name ?? null,
@@ -168,6 +173,14 @@ export async function dispatchInboundToCrm(payload: InboundPayload): Promise<Inb
       media_mime: payload.media_mime ?? '',
       timestamp,
     })
+    // appendActivity returned the row that was already there for this id. When that row is the placeholder of a
+    // failed decrypt and this is the real message (the sender's phone sent it again), the row takes the real content.
+    if (activity.notes === UNDECRYPTED_PLACEHOLDER && text !== UNDECRYPTED_PLACEHOLDER) {
+      activity = (await updateActivity(activity.id, { notes: text })) ?? activity
+      if (payload.media_path && payload.wa_message_id) {
+        activity = (await updateMediaByMessageId(payload.wa_message_id, payload.media_path, payload.media_mime ?? '')) ?? activity
+      }
+    }
   } catch (err) {
     console.error(`[wa-inbound-dispatch] WhatsApp In for ${matched.id} could not be written — parked in unmatched.jsonl:`, err)
     appendUnmatched({

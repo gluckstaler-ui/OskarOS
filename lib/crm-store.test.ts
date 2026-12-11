@@ -292,6 +292,37 @@ describe('Step 1.6 — inbound WhatsApp that crm.db refuses is parked, not lost'
   })
 })
 
+describe('a WhatsApp message that could not be decrypted at first (nightly audit, 11 Dec 2026)', () => {
+  beforeEach(wipe)
+  const stub = (id: string) => ({ key: { id, remoteJid: '41791234567@s.whatsapp.net', fromMe: false }, messageStubType: 2, messageStubParameters: ['decryptPreKey failed: unknown prekey'], messageTimestamp: 1796922957 })
+  const real = (id: string, text: string) => ({ key: { id, remoteJid: '41791234567@s.whatsapp.net', fromMe: false }, message: { conversation: text }, messageTimestamp: 1796922957 })
+
+  it('the retry with the real content replaces the placeholder, on a lead and in the unmatched buffer', async () => {
+    const routing = await import('./wa-routing.mjs')
+    const wa = await import('./wa-inbound-dispatch')
+    const { readFileSync } = await import('fs')
+    const buf = join(ROOT, 'public', '_whatsapp', 'unmatched.jsonl')
+    const dedup = new Set<string>()
+    const send = (m: unknown) => routing.dispatchInboundMessage(m, { dedup, dispatcher: wa.dispatchInboundToCrm })
+
+    // no lead yet: the placeholder is stashed once, then the real message takes its place
+    expect((await send(stub('RETRY-1'))).outcome).toBe('unmatched')
+    expect((await send(stub('RETRY-1'))).outcome).toBe('deduped')
+    expect(readFileSync(buf, 'utf8')).toContain(routing.UNDECRYPTED_PLACEHOLDER)
+    expect((await send(real('RETRY-1', 'Hallo, geht Dienstag?'))).outcome).toBe('unmatched')
+    const lines = readFileSync(buf, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+    expect(lines.map(l => l.body)).toEqual(['Hallo, geht Dienstag?'])
+    expect((await send(real('RETRY-1', 'Hallo, geht Dienstag?'))).outcome).toBe('deduped')
+
+    // on a lead: one row, and it carries the real text
+    boot.getDb().prepare(`INSERT INTO prospects (id, company, phone, created_at) VALUES ('P001', 'Praxis', '0791234567', '2026')`).run()
+    expect((await send(stub('RETRY-2'))).outcome).toBe('matched')
+    expect(store.readActivities('P001').filter(a => a.type === 'WhatsApp In').map(a => a.notes)).toEqual([routing.UNDECRYPTED_PLACEHOLDER])
+    expect((await send(real('RETRY-2', 'Ja, 14 Uhr.'))).outcome).toBe('matched')
+    expect(store.readActivities('P001').filter(a => a.type === 'WhatsApp In').map(a => a.notes)).toEqual(['Ja, 14 Uhr.'])
+  })
+})
+
 describe('Step 1.7 — the store under real SQLite conditions', () => {
   beforeEach(wipe)
 

@@ -65,7 +65,11 @@ export interface SweepProgress {
   new_mail: string[]            // eml paths of this sweep's new INBOX mail (the briefing list source)
 }
 
-const progress: SweepProgress = { phase: 'idle', done_n: 0, total_n: 0, filed: 0, new_mail: [] }
+// On globalThis, like the sweep lock below: the heartbeat's sweep and the status route do not always share one
+// instance of this module (a dev hot reload re-runs it), and a module-level object made /api/admin/mail/status
+// answer `idle`, healthy, last_sweep_at null while sweeps ran and failed (nightly audit, 11 Dec 2026).
+const progressHolder = globalThis as typeof globalThis & { __oskarMailProgress?: SweepProgress }
+const progress: SweepProgress = (progressHolder.__oskarMailProgress ??= { phase: 'idle', done_n: 0, total_n: 0, filed: 0, new_mail: [] })
 export function getMailProgress(): SweepProgress { return { ...progress, new_mail: [...progress.new_mail] } }
 
 function setPhase(phase: SweepPhase, patch: Partial<SweepProgress> = {}) {

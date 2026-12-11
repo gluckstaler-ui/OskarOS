@@ -176,7 +176,8 @@ class WaRuntime {
       const day = new Date().toISOString().slice(0, 10)
       const dirAbs = join(MESSAGES_DIR, day)
       const fileAbs = join(dirAbs, `${safeId}.json`)
-      if (existsSync(fileAbs)) return
+      // Kept as first written, except the stub of a failed decrypt: the retry's real envelope replaces it.
+      if (existsSync(fileAbs) && !(m.message && /"messageStubType": 2\b/.test(readFileSync(fileAbs, 'utf-8')))) return
       mkdirSync(dirAbs, { recursive: true })
       writeFileSync(fileAbs, JSON.stringify(m, BufferJSON.replacer, 2), 'utf-8')
     } catch (err) {
