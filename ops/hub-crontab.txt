@@ -20,3 +20,5 @@ CRON_TZ=Europe/Zurich
 0 1 * * * OSKAR_NODE_BIN=/opt/alt/alt-nodejs24/root/usr/bin/node /bin/bash $HOME/webbuilder/ops/nightly-audit.sh
 # 02:30 — Padawan Sage: SESSION.md compacted, user.md fresh (the running server does the sweep)
 30 2 * * * /bin/bash -c 'cd $HOME/webbuilder && curl -s -o logs/sage-cron.json -w "\%{http_code}\n" --max-time 1700 -X POST -H "Authorization: Bearer $(sed -n "s/^CRON_SECRET=//p" .env.local)" https://awesome-ux.ch/api/cron/sage-all >> logs/sage-cron.log 2>&1'
+# every 15 min — file new mail; the app's own heartbeat dies with LiteSpeed's 300 s idle exit (ops/hub-mail-sweep.sh)
+*/15 * * * * OSKAR_NODE_BIN=/opt/alt/alt-nodejs24/root/usr/bin/node /bin/bash $HOME/webbuilder/ops/hub-mail-sweep.sh
