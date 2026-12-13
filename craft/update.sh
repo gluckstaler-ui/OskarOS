@@ -18,6 +18,8 @@ case "$repo" in
   *) echo "usage: craft/update.sh figcraft|photocraft <sha>"; echo "__UPDATE_DONE__ 2"; exit 2 ;;
 esac
 if ! [[ "$new" =~ ^[0-9a-f]{7}$ ]]; then echo "error: the new pin is 7 hex digits"; echo "__UPDATE_DONE__ 2"; exit 2; fi
+# a lock whose run is gone (killed: no EXIT trap ran) is taken over, or no update would ever run again
+if [ -d .update.lock ] && ! kill -0 "$(cat .update.lock/pid 2>/dev/null || echo 0)" 2>/dev/null; then echo "taking over the lock of a run that is gone (pid $(cat .update.lock/pid 2>/dev/null))"; rm -rf .update.lock; fi
 if ! mkdir .update.lock 2>/dev/null; then echo "error: an update is already running (craft/.update.lock)"; echo "__UPDATE_DONE__ 3"; exit 3; fi
 echo $$ > .update.lock/pid
 # The app that started us must stay up while we build: on the hub LiteSpeed ends an app 300 s after its last
