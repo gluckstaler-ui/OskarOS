@@ -26,6 +26,15 @@
  * the cheap unblock until that refactor lands.
  */
 
+// Thread pool (nightly audit, 2026-12-12). Node resolves host names (getaddrinfo) and reads files on the
+// same four threads. On 10 Dec 2026, twice, the network was half gone, and every request, even
+// /api/version, answered after 34–37 s, all at the same moment, with mail `ENOTFOUND` and WhatsApp
+// `timedOut` beside them: the picture of four name lookups waiting for their timeout while every file
+// read queues behind them. Shown with a script (four held threads delay one readFile until they end;
+// with 16 threads it does not wait); not caught live, so if the 34 s blocks come back with this in
+// place, the cause is another one. Must be set before the pool's first use, so it sits at the top.
+process.env.UV_THREADPOOL_SIZE ||= '16'
+
 // Dev-mode heap leak (Step 1.2, 2026-11-22). React 19's Flight server, in
 // DEV builds only, installs an async_hooks hook that records every promise in
 // a `pendingOperations` map and chains them (.awaited / .previous), which

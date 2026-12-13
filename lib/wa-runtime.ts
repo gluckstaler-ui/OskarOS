@@ -340,6 +340,21 @@ class WaRuntime {
           saveCreds: () => Promise<void>
         }
 
+        // Nightly audit, 13 Dec 2026 · `decryptPreKey failed: unknown prekey`, six since Baileys 7.2.0 (10 Dec):
+        // a sender encrypts for a one-time key this device no longer has. The log named neither the id nor
+        // how far it is from the newest one, so nobody could tell a key already used from one never stored.
+        // This line says which id was asked for.
+        const readKeys = state.keys.get.bind(state.keys) as (type: string, ids: string[]) => Promise<Record<string, unknown>>
+        ;(state.keys as { get: unknown }).get = async (type: string, ids: string[]) => {
+          const found = await readKeys(type, ids)
+          if (type === 'pre-key') {
+            for (const id of ids) {
+              if (!found[id]) this.pushLog('warn', `prekey ${id} asked for and not in db/whatsapp/auth (next new id: ${state.creds.nextPreKeyId})`)
+            }
+          }
+          return found
+        }
+
         // 2026-12-01 · WhatsApp refused Baileys' published version (2.3000.1043857760) with 405 "client_too_old"
         // from ~00:20 UTC while WhatsApp Web itself was at 2.3000.1056633114 (Baileys issue #2733). So: the live
         // version from web.whatsapp.com/sw.js first, the version Baileys' repo publishes when that read fails.

@@ -13,6 +13,13 @@
 // through the exact routing function the bridge uses, then verifies the
 // CRM activity log got the rows it should have got. Bridge doesn't need
 // to be running — this tests the routing implementation directly.
+//
+// IT WRITES INTO THE LIVE CRM of the server it talks to: six "WhatsApp In"
+// rows (wa_message_id E2E_…) on the lead with phone 41787495200 and one
+// "E2E Test" line in public/_whatsapp/unmatched.jsonl, and it leaves them
+// there. After a run, delete those rows (DELETE /api/admin/crm/activities/<id>)
+// and that line. The nightly audit of 11 Dec 2026 ran it and left them in
+// Filippo's own thread for a day.
 // ============================================================================
 
 import { dispatchInboundMessage } from '../lib/wa-routing.mjs'
