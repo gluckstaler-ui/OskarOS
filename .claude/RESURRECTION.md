@@ -84,6 +84,20 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-14 — Nightly audit on the MacBook (01:00–02:15)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **The nights of 12 and 13 Dec have no line:** the Mac restarted at 01:33 and 01:36, both times while the FigCraft update was in «build the design module». 12 Dec left a `ResetCounter` report (`btn_rst`, the power button), 13 Dec a `shutdown_stall`. No panic report. The cause is not found.
+- **The build alone is not it:** tonight the same update ran to the end twice with nobody at the Mac (d21f82e → 9155397 → f771769, 18/18 each, 30 minutes each; memory never under 50 % free, largest `rustc` 7.1 GB). `craft/.update-watch.log` has a line every 5 s of both runs. Run that watch beside every nightly update (the script is in the playbook, § 3); its `hid_idle` says whether someone was at the Mac.
+- **Before the update:** the tree was half new from 13 Dec (pin and editor c71e761, design module d21f82e). Put back by hand from `craft/.prev`, update check 18/18 on d21f82e, then updated.
+- **Committed:** b0db5cc (FigCraft 9155397, PhotoCraft 85bd4c8, the two patches the audit of 12 Dec rewrote for FigCraft's built-in library) and the commit after it (FigCraft f771769, playbook, this file).
+- **Still open, Ralph's call (from 11 Dec):** `craft/design/test/update-check.cjs` in git still plays hover, typing and drag in Present; the trimmed check is an uncommitted edit of another session, and every update here passes only with it. A clean checkout (the hub) fails those five.
+- **Still open:** Camera Raw's craft-libs rev (`craft/image/Cargo.toml` 16bddc3) waits for the uncommitted work in `craft/image`.
+- **The hub is out of reach from here:** `ssh-add -l` has no identities since the restarts, so no `git fetch hub`, no push to the hub. Its own audit mailed «The Consular answered but wrote no audit line» on 11, 12 and 13 Dec. Once Ralph has unlocked the keys: `git push hub main`, then read `~/webbuilder/logs/nightly-audit.log` on the hub.
+- **The MacBook's alerts are never mailed:** `OSKAR_ALERT_EMAIL` is not in `.env.local`. The alert of 11 Dec (the update-check decision) reached nobody.
+- **The `prekey <id> asked for` line** (300d0df) fires for healthy messages too; it counts only beside a `decryptPreKey failed`. None since 12 Dec 19:40Z.
+
 ## 2026-12-11 — Nightly audit on the MacBook, the first one run by Claude Code (01:00–02:45)
 
 The details and the lessons are in `agents/CONSULAR-NIGHTLY-AUDIT.md`; the night's line is in `db/nightly-audit.jsonl`.
