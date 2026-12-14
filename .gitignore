@@ -11,6 +11,7 @@ out/
 # craft/update.sh (the Upstream card's Update): the previous build, its log, its lock
 /craft/.prev/
 /craft/.update.log
+/craft/.update-watch.log
 /craft/.update.lock/
 # the design module craft/build.sh writes for the canvas worker (28 MB; shipped by deploy-server.sh, like .next)
 /scripts/craft/

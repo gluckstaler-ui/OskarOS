@@ -1,25 +1,25 @@
 diff --git a/crates/format/src/rest.rs b/crates/format/src/rest.rs
-index 8af3e11dd..625fc8560 100644
+index 3075500ad..eb7cda58a 100644
 --- a/crates/format/src/rest.rs
 +++ b/crates/format/src/rest.rs
-@@ -185,6 +185,12 @@ pub fn import_with(v: &Value, variables: Option<&Value>, images: ImageResolver)
-     import_parts(v, variables, images, Vec::new(), MAX_NODES, false, false)
+@@ -187,6 +187,12 @@ pub fn import_with(v: &Value, variables: Option<&Value>, images: ImageResolver)
+     import_parts(v, variables, images, Vec::new(), MAX_NODES, ImageFilterModel::DesignApi, None)
  }
  
 +/// Oskar's patch: [`import`] with a layer cap of its own (a page with many screens at three widths runs
 +/// to more layers than [`MAX_NODES`]).
 +pub fn import_capped(v: &Value, images: ImageResolver, max_nodes: usize) -> Result<(Document, Vec<String>), FormatError> {
-+    import_parts(v, None, images, Vec::new(), max_nodes, false, false)
++    import_parts(v, None, images, Vec::new(), max_nodes, ImageFilterModel::DesignApi, None)
 +}
 +
  /// Internal .fig JSON path: GUID provenance is not part of the public REST import contract.
  /// The `.fig` import itself goes through [`import_with_networks`].
  #[cfg(test)]
 diff --git a/crates/format/src/rest/proto.rs b/crates/format/src/rest/proto.rs
-index 454956850..855ec1a35 100644
+index 36066b854..0b9e24c4b 100644
 --- a/crates/format/src/rest/proto.rs
 +++ b/crates/format/src/rest/proto.rs
-@@ -156,6 +156,11 @@ impl Ctx<'_> {
+@@ -157,6 +157,11 @@ impl Ctx<'_> {
              self.warn("prototype interactions without supported actions were skipped");
              return None;
          }
@@ -31,7 +31,7 @@ index 454956850..855ec1a35 100644
          let (transition, duration_ms, easing) = match transition {
              Some(t) => self.transition(t),
              None => (Transition::Instant, DEFAULT_MS, Easing::default()),
-@@ -640,6 +645,11 @@ pub(crate) fn key_name(code: f64) -> Option<String> {
+@@ -641,6 +646,11 @@ pub(crate) fn key_name(code: f64) -> Option<String> {
          13 => "Enter".into(),
          27 => "Escape".into(),
          32 => "Space".into(),
@@ -44,10 +44,10 @@ index 454956850..855ec1a35 100644
          38 => "ArrowUp".into(),
          39 => "ArrowRight".into(),
 diff --git a/crates/ui-egui/Cargo.toml b/crates/ui-egui/Cargo.toml
-index 4001d5720..4298cb2c9 100644
+index f56568c04..49bf599b3 100644
 --- a/crates/ui-egui/Cargo.toml
 +++ b/crates/ui-egui/Cargo.toml
-@@ -62,3 +62,7 @@ craft-automation = { workspace = true, features = ["agents", "ui"] }
+@@ -68,3 +68,7 @@ craft-automation = { workspace = true, features = ["agents", "ui"] }
  craft-control = { workspace = true }
  # Colour emoji (COLR, sbix, CBDT) in the UI from the system's emoji face; the web build has none.
  craft-ui = { workspace = true, features = ["color_fonts"] }
@@ -56,7 +56,7 @@ index 4001d5720..4298cb2c9 100644
 +[target.'cfg(target_arch = "wasm32")'.dependencies]
 +web-sys = { version = "0.3", features = ["HtmlAudioElement", "HtmlMediaElement"] }
 diff --git a/crates/ui-egui/src/present.rs b/crates/ui-egui/src/present.rs
-index 965e45498..19b913f2c 100644
+index 845966571..a1b550cad 100644
 --- a/crates/ui-egui/src/present.rs
 +++ b/crates/ui-egui/src/present.rs
 @@ -42,6 +42,7 @@ use crate::widgets;
@@ -126,7 +126,7 @@ index 965e45498..19b913f2c 100644
      delays_fired: HashSet<(NodeId, usize)>,
      /// Video layers whose playback an action changed (videos start over when a screen shows).
      media: HashMap<NodeId, media::Media>,
-@@ -532,6 +571,10 @@ impl Presenter {
+@@ -534,6 +573,10 @@ impl Presenter {
              anim_cost: None,
              #[cfg(test)]
              uploaded: Vec::new(),
@@ -137,7 +137,7 @@ index 965e45498..19b913f2c 100644
              temp: None,
              textures: HashMap::new(),
              texture_tick: 0,
-@@ -542,6 +585,7 @@ impl Presenter {
+@@ -544,6 +587,7 @@ impl Presenter {
              pointers: Vec::new(),
              bar_thumb: None,
              arrived: -1.0,
@@ -278,10 +278,10 @@ index 464ddd2cf..47444fdfc 100644
                  set
              }
 diff --git a/crates/ui-egui/src/present/behaviour_tests.rs b/crates/ui-egui/src/present/behaviour_tests.rs
-index ed95c97b5..e2031ee90 100644
+index b826a7da6..416d3ae20 100644
 --- a/crates/ui-egui/src/present/behaviour_tests.rs
 +++ b/crates/ui-egui/src/present/behaviour_tests.rs
-@@ -466,7 +466,8 @@ fn interactive_components_change_in_place() {
+@@ -485,7 +485,8 @@ fn interactive_components_change_in_place() {
      for (k, want, why) in [(1.0, on_, "Off's click: changes to On"), (2.0, off, "On's click: back to Off")] {
          assert!(p.fire(toggle, 0, None, k), "{why}");
          assert_eq!((shows(&p), p.current), (Some(want), screen), "{why}");
@@ -985,7 +985,7 @@ index 000000000..80876f4aa
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/draw.rs b/crates/ui-egui/src/present/draw.rs
-index 7a9133b1f..1ccc3c156 100644
+index 3c1cc56fc..c6a4e97a6 100644
 --- a/crates/ui-egui/src/present/draw.rs
 +++ b/crates/ui-egui/src/present/draw.rs
 @@ -23,6 +23,7 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
@@ -996,7 +996,7 @@ index 7a9133b1f..1ccc3c156 100644
              p.anim = None;
          } else {
              ctx.request_repaint();
-@@ -93,6 +94,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -103,6 +104,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
              on_clip.image(d.tex.id(), r, uv, Color32::WHITE);
          }
      }
@@ -1007,7 +1007,7 @@ index 7a9133b1f..1ccc3c156 100644
      // Overlays (each with its background and opening transition); closing ones run it backwards.
      let mut ovs: Vec<(f64, OverlayState)> =
          p.overlays.iter().map(|o| (if o.dur > 0.0 { ((now - o.opened) / o.dur).clamp(0.0, 1.0) } else { 1.0 }, o.clone())).collect();
-@@ -128,6 +133,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -138,6 +143,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
      }
      // Finished closing animations go (after drawing, so they stayed paired with the layout).
      p.closing.retain(|(at, o)| now - at < o.dur);
@@ -1016,7 +1016,7 @@ index 7a9133b1f..1ccc3c156 100644
      // Hotspot flash after a click on nothing.
      if now < p.flash_until {
          let (root, place, clip) = l.active(p.current);
-@@ -270,3 +277,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
+@@ -285,3 +292,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
      const EPS: f64 = 1e-3;
      (a.x0 - b.x0).abs() < EPS && (a.y0 - b.y0).abs() < EPS && (a.x1 - b.x1).abs() < EPS && (a.y1 - b.y1).abs() < EPS
  }
@@ -1074,7 +1074,7 @@ index 7a9133b1f..1ccc3c156 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
-index 4b8adba58..d298320d5 100644
+index 7c33ac382..13397f65c 100644
 --- a/crates/ui-egui/src/present/input.rs
 +++ b/crates/ui-egui/src/present/input.rs
 @@ -94,13 +94,17 @@ fn hover(p: &mut Presenter, doc: &Document, root: NodeId, hits: &[(NodeId, Rect)
@@ -1096,7 +1096,7 @@ index 4b8adba58..d298320d5 100644
  }
  
  /// Scrolls the first of `targets` the wheel can still move, and smooths the wheel's speed over
-@@ -435,6 +439,8 @@ pub(super) struct InputMode {
+@@ -428,6 +432,8 @@ pub(super) struct InputMode {
  
  pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: InputMode) {
      let InputMode { over_area, clicks, keys_on, pane, now } = mode;
@@ -1105,7 +1105,7 @@ index 4b8adba58..d298320d5 100644
      let (pos, pressed, released, down, wheel, velocity, dt, (keys, repeats), focused, keys_down) = ctx.input(|i| {
          // The keyboard repeating a held key.
          let repeats: Vec<egui::Key> = i
-@@ -470,7 +476,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -463,7 +469,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              i.keys_down.clone(),
          )
      });
@@ -1114,7 +1114,7 @@ index 4b8adba58..d298320d5 100644
      // Keys held while the player stops taking the keyboard (and anything held while the window
      // loses the focus) are let go of without playing their releases: their hold times cancel.
      if !focused {
-@@ -517,6 +523,19 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -510,6 +516,19 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              return;
          }
      }
@@ -1134,7 +1134,7 @@ index 4b8adba58..d298320d5 100644
      // The wheel scrolls the innermost frame under the pointer that can still move that way, else
      // pans a view bigger than the window. When it stops it coasts on, slowing down.
      if wheel != Vec2::ZERO
-@@ -545,6 +564,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -538,6 +557,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
      if hover(p, doc, root, &hits, now) {
          return;
      }
@@ -1145,7 +1145,7 @@ index 4b8adba58..d298320d5 100644
      // Press / drag / release.
      if pressed && pos.is_some() && over_area {
          p.press = pos;
-@@ -637,13 +660,38 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -630,13 +653,38 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
      if play_keys(p, ctx, l, root, pane, now) {
          return;
      }
@@ -1191,10 +1191,10 @@ index 4b8adba58..d298320d5 100644
      }
      // Video triggers (as their videos come round; not while animating), on the screen and every
 diff --git a/crates/ui-egui/src/present/navigate.rs b/crates/ui-egui/src/present/navigate.rs
-index f6f74dc9b..7fb2960b9 100644
+index e70b91356..5795147c3 100644
 --- a/crates/ui-egui/src/present/navigate.rs
 +++ b/crates/ui-egui/src/present/navigate.rs
-@@ -44,6 +44,10 @@ impl Presenter {
+@@ -65,6 +65,10 @@ impl Presenter {
          self.closing.retain(|(_, o)| doc.contains(o.id));
          // These hold states of the document before the edit.
          self.temp = None;
@@ -1205,7 +1205,7 @@ index f6f74dc9b..7fb2960b9 100644
          // The edit's variants replace the runtime ones: their swap times no longer apply.
          self.swapped.clear();
          self.anim = None;
-@@ -65,6 +69,12 @@ impl Presenter {
+@@ -86,6 +90,12 @@ impl Presenter {
      pub(super) fn relayout(&mut self) {
          let mut d = self.design.clone();
          if let Some(d) = d.as_mut() {
@@ -1218,7 +1218,7 @@ index f6f74dc9b..7fb2960b9 100644
              if let Some(size) = self.fit {
                  figcraft_engine::cmd::proto::respond(d, self.current, size);
              }
-@@ -180,6 +190,10 @@ impl Presenter {
+@@ -201,6 +211,10 @@ impl Presenter {
              figcraft_engine::proto_run::remember_sections(doc, self.current, &mut self.sections);
          }
          self.arrived = now;
@@ -1229,7 +1229,7 @@ index f6f74dc9b..7fb2960b9 100644
          self.delays_fired.clear();
          self.media.clear();
          self.media_seen.clear();
-@@ -203,6 +217,9 @@ impl Presenter {
+@@ -224,6 +238,9 @@ impl Presenter {
          self.stop_scrolling();
          self.pan = None;
          self.temp = None;
@@ -1239,7 +1239,7 @@ index f6f74dc9b..7fb2960b9 100644
          self.current = frame;
          self.relayout();
          if let Some(s) = kept
-@@ -233,6 +250,10 @@ impl Presenter {
+@@ -254,6 +271,10 @@ impl Presenter {
          // the copy it is about to drop, go with it.
          self.field_edit = None;
          self.widget_events.clear();
