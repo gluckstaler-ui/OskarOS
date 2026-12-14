@@ -94,7 +94,7 @@ The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY
 - **Committed:** b0db5cc (FigCraft 9155397, PhotoCraft 85bd4c8, the two patches the audit of 12 Dec rewrote for FigCraft's built-in library) and the commit after it (FigCraft f771769, playbook, this file).
 - **Still open, Ralph's call (from 11 Dec):** `craft/design/test/update-check.cjs` in git still plays hover, typing and drag in Present; the trimmed check is an uncommitted edit of another session, and every update here passes only with it. A clean checkout (the hub) fails those five.
 - **Still open:** Camera Raw's craft-libs rev (`craft/image/Cargo.toml` 16bddc3) waits for the uncommitted work in `craft/image`.
-- **The hub is out of reach from here:** `ssh-add -l` has no identities since the restarts, so no `git fetch hub`, no push to the hub. Its own audit mailed «The Consular answered but wrote no audit line» on 11, 12 and 13 Dec. Once Ralph has unlocked the keys: `git push hub main`, then read `~/webbuilder/logs/nightly-audit.log` on the hub.
+- **The hub is out of reach from here:** `ssh-add -l` has no identities since the restarts, so no `git fetch hub`, no push to the hub. Its own audit mailed «The Consular answered but wrote no audit line» on 11, 12, 13 and 14 Dec. Once Ralph has unlocked the keys: `git push hub main`, then read `~/webbuilder/logs/nightly-audit.log` on the hub.
 - **The MacBook's alerts are never mailed:** `OSKAR_ALERT_EMAIL` is not in `.env.local`. The alert of 11 Dec (the update-check decision) reached nobody.
 - **The `prekey <id> asked for` line** (300d0df) fires for healthy messages too; it counts only beside a `decryptPreKey failed`. None since 12 Dec 19:40Z.
 
