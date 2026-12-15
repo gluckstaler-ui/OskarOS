@@ -1222,6 +1222,7 @@ dependencies = [
  "figcraft-text",
  "figcraft-vectordrawable",
  "flate2",
+ "image",
  "log",
  "regex",
  "same-file",

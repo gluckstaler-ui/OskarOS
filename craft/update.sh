@@ -21,6 +21,8 @@ if ! [[ "$new" =~ ^[0-9a-f]{7}$ ]]; then echo "error: the new pin is 7 hex digit
 if ! mkdir .update.lock 2>/dev/null; then echo "error: an update is already running (craft/.update.lock)"; echo "__UPDATE_DONE__ 3"; exit 3; fi
 echo $$ > .update.lock/pid
 trap 'rm -rf .update.lock' EXIT
+# A Mac stays awake for as long as this run lasts, display included (the test below needs it).
+command -v caffeinate >/dev/null 2>&1 && caffeinate -dims -w $$ &
 
 old=$(sed -n "s/^$var=\([0-9a-f]\{7\}\).*/\1/p" build.sh)
 echo "UPDATE $repo $old $new $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -104,6 +106,9 @@ krilla=$(sed -n 's/^krilla = { git.*rev = "\([0-9a-f]*\)".*/\1/p' .upstream/figc
 bash build.sh design || fail "the design module didn't build at $new"
 
 phase "test"
+# Headless Chrome draws no frame while the Mac's display sleeps, and the editor answers only between frames: on
+# 15 Dec 2026 the check stood at «Loading fonts…» for five minutes on a build that was fine. -u wakes the display.
+command -v caffeinate >/dev/null 2>&1 && caffeinate -u -t 2
 node design/test/update-check.cjs --base="${OSKAR_BASE:-http://localhost:${PORT:-3000}}" || fail "the update check failed (see above)"
 
 phase "keep"

@@ -801,7 +801,7 @@ index 564ae2df4..9c7e0efde 100644
 +            if resp.hovered() { t.hover } else { t.panel },
 +            t.canvas,
 +            if item.active {
-+                if is_lib { crate::theme::COMPONENT } else { ACCENT }
++                if is_lib { crate::theme::COMPONENT } else { crate::theme::accent_over(t, t.panel) }
 +            } else if resp.hovered() {
 +                t.border_strong
 +            } else {
@@ -838,7 +838,7 @@ index 564ae2df4..9c7e0efde 100644
 +    } else if is_lib {
 +        Some((tr("Library"), crate::theme::COMPONENT, Color32::WHITE))
 +    } else if item.active {
-+        Some((tr("Open"), ACCENT, Color32::WHITE))
++        Some((tr("Open"), crate::theme::accent_fill(t, preview_bg), Color32::WHITE))
 +    } else {
 +        None
 +    };
