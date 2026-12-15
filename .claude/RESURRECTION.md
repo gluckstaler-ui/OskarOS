@@ -84,6 +84,16 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-15 — Nightly audit on the MacBook (01:00–03:45)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **The Mac slept through the audit.** `pmset sleep 1`: idle sleep a minute after the last input, then one or two minutes awake every 16. From 01:08 to 02:32 everything ran in those slices (`date` jumped a quarter of an hour between two commands). `ops/nightly-audit.sh` now runs `caffeinate -ims -w $$`. The night of 14 Dec went through only because Ralph was at the Mac until 00:46.
+- **The display sleeps too, and headless Chrome then draws no frame:** the update check stood at «Loading fonts…» for five minutes on a good build. Proven on the old editor (hang with the display asleep, ready in 7 s after `caffeinate -u`). `craft/update.sh` holds Mac and display awake and wakes the display before its test. `craft/design/test/editor-console.cjs` prints the browser console of a canvas page.
+- **FigCraft f771769 → b4e890b (79 commits, the accent colour #1776):** `oskar-theme.patch` refitted (a comment conflict; Polar's green counts as built in for `with_accent`, so dark popovers on Polar stay Onyx), `z-host-libraries-catalog.patch` uses `accent_over` / `accent_fill` where it used the removed `ACCENT`. Four starts: the theme patch did not fit, the library patch did not compile, the check hung on the sleeping display, the fourth passed 18/18 (bdc4444). PhotoCraft pin → 63fe101 (cba0be7). FigCraft is 16 ahead again (e57ef52): next night.
+- **probe-model 500** (once, 14 Dec 13:00Z): the cold probe raced the starting bridge and timed out at 8 s. The route answers with whichever reports first (2f9204f). Open: the server's cold probe takes 5 to 7 s, the same command from a shell 1.3 s; not found why.
+- **Still open, Ralph's:** the trimmed `update-check.cjs` (uncommitted, from 11 Dec); SSH keys locked, so no hub (its mail of 15 Dec again says no audit line, but its Consular was at work: «updating the Claude CLI…»); `OSKAR_ALERT_EMAIL` not set on the MacBook; Camera Raw's craft-libs rev waits for the uncommitted work in `craft/image`.
+
 ## 2026-12-14 — Nightly audit on the MacBook (01:00–02:15)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
