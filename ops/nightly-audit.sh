@@ -30,6 +30,11 @@ ALERT_TO="$(envval OSKAR_ALERT_EMAIL)"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 problems=()
 
+# The MacBook goes to idle sleep a minute after the last input (pmset sleep 1) and then wakes for a minute every
+# quarter of an hour: on 15 Dec 2026 the audit and its FigCraft build ran only in those minutes, a 30-minute build
+# took two hours. caffeinate holds the Mac awake until this script ends (-w: until that process exits).
+command -v caffeinate >/dev/null 2>&1 && caffeinate -ims -w $$ &
+
 # 1. (the backup is the Consular's since 10 Dec 2026: it compares the database with the newest copy in ~/backups/crm
 #    and runs scripts/crm-backup.mjs only when something changed; agents/CONSULAR-NIGHTLY-AUDIT.md § 4)
 

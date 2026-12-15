@@ -193,9 +193,29 @@ export async function GET(
       return NextResponse.json({ model: cached, source: 'bridge-cache' }, { headers: NO_CACHE })
     }
 
-    // No bridge running — spawn a real probe.
-    const probed = await probeCliModel()
-    return NextResponse.json({ model: probed, source: 'cli-probe' }, { headers: NO_CACHE })
+    // No bridge has reported yet: spawn a real probe, and take the bridge's own
+    // init if a bridge starting for this session reports first. The page asks
+    // here in the same second its first message starts the bridge; on
+    // 14 Dec 2026 the two CLIs started side by side, each took over 8 s to
+    // init, and the probe's timeout was answered as a 500 two seconds before
+    // the bridge had the model.
+    let probeFailed = false
+    const probe = probeCliModel().then(
+      (model) => ({ model, source: 'cli-probe' as const }),
+      (err) => { probeFailed = true; throw err },
+    )
+    const bridge = (async () => {
+      const until = Date.now() + 20_000
+      while (Date.now() < until) {
+        const model = bridgeManager.getProcessActualModel?.(sessionId) ?? null
+        if (model) return { model, source: 'bridge-cache' as const }
+        if (probeFailed && !bridgeManager.hasProcess(sessionId)) break
+        await new Promise((r) => setTimeout(r, 250))
+      }
+      throw new Error('no bridge reported a model')
+    })()
+    const answer = await Promise.any([probe, bridge]).catch(() => probe)
+    return NextResponse.json(answer, { headers: NO_CACHE })
   } catch (err) {
     console.error('[/api/sessions/[id]/probe-model] failed:', err instanceof Error ? err.message : err)
     return NextResponse.json(
