@@ -84,6 +84,16 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-16 — Nightly audit on the MacBook (01:00–01:40)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **The caffeinate of 15 Dec holds:** `date` ran without a jump, the whole audit took 40 minutes.
+- **Ralph was at the Mac, in a game, while the build ran at load 350** (`pmset -g assertions`: `Total War PHARAOH DYNASTIES`, `UserIsActive` from the mouse; swap 22 GB before the build). The running build was set to `renice 10` by hand; `craft/update.sh` now does that itself at its start. A possible reason for the power button of 12 Dec, not proven.
+- **FigCraft b4e890b → 21c50c6 (140 commits):** `z-proto-player.patch` did not fit `present/input.rs` (FigCraft's `InputMode` got `activate` and `hot`); both sides stay. Second start: 18/18, editor 10 min, design module 8 min. PhotoCraft pin 63fe101 → 05f7497.
+- **The day's 27 WhatsApp `timedOut` and 13 failed mail sweeps are all the Mac's sleep** (02:42–08:51Z and 12:53–16:49Z, the hours of `Sleep`/`DarkWake` in `pmset -g log`). From 12:53 to 14:22Z WhatsApp was off for 89 minutes: in each dark wake the name lookup fails before the network is up. That is `pmset sleep 1` on a Mac nobody touches; Ralph's setting.
+- **Still open, Ralph's:** the trimmed `update-check.cjs` (uncommitted, from 11 Dec); SSH keys locked, so no hub (sixth mail «wrote no audit line», 16 Dec 00:00Z, reply `(the Consular returned no text)` with a deck); `OSKAR_ALERT_EMAIL` not set on the MacBook; Camera Raw's craft-libs rev waits for the uncommitted work in `craft/image`. Not done: timing the model probe from the server against the shell (the Mac was not idle).
+
 ## 2026-12-15 — Nightly audit on the MacBook (01:00–03:45)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.

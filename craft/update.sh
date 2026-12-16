@@ -23,6 +23,9 @@ echo $$ > .update.lock/pid
 trap 'rm -rf .update.lock' EXIT
 # A Mac stays awake for as long as this run lasts, display included (the test below needs it).
 command -v caffeinate >/dev/null 2>&1 && caffeinate -dims -w $$ &
+# The build gives way to whoever is at the machine: on 16 Dec 2026 it ran at load 350 beside a game in front.
+# Everything this run starts (cargo, rustc, wasm-opt, Chrome) takes the lowered priority with it.
+renice 10 -p $$ >/dev/null 2>&1 || true
 
 old=$(sed -n "s/^$var=\([0-9a-f]\{7\}\).*/\1/p" build.sh)
 echo "UPDATE $repo $old $new $(date -u +%Y-%m-%dT%H:%M:%SZ)"
