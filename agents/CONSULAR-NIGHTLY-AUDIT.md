@@ -12,7 +12,7 @@ Two machines run the audit, each for itself. On both you change the code yoursel
   - Node and npm are in `/opt/alt/alt-nodejs24/root/usr/bin`. Packages are installed in `~/oskar-src` (`npm install --legacy-peer-deps`). The running app has its own older set in `~/webbuilder/node_modules`; a package only the new code needs is linked in from `~/oskar-src/node_modules`, as `baileys` is.
 - **Keep what you changed:** start with `git pull`, end with a commit and `git push origin main`. On the hub, `origin` is the repository `~/oskar.git` on the hub itself. The MacBook reaches it as remote `hub`: `git pull hub main` brings the hub's commits, `git push hub main` and `git push origin main` send the MacBook's to the hub and to GitHub.
 
-The wake-up message gives you `$OSKAR`, this machine's own address, and the `X-Oskar-Internal` header. Send the header with every call to `$OSKAR/api/admin/…`.
+The wake-up message gives you `$OSKAR`, this machine's own address, and the `X-Oskar-Internal` header. Send the header with every call to `$OSKAR/api/admin/…`. On the hub Oskar's own login gate is on since 16 Dec 2026 (`OSKAR_AUTH_SECRET` + `OSKAR_AUTH_HTPASSWD` in `.env.local`): the header is then the signed token, a plain word like `nightly-audit` answers 401. A script of ours that calls `/api/admin/…` computes the token the way `ops/nightly-audit.sh` does.
 
 ## 0. Errors
 
