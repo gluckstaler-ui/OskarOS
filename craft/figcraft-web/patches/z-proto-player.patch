@@ -1,5 +1,5 @@
 diff --git a/crates/format/src/rest.rs b/crates/format/src/rest.rs
-index 3075500ad..eb7cda58a 100644
+index 1baf3ea71..0de438f45 100644
 --- a/crates/format/src/rest.rs
 +++ b/crates/format/src/rest.rs
 @@ -187,6 +187,12 @@ pub fn import_with(v: &Value, variables: Option<&Value>, images: ImageResolver)
@@ -56,7 +56,7 @@ index f56568c04..49bf599b3 100644
 +[target.'cfg(target_arch = "wasm32")'.dependencies]
 +web-sys = { version = "0.3", features = ["HtmlAudioElement", "HtmlMediaElement"] }
 diff --git a/crates/ui-egui/src/present.rs b/crates/ui-egui/src/present.rs
-index 845966571..a1b550cad 100644
+index 591f181d9..238d4b8d7 100644
 --- a/crates/ui-egui/src/present.rs
 +++ b/crates/ui-egui/src/present.rs
 @@ -42,6 +42,7 @@ use crate::widgets;
@@ -278,7 +278,7 @@ index 464ddd2cf..47444fdfc 100644
                  set
              }
 diff --git a/crates/ui-egui/src/present/behaviour_tests.rs b/crates/ui-egui/src/present/behaviour_tests.rs
-index b826a7da6..416d3ae20 100644
+index e710715b4..d7f7f46e0 100644
 --- a/crates/ui-egui/src/present/behaviour_tests.rs
 +++ b/crates/ui-egui/src/present/behaviour_tests.rs
 @@ -485,7 +485,8 @@ fn interactive_components_change_in_place() {
@@ -985,10 +985,10 @@ index 000000000..80876f4aa
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/draw.rs b/crates/ui-egui/src/present/draw.rs
-index 3c1cc56fc..c6a4e97a6 100644
+index f46dfe6c7..ab7b16fd5 100644
 --- a/crates/ui-egui/src/present/draw.rs
 +++ b/crates/ui-egui/src/present/draw.rs
-@@ -23,6 +23,7 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -21,6 +21,7 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
      if let Some(a) = &p.anim {
          let raw = ((now - a.start) / a.dur.max(1e-3)).clamp(0.0, 1.0);
          if raw >= 1.0 {
@@ -996,7 +996,7 @@ index 3c1cc56fc..c6a4e97a6 100644
              p.anim = None;
          } else {
              ctx.request_repaint();
-@@ -103,6 +104,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -101,6 +102,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
              on_clip.image(d.tex.id(), r, uv, Color32::WHITE);
          }
      }
@@ -1007,7 +1007,7 @@ index 3c1cc56fc..c6a4e97a6 100644
      // Overlays (each with its background and opening transition); closing ones run it backwards.
      let mut ovs: Vec<(f64, OverlayState)> =
          p.overlays.iter().map(|o| (if o.dur > 0.0 { ((now - o.opened) / o.dur).clamp(0.0, 1.0) } else { 1.0 }, o.clone())).collect();
-@@ -138,6 +143,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -136,6 +141,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
      }
      // Finished closing animations go (after drawing, so they stayed paired with the layout).
      p.closing.retain(|(at, o)| now - at < o.dur);
@@ -1016,7 +1016,7 @@ index 3c1cc56fc..c6a4e97a6 100644
      // Hotspot flash after a click on nothing.
      if now < p.flash_until {
          let (root, place, clip) = l.active(p.current);
-@@ -285,3 +292,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
+@@ -288,3 +295,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
      const EPS: f64 = 1e-3;
      (a.x0 - b.x0).abs() < EPS && (a.y0 - b.y0).abs() < EPS && (a.x1 - b.x1).abs() < EPS && (a.y1 - b.y1).abs() < EPS
  }
@@ -1074,7 +1074,7 @@ index 3c1cc56fc..c6a4e97a6 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
-index 7c33ac382..13397f65c 100644
+index ec07a78fd..d53d85650 100644
 --- a/crates/ui-egui/src/present/input.rs
 +++ b/crates/ui-egui/src/present/input.rs
 @@ -94,13 +94,17 @@ fn hover(p: &mut Presenter, doc: &Document, root: NodeId, hits: &[(NodeId, Rect)
@@ -1096,16 +1096,16 @@ index 7c33ac382..13397f65c 100644
  }
  
  /// Scrolls the first of `targets` the wheel can still move, and smooths the wheel's speed over
-@@ -428,6 +432,8 @@ pub(super) struct InputMode {
+@@ -432,6 +436,8 @@ pub(super) struct InputMode {
  
  pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: InputMode) {
-     let InputMode { over_area, clicks, keys_on, pane, now } = mode;
+     let InputMode { over_area, clicks, keys_on, pane, now, activate, hot } = mode;
 +    // Oskar's patch: keys go to the text field typed in (before the player reads its own)
 +    let typing = p.live_keys(ctx, now);
      let (pos, pressed, released, down, wheel, velocity, dt, (keys, repeats), focused, keys_down) = ctx.input(|i| {
          // The keyboard repeating a held key.
          let repeats: Vec<egui::Key> = i
-@@ -463,7 +469,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -467,7 +473,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              i.keys_down.clone(),
          )
      });
@@ -1114,7 +1114,7 @@ index 7c33ac382..13397f65c 100644
      // Keys held while the player stops taking the keyboard (and anything held while the window
      // loses the focus) are let go of without playing their releases: their hold times cancel.
      if !focused {
-@@ -510,6 +516,19 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -520,6 +526,19 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
              return;
          }
      }
@@ -1134,7 +1134,7 @@ index 7c33ac382..13397f65c 100644
      // The wheel scrolls the innermost frame under the pointer that can still move that way, else
      // pans a view bigger than the window. When it stops it coasts on, slowing down.
      if wheel != Vec2::ZERO
-@@ -538,6 +557,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -548,6 +567,10 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
      if hover(p, doc, root, &hits, now) {
          return;
      }
@@ -1145,7 +1145,7 @@ index 7c33ac382..13397f65c 100644
      // Press / drag / release.
      if pressed && pos.is_some() && over_area {
          p.press = pos;
-@@ -630,13 +653,38 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
+@@ -640,13 +663,38 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
      if play_keys(p, ctx, l, root, pane, now) {
          return;
      }
