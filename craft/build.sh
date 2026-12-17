@@ -21,6 +21,7 @@ CRAFT_FONTS_PIN=a47c57f   # storytold/craft-fonts: the editor's UI font (Inter) 
 checkout() { # name pin
   local dir=".upstream/$1"
   if [ ! -d "$dir/.git" ]; then git clone -q "https://github.com/storytold/$1" "$dir"; fi
+  git -C "$dir" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$dir" fetch -q origin   # a pin newer than this clone
   if [ "$(git -C "$dir" rev-parse --short=7 HEAD)" != "$2" ]; then git -C "$dir" checkout -q "$2"; fi
 }
 patch_figcraft() { # all of Oskar's patches on a clean tree, in order; a tree that has exactly these stays (cargo goes by file times)

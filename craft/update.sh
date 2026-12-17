@@ -18,9 +18,15 @@ case "$repo" in
   *) echo "usage: craft/update.sh figcraft|photocraft <sha>"; echo "__UPDATE_DONE__ 2"; exit 2 ;;
 esac
 if ! [[ "$new" =~ ^[0-9a-f]{7}$ ]]; then echo "error: the new pin is 7 hex digits"; echo "__UPDATE_DONE__ 2"; exit 2; fi
+# a lock whose run is gone (killed: no EXIT trap ran) is taken over, or no update would ever run again
+if [ -d .update.lock ] && ! kill -0 "$(cat .update.lock/pid 2>/dev/null || echo 0)" 2>/dev/null; then echo "taking over the lock of a run that is gone (pid $(cat .update.lock/pid 2>/dev/null))"; rm -rf .update.lock; fi
 if ! mkdir .update.lock 2>/dev/null; then echo "error: an update is already running (craft/.update.lock)"; echo "__UPDATE_DONE__ 3"; exit 3; fi
 echo $$ > .update.lock/pid
-trap 'rm -rf .update.lock' EXIT
+# The app that started us must stay up while we build: on the hub LiteSpeed ends an app 300 s after its last
+# request, and with it everything it started — this run too (12 Dec: killed mid-compile, no rollback, pin moved).
+( while sleep 60; do curl -s -o /dev/null -m 20 "${OSKAR_BASE:-http://localhost:${PORT:-3000}}/api/dream"; done ) &
+keepalive=$!
+trap 'kill $keepalive 2>/dev/null; rm -rf .update.lock' EXIT
 # A Mac stays awake for as long as this run lasts, display included (the test below needs it).
 command -v caffeinate >/dev/null 2>&1 && caffeinate -dims -w $$ &
 # The build gives way to whoever is at the machine: on 16 Dec 2026 it ran at load 350 beside a game in front.

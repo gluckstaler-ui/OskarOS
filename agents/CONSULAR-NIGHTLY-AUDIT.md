@@ -12,7 +12,7 @@ Two machines run the audit, each for itself. On both you change the code yoursel
   - Node and npm are in `/opt/alt/alt-nodejs24/root/usr/bin`. Packages are installed in `~/oskar-src` (`npm install --legacy-peer-deps`). The running app has its own older set in `~/webbuilder/node_modules`; a package only the new code needs is linked in from `~/oskar-src/node_modules`, as `baileys` is.
 - **Keep what you changed:** start with `git pull`, end with a commit and `git push origin main`. On the hub, `origin` is the repository `~/oskar.git` on the hub itself. The MacBook reaches it as remote `hub`: `git pull hub main` brings the hub's commits, `git push hub main` and `git push origin main` send the MacBook's to the hub and to GitHub.
 
-The wake-up message gives you `$OSKAR`, this machine's own address, and the `X-Oskar-Internal` header. Send the header with every call to `$OSKAR/api/admin/…`.
+The wake-up message gives you `$OSKAR`, this machine's own address, and the `X-Oskar-Internal` header. Send the header with every call to `$OSKAR/api/admin/…`. On the hub Oskar's own login gate is on since 16 Dec 2026 (`OSKAR_AUTH_SECRET` + `OSKAR_AUTH_HTPASSWD` in `.env.local`): the header is then the signed token, a plain word like `nightly-audit` answers 401. A script of ours that calls `/api/admin/…` computes the token the way `ops/nightly-audit.sh` does.
 
 ## 0. Errors
 
@@ -134,11 +134,13 @@ Close it at once: block the address, move what was planted out of the web folder
 - A patch that fits is not a patch that compiles: after a large FigCraft step, `grep` the added lines of our patches for names FigCraft removed before the 20-minute build finds them (`git diff <old> <new> -- <file> | grep '^-use'`).
 - Someone may be working in the tree at night (Ralph, or his own Claude session). `git status` at the start and `find . -newermt '<an hour ago>' -type f` (without node_modules, .next, .git, craft/.upstream) show it. Commit only your own files by name, never `git add -A`, and leave files they are editing alone. `craft/image` with uncommitted changes: the PhotoCraft pin moves, Camera Raw's craft-libs rev waits until that work is committed.
 - FigCraft's own code changes only through our patches.
-- The hub has 2 GB of memory for everything. A build that stops for memory runs again with one job at a time (the `CARGO_*` lines in `.env.local`). A test that fails only on the hub is a fault of ours on the hub: find it there and fix it there.
+- The hub has 2 GB of memory for everything. A build that stops for memory runs again with one job at a time (the `CARGO_*` lines in `.env.local`). `craft/build.sh` reads only `CARGO_BUILD_JOBS` and `CARGO_PROFILE_*`; the hub's are `CARGO_BUILD_JOBS=1`, `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`, `CARGO_PROFILE_WEB_RELEASE_LTO=off`, `CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS=16` (13 Dec: an `OSKAR_CARGO_JOBS=1` line did nothing and rustc was killed for memory). A `signal: 9` in `craft/.update.log` is memory. A test that fails only on the hub is a fault of ours on the hub: find it there and fix it there.
 
 **After a new FigCraft:** the `krilla` revision in `craft/Cargo.toml` is the one in FigCraft's `Cargo.toml`; if it differs, set it, rebuild editor and design, and run `update-check` again. **After a new PhotoCraft:** Camera Raw's craft-libs revision in `craft/image/Cargo.toml` is the one in `craft/.upstream/photocraft/Cargo.lock`; how to bring it up is in `craft/UPSTREAM.md`.
 
 Then keep what you changed (commit, push).
+
+**On the hub a build outlives your turn.** You are the app's child, and so is every update the route starts; LiteSpeed ends the app 300 s after its last request. `craft/update.sh` keeps the app awake while it runs (since 13 Dec), so a build survives your turn, but you may not: write tonight's line before you wait for a long build, and read the result first thing the next night (`craft/.update.log`, the pin in `craft/build.sh` against `public/__figcraft__/VERSION`).
 
 Not finished by morning? Write in tonight's line what the cause is, what you changed and where it stands. The next night starts there.
 
