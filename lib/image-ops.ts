@@ -22,6 +22,7 @@ import { resolveInside } from './session-paths'
 import { renderCameraRaw, cameraRawExt } from './craft/camera-raw-render'
 import { defringeImage, packLayersToPsd } from './craft/psd-pack'
 import { cutOut, enlargePlainly, pickMask, upscaleWithModel } from './nb3-actions'
+import { runLayersAction, type LayersAction, type LayersResult } from './layers'
 import { fromJson, nonDefaults } from './craft/camera-raw'
 import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 
@@ -100,6 +101,12 @@ export type ImageOp =
    */
   | { operation: 'camera-raw'; params: { settings: object; replace?: string } }
   /**
+   * layers (G, 17 Dec 2026): the Layers subtab's actions on a layered picture (lib/layers.ts) — state, set (names,
+   * order, eye, move, fade), merge, duplicate, extract (save as picture), flatten, psd (written now), web (WebP per
+   * layer + its place), name (the text model), edit (the picked layers, by Nano Banana 3), add (a new thing as a layer).
+   */
+  | { operation: 'layers'; params: LayersAction }
+  /**
    * pack-psd (Nano Banana 3 + PhotoCraft craft-psd): pack one or more session images/layers
    * (bottom-to-top) into a Photoshop `.psd` with RLE compression, Unicode layer names, and a real
    * merged composite. When `layers` is omitted, packs `filename` as a single layer (or its lineage
@@ -154,6 +161,8 @@ export interface ImageOpResult {
   ok: boolean
   error?: string
   outputs: string[] // filenames written, in session-folder-relative form
+  /** The `layers` operation: the picture's layers after the action, and its size. */
+  layers?: LayersResult
 }
 
 const ASPECT_MAP: Record<string, [number, number]> = {
@@ -760,6 +769,11 @@ export async function runImageOp(
           origin: originFrom(await readLineage(sessionId), [filename]), // the original's pixels: its origin
         }))
         return { ok: true, outputs: [out] }
+      }
+
+      case 'layers': {
+        const r = await runLayersAction(sessionDir, filename, op.params, (f, note, operation) => appendImagesMdEntry(sessionDir, f, note, operation, tag))
+        return { ok: true, outputs: r.files, layers: r }
       }
 
       case 'pick-mask': {

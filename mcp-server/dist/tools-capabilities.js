@@ -328,7 +328,10 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'svg-edit-text ({replacements:[{index,text}], previewFilename?} — live zero-cost text edits on SVG_LAYERING files), ' +
             'cutout ({subject?, outputName?} — Nano Banana 3 finds the outline, the picture keeps its OWN pixels at full size: safe on a client photo), ' +
             'upscale ({size?: "2K"|"4K"|"8K", outputName?} — a generated picture by Nano Banana 3; a client\'s picture is enlarged plainly, never redrawn), ' +
-            'pick-mask ({subject} or {from: a cut-out/layer file}, grow? — writes masks/<picture>-<subject>.png: white where the thing is; pass it as generate_image\'s mask to edit only there. The result is a STATE of the picture). ' +
+            'pick-mask ({subject} or {from: a cut-out/layer file}, grow? — writes masks/<picture>-<subject>.png: white where the thing is; pass it as generate_image\'s mask to edit only there. The result is a STATE of the picture), ' +
+            'layers ({action, …} on a layered picture — filename is its flat picture: "state" lists the layers (name, file, eye, move, fade); "set" {layers} writes names, order, hidden, dx/dy, opacity and rewrites the flat picture; ' +
+            '"merge" {indices}; "duplicate" {index}; "extract" {indices} saves the pick as its own picture; "flatten"; "psd" writes the Photoshop file now; "web" writes a WebP per layer cut to what it holds + its x/y/w/h in the frame (a scroll page moves them); ' +
+            '"name" lets the text model name them; "edit" {indices, prompt} changes ONLY the picked layers with Nano Banana 3, the rest untouched; "add" {prompt} adds a new thing as its own layer. Split a picture first with generate_image task "layer-decomposition"). ' +
             'New files are appended to IMAGES.md as B-ROLL for your evaluation. ' +
             'CAUTION rotate/mirror: overwrite DEFAULTS TO TRUE; pass overwrite:false or outputName to fork.',
         inputSchema: {
@@ -340,7 +343,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                 },
                 operation: {
                     type: 'string',
-                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale', 'pick-mask'],
+                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale', 'pick-mask', 'layers'],
                 },
                 params: {
                     type: 'object',

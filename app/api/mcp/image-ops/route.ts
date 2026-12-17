@@ -89,5 +89,5 @@ export async function POST(request: Request) {
   const outputs: OutputInfo[] = await Promise.all(
     result.outputs.map((f) => describe(sessionDir, f)),
   )
-  return NextResponse.json({ ok: true, outputs })
+  return NextResponse.json({ ok: true, outputs, ...(result.layers ? { layers: result.layers } : {}) })
 }

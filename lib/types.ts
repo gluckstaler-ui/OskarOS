@@ -14,6 +14,23 @@ export type ThinkingLevel = 'MINIMAL' | 'MEDIUM' | 'HIGH'
 export type AspectRatio = '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9'
 
 /** Nano Banana 3 structured artifact metadata persisted in LINEAGE.json and hydrated onto SourceImage. */
+/** One layer of a layered picture (lib/layers.ts). */
+export interface LayerState {
+  /** Full-frame RGBA PNG, session-relative. */
+  file: string
+  /** What it holds ("Coffee", "Napkin"); Oskar's text model names them after a split. */
+  name: string
+  /** Switched off (the eye): left out of the flat picture. */
+  hidden?: boolean
+  /** Moved, in pixels of the picture. */
+  dx?: number
+  dy?: number
+  /** 0–1; 1 when absent. */
+  opacity?: number
+  /** Its web export: a WebP cut to what it holds and its place in the frame. */
+  web?: { file: string; x: number; y: number; w: number; h: number }
+}
+
 export interface Nb3Lineage {
   model?: string
   task?: ImageTask
@@ -21,6 +38,9 @@ export interface Nb3Lineage {
   thinkingLevel?: ThinkingLevel
   /** Decomposed full-canvas RGBA layer filenames (bottom-to-top). */
   layers?: string[]
+  /** The layers as the Layers subtab left them (G, 17 Dec 2026), bottom to top — the same files as `layers`, with
+   *  names, switched off, moved, faded, and the web export of each. The picture's latest record holds the truth. */
+  layerState?: LayerState[]
   /** Packed Photoshop PSD/PSB filename in the session folder. */
   psdFile?: string
   /** Editable layered SVG filename (from SVG_LAYERING) paired with the PNG preview. */

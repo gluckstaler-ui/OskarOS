@@ -5,6 +5,7 @@
  *   • Raster Layer Decomposition: saves `<base>-layer-1..N.png` + composited `<base>.png` + PhotoCraft `<base>.psd`
  */
 import { inlineSvgFonts } from './svg-fonts'
+import { nameLayers } from './layers'
 import { access, writeFile } from 'fs/promises'
 import path from 'path'
 import sharp from 'sharp'
@@ -172,21 +173,17 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
     }
     createdFiles.unshift(rel(compName))
 
-    // Auto-pack into a real Photoshop .psd via PhotoCraft's `craft-psd` (default ON for multi-layer!)
-    let psdFile: string | undefined
-    if (packPsd !== false && layerAbsPaths.length > 0) {
-      const psdName = `${stem}.psd`
-      const psdAbs = path.join(outputDir, psdName)
-      try {
-        await packLayersToPsd(
-          layerAbsPaths.map((p, idx) => ({ path: p, name: layerNames[idx] })),
-          psdAbs,
-        )
-        psdFile = rel(psdName)
-        createdFiles.push(psdFile)
-      } catch (err) {
-        console.warn('[nb3] PSD packing skipped:', err)
-      }
+    // No Photoshop file on arrival (G, 17 Dec 2026): one changed layer made it out of date, and it was 16 MB a picture.
+    // It is written when it is asked for (Layers › Download › Photoshop, lib/layers.ts `psd`). `packPsd` is ignored.
+    void packPsd
+    // Names, not numbers: the model sends none, so Oskar's text model looks at the layers and names them (~13 s).
+    let layerState = layerFiles.map((file, i) => ({ file, name: i === 0 ? 'Background' : `Layer ${i + 1}` }))
+    try {
+      const meta = await sharp(layerAbsPaths[0]).metadata()
+      const names = await nameLayers(outputDir, layerState.map((l, i) => ({ ...l, file: path.basename(layerAbsPaths[i]) })), meta.width!, meta.height!)
+      layerState = layerState.map((l, i) => ({ ...l, name: names[i] || l.name }))
+    } catch (err) {
+      console.warn('[nb3] naming the layers failed; they keep plain names:', err)
     }
 
     return {
@@ -198,7 +195,7 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
         background: background || 'auto',
         thinkingLevel,
         layers: layerFiles,
-        psdFile,
+        layerState,
         maskUsed: maskUsed || undefined,
         defringed: Boolean(defringe && rasterParts.length > 1) || undefined,
       },
