@@ -161,6 +161,12 @@ function buildPayload(input: RunOpInput): { operation: string; params: any } | {
       return { error: `unknown rotate-mirror op '${state.rotateMirrorOp}'` }
     }
 
+    case 'cutout':
+      return { operation: 'cutout', params: { subject: state.cutoutSubject.trim() || undefined } }
+
+    case 'upscale':
+      return { operation: 'upscale', params: { size: state.upscaleSize } }
+
     case 'format-convert': {
       // Both add-ons are universally available across all output formats
       // (Ralph rev 2026-05-06). The UI surfaces them as opt-in toggles;

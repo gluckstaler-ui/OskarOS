@@ -7,7 +7,7 @@
  * by both surfaces — no two-way relay, no eventual-consistency drift.
  */
 
-export type ImageOpsTool = 'crop' | 'slice' | 'resize' | 'rotate-mirror' | 'format-convert'
+export type ImageOpsTool = 'crop' | 'slice' | 'resize' | 'rotate-mirror' | 'format-convert' | 'cutout' | 'upscale'
 
 /**
  * The five transform choices of the ROTATE tool (Ralph 2026-07-16).
@@ -126,6 +126,11 @@ export interface ImageOpsState {
    *  view. After the next Generate of the new tool, it repopulates. */
   lastOutput: { tool: ImageOpsTool; url: string } | null
 
+  // ── CUT OUT / UPSCALE (C, 17 Dec 2026: Nano Banana 3, components/image-mode/Nb3Tools.tsx) ───────────
+  /** What to keep; empty = the main subject. */
+  cutoutSubject: string
+  upscaleSize: '2K' | '4K' | '8K'
+
   // ── FOOTER ──────────────────────────────────────────────────────────────
   tagChip: ImageOpsTagChip
 }
@@ -166,6 +171,8 @@ export function makeInitialImageOpsState(): ImageOpsState {
     // Default to B-ROLL — image-ops outputs are derivatives by nature
     // (slice-tile, crop, resize-variant). User can promote to STAR or
     // demote to TRASH from the chip row.
+    cutoutSubject: '',
+    upscaleSize: '4K',
     tagChip: 'B-ROLL',
   }
 }

@@ -136,6 +136,17 @@ export function computeProposedFilename(
       }
     }
 
+    case 'cutout': {
+      const bareName = resolveSingle(source, 'cutout', {}, 'png')
+      return { summary: `→ ${bareName}`, bareName }
+    }
+
+    case 'upscale': {
+      // a generated picture comes back in the model's format (usually JPEG); the name's stem is what counts
+      const bareName = resolveSingle(source, `up-${state.upscaleSize.toLowerCase()}`, {})
+      return { summary: `→ ${bareName}`, bareName }
+    }
+
     case 'format-convert': {
       const newExt =
         state.formatTo === 'jpeg' ? 'jpg'

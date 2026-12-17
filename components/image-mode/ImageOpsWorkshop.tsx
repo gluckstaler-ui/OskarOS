@@ -44,6 +44,7 @@ import { SliceBody } from './SliceTool'
 import { ResizeBody, ResizeOpsBarRight } from './ResizeTool'
 import { RotateMirrorBody } from './RotateMirrorTool'
 import { FormatBody } from './FormatTool'
+import { CutoutBody, UpscaleBody, CUTOUT_ACCENT, UPSCALE_ACCENT } from './Nb3Tools'
 import { runImageOpsCall, type RunOpResult } from './run-op'
 
 // ── Sub-tab spec ─────────────────────────────────────────────────────────────
@@ -53,6 +54,8 @@ const TOOLS: { id: ImageOpsTool; label: string; disabled?: boolean }[] = [
   { id: 'resize', label: 'RESIZE' },
   { id: 'rotate-mirror', label: 'ROTATE' }, // Ralph 2026-07-16 — rotate + mirror, default overwrite
   { id: 'format-convert', label: 'FORMAT' }, // WP-IMG-5 — landed 2026-05-06
+  { id: 'cutout', label: 'CUT OUT' }, // C, 17 Dec 2026 — Nano Banana 3 finds the outline, the pixels stay
+  { id: 'upscale', label: 'UPSCALE' }, // C — generated: Nano Banana 3; a client's picture: plain enlargement
 ]
 
 const TOOL_COLOR: Record<ImageOpsTool, string> = {
@@ -61,6 +64,8 @@ const TOOL_COLOR: Record<ImageOpsTool, string> = {
   resize: '#F59E0B',         // amber
   'rotate-mirror': '#EC4899', // rose — rotate + mirror (2026-07-16)
   'format-convert': '#8B5CF6', // violet — disabled in v1; visible so layout doesn't shift
+  cutout: CUTOUT_ACCENT,
+  upscale: UPSCALE_ACCENT,
 }
 
 // ── Props ────────────────────────────────────────────────────────────────────
@@ -185,6 +190,10 @@ export function ImageOpsWorkshop({
             sourceFilename={selectedImage.filename}
           />
         )
+      case 'cutout':
+        return <CutoutBody state={state} patch={patch} natural={imageNaturalSize} sourceFilename={selectedImage.filename} image={selectedImage} />
+      case 'upscale':
+        return <UpscaleBody state={state} patch={patch} natural={imageNaturalSize} sourceFilename={selectedImage.filename} image={selectedImage} />
       default:
         return null
     }
@@ -199,6 +208,13 @@ export function ImageOpsWorkshop({
       case 'slice':
       case 'rotate-mirror':
         return null
+      case 'cutout':
+      case 'upscale':
+        return (
+          <span style={{ fontSize: 10, color: 'var(--text-dim)', fontStyle: 'italic' }}>
+            {state.tool === 'upscale' && selectedImage?.origin !== 'generated' ? 'client picture · plain enlargement' : 'Nano Banana 3'}
+          </span>
+        )
       case 'format-convert':
       default:
         return (

@@ -68,7 +68,7 @@ function vertex(): string | null {
  * which surface as PROHIBITED_CONTENT / IMAGE_PROHIBITED_CONTENT / IMAGE_RECITATION.
  * (personGeneration exists only on Vertex AI; the Gemini API rejects the field.)
  */
-const SAFETY_OFF = [
+export const SAFETY_OFF = [
   { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'OFF' },
   { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'OFF' },
   { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'OFF' },
@@ -164,6 +164,17 @@ async function postGenerateContent(body: any, model: string = IMAGE_MODEL): Prom
     }
   }
   return model === TEXT_MODEL ? send() : inImageSlot(send)
+}
+
+/** The raw request for callers that read the answer themselves (lib/nb3-actions.ts streams an 8K upscale to disk):
+ *  the same slot gate and busy wait as every image call. */
+export function generateContentRaw(body: any, model: string = IMAGE_MODEL): Promise<Response> {
+  return postGenerateContent(body, model)
+}
+
+/** The aspect ratios Gemini accepts (for callers that fit a picture to one). */
+export function acceptedAspectRatios(): string[] {
+  return [...VALID_GEMINI_ASPECT_RATIOS]
 }
 
 /** The answer parts of the first candidate, without thought parts (draft images, thinking text). */

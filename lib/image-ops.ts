@@ -21,6 +21,7 @@ import { readFile, writeFile, appendFile, rename, rm } from 'fs/promises'
 import { resolveInside } from './session-paths'
 import { renderCameraRaw, cameraRawExt } from './craft/camera-raw-render'
 import { defringeImage, packLayersToPsd } from './craft/psd-pack'
+import { cutOut, enlargePlainly, upscaleWithModel } from './nb3-actions'
 import { fromJson, nonDefaults } from './craft/camera-raw'
 import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 
@@ -49,6 +50,13 @@ export type ImageOp =
   | { operation: 'rotate'; params: { angle: 90 | 180 | 270; outputName?: string; overwrite?: boolean } }
   | { operation: 'mirror'; params: { axis: 'horizontal' | 'vertical'; outputName?: string; overwrite?: boolean } }
   | { operation: 'chroma-key'; params: { color?: string; tolerance?: number; feather?: number } }
+  /**
+   * cutout / upscale (C, 17 Dec 2026, lib/nb3-actions.ts). cutout: Nano Banana 3 says where the thing is, its alpha
+   * goes onto the original's pixels at full size (`subject`: what to keep, default the main subject). upscale: a
+   * generated picture by the model, a client's picture enlarged plainly — by its record's origin, never by choice.
+   */
+  | { operation: 'cutout'; params: { subject?: string; outputName?: string } }
+  | { operation: 'upscale'; params: { size?: '2K' | '4K' | '8K'; outputName?: string } }
   /**
    * WP-IMG-5 (2026-05-06): format-convert with quality, lossless, and two
    * optional add-ons.
@@ -734,6 +742,49 @@ export async function runImageOp(
           outputs: [out],
           ...({ meta: packed } as Record<string, unknown>),
         }
+      }
+
+      case 'cutout': {
+        const sessionId = basename(sessionDir)
+        const out = resolveOutputName(filename, 'cutout', { outputName: op.params?.outputName }, 'png')
+        const made = await cutOut(srcPath, at(out), op.params?.subject)
+        await appendImagesMdEntry(sessionDir, out, `cut out (${op.params?.subject?.trim() || 'the main subject'}) from ${filename}: its own pixels, the outline from Nano Banana 3`, 'cutout', tag)
+        await withSessionLock(sessionId, async () => appendLineageLocked(sessionId, {
+          id: newGenerationId(), parentImage: filename, sourceImages: [filename], preset: 'Cut out',
+          userPrompt: op.params?.subject || '', actualPromptSent: op.params?.subject || '', resultImage: out,
+          timestamp: new Date().toISOString(), mode: 'edit',
+          nb3: { model: made.model, background: 'transparent', defringed: true },
+          origin: originFrom(await readLineage(sessionId), [filename]), // the original's pixels: its origin
+        }))
+        return { ok: true, outputs: [out] }
+      }
+
+      case 'upscale': {
+        const sessionId = basename(sessionDir)
+        const size = op.params?.size || '4K'
+        const origin = originFrom(await readLineage(sessionId), [filename])
+        let out: string
+        let how: string
+        let model: string | undefined
+        if (origin === 'generated') {
+          const stemName = resolveOutputName(filename, `up-${size.toLowerCase()}`, { outputName: op.params?.outputName }).replace(/\.[^.]+$/, '')
+          const made = await upscaleWithModel(srcPath, at(stemName), size)
+          out = basename(made.file) === made.file ? made.file : made.file.slice(sessionDir.length + 1)
+          model = made.model
+          how = `upscaled to ${size} by Nano Banana 3`
+        } else {
+          // a client's picture is never redrawn: the model invents detail (study, 10 Dec 2026)
+          out = resolveOutputName(filename, `up-${size.toLowerCase()}`, { outputName: op.params?.outputName })
+          await enlargePlainly(srcPath, at(out), size)
+          how = `enlarged plainly to ${size} (a client's picture is never redrawn)`
+        }
+        await appendImagesMdEntry(sessionDir, out, `${how} from ${filename}`, 'upscale', tag)
+        await withSessionLock(sessionId, async () => appendLineageLocked(sessionId, {
+          id: newGenerationId(), parentImage: filename, sourceImages: [filename], preset: origin === 'generated' ? 'Upscale' : 'Plain enlargement',
+          userPrompt: '', actualPromptSent: '', resultImage: out, timestamp: new Date().toISOString(), mode: 'upscale',
+          resolution: size, ...(model ? { nb3: { model, task: 'upscale' } } : {}), origin,
+        }))
+        return { ok: true, outputs: [out] }
       }
 
       case 'defringe': {

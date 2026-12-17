@@ -1,0 +1,48 @@
+'use client'
+
+/**
+ * /test-ui/image-ops?session=<id>&file=<picture>&tool=<tool>&theme=onyx|polar — the IMAGE tab's image-ops Workshop on
+ * its own (C, 17 Dec 2026), like /test-ui/camera-raw: Studio writes the active session for the MCP proxy whenever it
+ * loads one, so testing in a scratch session there would move CD's tools. The picture's origin (client / generated)
+ * comes from the session's LINEAGE.json as Studio reads it (lib/picture-origin.ts). Runs go through the same route as
+ * IMAGE's (/api/mcp/image-ops).
+ */
+
+import { useEffect, useState } from 'react'
+import { ImageOpsWorkshop } from '@/components/image-mode/ImageOpsWorkshop'
+import { makeInitialImageOpsState, type ImageOpsState, type ImageOpsTool } from '@/components/image-mode/types'
+import { originIn } from '@/lib/picture-origin'
+import type { SourceImage } from '@/lib/types'
+
+export default function ImageOpsHarness() {
+  const [q, setQ] = useState<{ session: string; file: string } | null>(null)
+  const [image, setImage] = useState<SourceImage | null>(null)
+  const [natural, setNatural] = useState<{ naturalW: number; naturalH: number } | null>(null)
+  const [state, setState] = useState<ImageOpsState>(makeInitialImageOpsState())
+  const [made, setMade] = useState<string[]>([])
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search)
+    document.documentElement.setAttribute('data-theme', p.get('theme') === 'polar' ? 'polar' : 'onyx')
+    const session = p.get('session') || 'canvas-e2e', file = p.get('file') || 'nb3-test-base.jpg'
+    setQ({ session, file })
+    if (p.get('tool')) setState((s) => ({ ...s, tool: p.get('tool') as ImageOpsTool }))
+    fetch(`/api/sessions/${session}/lineage`).then((r) => r.json()).then(({ records = [] }) => {
+      setImage({ id: file, filename: file, path: `/${session}/${file}`, uploadedAt: '', origin: originIn(records, file) })
+    })
+  }, [])
+  if (!q || !image) return null
+  return (
+    <div style={{ padding: 24, fontFamily: 'var(--font-sans)', color: 'var(--text-main)', background: 'var(--bg-app)', minHeight: '100vh', fontSize: 12, display: 'grid', gap: 16, gridTemplateColumns: '1fr 760px', alignItems: 'start' }}>
+      <div>
+        <p data-testid="what">Image-ops harness · session <b>{q.session}</b> · <b>{q.file}</b> · origin <b data-testid="origin">{image.origin}</b></p>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={image.path} alt={q.file} style={{ maxWidth: '100%', display: 'block' }} onLoad={(e) => setNatural({ naturalW: e.currentTarget.naturalWidth, naturalH: e.currentTarget.naturalHeight })} />
+        <ul data-testid="made">{made.map((f) => <li key={f}><a href={`/${q.session}/${f}`}>{f}</a></li>)}</ul>
+      </div>
+      <div style={{ height: 320 }}>
+        <ImageOpsWorkshop selectedImage={image} imageNaturalSize={natural} state={state} onStateChange={setState} sessionId={q.session}
+          onOpComplete={(files) => setMade((m) => [...m, ...files])} />
+      </div>
+    </div>
+  )
+}
