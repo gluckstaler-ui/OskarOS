@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The MacBook's Oskar server, started by launchd at login instead of by cron at boot. NOT INSTALLED (17 Dec 2026):
+  the nightly audit wrote it and left the switch to Ralph, because it replaces the crontab's @reboot line and
+  restarts the server.
+
+  Why (nightly audit, 17 Dec 2026): everything cron starts on this Mac runs in a slower processor class, and the
+  server passes that on to every process it starts (Claude Code, Chrome, the canvas workers, the FigCraft build).
+  Measured with the same loop (node -e, 4e8 additions): 509 ms from a launchd agent's shell, 1650 to 1750 ms as
+  the server's child; a `claude` start 1.4 s against 4.5 s. The nightly audit is a launchd agent like this one
+  and runs at full speed.
+
+  Switch over (both steps, or two servers fight over the port):
+    1. crontab -e   and delete the line   @reboot /Users/ralphlengler/OskarOS/oskar-prototype/ops/oskar.sh
+    2. cp ops/launchd/ch.oskar.server.plist ~/Library/LaunchAgents/ &&
+       pkill -f ops/oskar.sh; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ch.oskar.server.plist
+  Check: the probe answers in under 2 s:
+    curl -s -w ' %{time_total}s\n' 'http://127.0.0.1:3000/api/sessions/none/probe-model?mode=cli'
+  Back: launchctl bootout gui/$(id -u)/ch.oskar.server, put the crontab line back.
+  A launchd agent starts when Ralph logs in, not when the Mac boots.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ch.oskar.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/ralphlengler/OskarOS/oskar-prototype/ops/oskar.sh</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/Users/ralphlengler/OskarOS/oskar-prototype/logs/oskar.launchd.log</string>
+  <key>StandardErrorPath</key><string>/Users/ralphlengler/OskarOS/oskar-prototype/logs/oskar.launchd.log</string>
+</dict>
+</plist>

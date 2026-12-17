@@ -15,7 +15,7 @@ while IFS= read -r line; do export "$line"; done < <(grep -E '^CARGO_(BUILD_JOBS
 # SHA-1 on macOS (shasum) and Linux (sha1sum): the same VERSION stamps on every machine
 sha1() { if command -v shasum >/dev/null 2>&1; then shasum; else sha1sum; fi; }
 FIGCRAFT_PIN=05453b7
-PHOTOCRAFT_PIN=05f7497
+PHOTOCRAFT_PIN=0ea66e9
 CRAFT_FONTS_PIN=a47c57f   # storytold/craft-fonts: the editor's UI font (Inter) and built-in faces; FigCraft's .cargo/config.toml reads ../craft-fonts
 
 checkout() { # name pin

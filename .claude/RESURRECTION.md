@@ -84,6 +84,19 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-17 — Nightly audit on the MacBook (01:00–01:50)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **The restarts of 12 and 13 Dec had a person at the Mac** (`pmset -g log`): 12 Dec the charger was plugged in at 01:28, six minutes before the power-button reset; 13 Dec the Mac ran on battery at 5 %, the mouse moved at 01:33:16, the charger came at 01:33:54, the shutdown at 01:35:56. The Mac did not fall over by itself.
+- **The charger gives 60 W**, less than the Mac draws under load: 8 % → 6 % on mains during the build of 16 Dec.
+- **A slow block with the Mac awake, 16 Dec 16:47–17:01 Zurich:** 44 answers of 10 to 75 s, two WhatsApp `timedOut`, a pre-key upload that timed out. The battery fell to 2 % in those minutes; the charger came at 16:56. Not proven which of the two it was (starved Mac or our own loop), so `server.js` now writes a `[stall]` line with the load when it stood still for more than 5 s (3b26eed, live at the next server start).
+- **FigCraft 21c50c6 → 05453b7 (63 commits, release 0.21.0):** all patches fit, first start, 18/18 (a4d46cb). PhotoCraft pin 05f7497 → 0ea66e9.
+- **Why the server's `claude` start takes 4.5 s and a shell's 1.4 s: found.** Everything the server starts runs three times slower (CPU loop 509 ms against 1700 ms). The server is cron's child (`@reboot ops/oskar.sh`); the audit, a launchd agent's child, runs at full speed. Not the variables, not the route. `ops/launchd/ch.oskar.server.plist` holds the cure and its steps, NOT installed: it needs the crontab line removed (the audit cannot write the crontab: `crontab -` hangs on a permission dialog) and restarts the server. Ralph's switch.
+- **WhatsApp:** five messages of 41787901810 (prekey 48) failed three times each and were readable 55 minutes later, after the Mac's sleep. `firstUnuploadedPreKeyId` 4202 behind `nextPreKeyId` 5014 is Baileys holding back an unconfirmed upload, not a fault.
+- **The hub mailed a real report** (17 Dec 00:01Z): CRM login repaired there; its FigCraft editor stays on 6d88536 because the host kills long builds.
+- **Still open, Ralph's:** the trimmed `update-check.cjs` (uncommitted, from 11 Dec); SSH keys locked, so no push to the hub; `OSKAR_ALERT_EMAIL` not set on the MacBook; Camera Raw's craft-libs rev waits for the uncommitted work in `craft/image`.
+
 ## 2026-12-16 — Nightly audit on the MacBook (01:00–01:33)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
