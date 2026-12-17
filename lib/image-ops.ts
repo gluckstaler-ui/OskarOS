@@ -17,11 +17,11 @@
 import sharp from 'sharp'
 import { join, basename } from 'path'
 import { existsSync } from 'fs'
-import { readFile, writeFile, appendFile, rename, rm } from 'fs/promises'
+import { readFile, writeFile, appendFile, rename, rm, mkdir } from 'fs/promises'
 import { resolveInside } from './session-paths'
 import { renderCameraRaw, cameraRawExt } from './craft/camera-raw-render'
 import { defringeImage, packLayersToPsd } from './craft/psd-pack'
-import { cutOut, enlargePlainly, upscaleWithModel } from './nb3-actions'
+import { cutOut, enlargePlainly, pickMask, upscaleWithModel } from './nb3-actions'
 import { fromJson, nonDefaults } from './craft/camera-raw'
 import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 
@@ -57,6 +57,9 @@ export type ImageOp =
    */
   | { operation: 'cutout'; params: { subject?: string; outputName?: string } }
   | { operation: 'upscale'; params: { size?: '2K' | '4K' | '8K'; outputName?: string } }
+  /** pick-mask (E): a black-and-white mask of `subject` (found by Nano Banana 3) or of the alpha of `from` (a cut-out
+   *  or layer in the session), written to `masks/` — the `mask` an edit inside an area takes. Not a picture of the library. */
+  | { operation: 'pick-mask'; params: { subject?: string; from?: string; grow?: number } }
   /**
    * WP-IMG-5 (2026-05-06): format-convert with quality, lossless, and two
    * optional add-ons.
@@ -756,6 +759,18 @@ export async function runImageOp(
           nb3: { model: made.model, background: 'transparent', defringed: true },
           origin: originFrom(await readLineage(sessionId), [filename]), // the original's pixels: its origin
         }))
+        return { ok: true, outputs: [out] }
+      }
+
+      case 'pick-mask': {
+        const fromPath = op.params?.from ? at(op.params.from) : undefined
+        if (!fromPath && !op.params?.subject?.trim()) return { ok: false, error: 'pick-mask needs a subject (what to pick) or from (a cut-out or layer)', outputs: [] }
+        const slug = (op.params?.subject || basename(op.params?.from || 'layer').replace(/\.[^.]+$/, '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'area'
+        const stem = basename(filename).replace(/\.[^.]+$/, '')
+        const out = `masks/${stem}-${slug}.png`
+        await mkdir(join(sessionDir, 'masks'), { recursive: true })
+        const made = await pickMask(srcPath, at(out), { subject: op.params?.subject, fromPath, grow: op.params?.grow })
+        if (made.coverage < 0.0005) return { ok: false, error: `nothing found for "${op.params?.subject || op.params?.from}" in ${filename}`, outputs: [] }
         return { ok: true, outputs: [out] }
       }
 

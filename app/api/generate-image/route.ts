@@ -194,6 +194,7 @@ export async function POST(req: NextRequest) {
         nb3: persisted.nb3,
         // references without names can't be told apart: counted as the client's, the safe side
         origin: referenceImages?.length && sources.length < referenceImages.length ? 'client' : await originOfNew(sessionId, sources),
+        ...(maskImage && sources[0] ? { variantOf: sources[0] } : {}),
       }
       await appendLineage(sessionId, record)
       // the answer's other pictures: each its own record (B)

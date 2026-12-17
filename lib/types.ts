@@ -101,6 +101,9 @@ export interface SourceImage {
   nb3?: Nb3Lineage
   /** Where it comes from (lib/picture-origin.ts): the client's (supplied, or made from the client's) or generated. */
   origin?: 'client' | 'generated'
+  /** A STATE of this picture (E, 17 Dec 2026): the same picture with one thing changed inside a mask, every other
+   *  pixel kept — what a page cross-fades or swaps between (day/night, open/closed, the jar per variety). */
+  variantOf?: string
 }
 
 // Individual image asset in the pipeline

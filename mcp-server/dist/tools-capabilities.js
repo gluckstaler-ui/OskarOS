@@ -327,7 +327,8 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'defringe ({mode?:"decontaminate"|"white"|"black", radius?, amount?, outputName?, overwrite?} — PhotoCraft alpha edge cleanup), ' +
             'svg-edit-text ({replacements:[{index,text}], previewFilename?} — live zero-cost text edits on SVG_LAYERING files), ' +
             'cutout ({subject?, outputName?} — Nano Banana 3 finds the outline, the picture keeps its OWN pixels at full size: safe on a client photo), ' +
-            'upscale ({size?: "2K"|"4K"|"8K", outputName?} — a generated picture by Nano Banana 3; a client\'s picture is enlarged plainly, never redrawn). ' +
+            'upscale ({size?: "2K"|"4K"|"8K", outputName?} — a generated picture by Nano Banana 3; a client\'s picture is enlarged plainly, never redrawn), ' +
+            'pick-mask ({subject} or {from: a cut-out/layer file}, grow? — writes masks/<picture>-<subject>.png: white where the thing is; pass it as generate_image\'s mask to edit only there. The result is a STATE of the picture). ' +
             'New files are appended to IMAGES.md as B-ROLL for your evaluation. ' +
             'CAUTION rotate/mirror: overwrite DEFAULTS TO TRUE; pass overwrite:false or outputName to fork.',
         inputSchema: {
@@ -339,7 +340,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                 },
                 operation: {
                     type: 'string',
-                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale'],
+                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale', 'pick-mask'],
                 },
                 params: {
                     type: 'object',

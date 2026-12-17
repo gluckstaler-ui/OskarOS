@@ -19,6 +19,8 @@ export interface MaskOverlayProps {
   onExpandChange: (v: number) => void
   featherPx: number
   onFeatherChange: (v: number) => void
+  /** Pick the area by naming it (E, 17 Dec 2026): Nano Banana 3 finds it; answers the mask's URL (white = the thing). */
+  onPick?: (subject: string) => Promise<string>
 }
 
 type MaskTool = 'brush' | 'eraser' | 'rect'
@@ -31,7 +33,10 @@ export function MaskOverlay({
   onExpandChange,
   featherPx,
   onFeatherChange,
+  onPick,
 }: MaskOverlayProps) {
+  const [pickText, setPickText] = useState('')
+  const [picking, setPicking] = useState<'idle' | 'busy' | string>('idle')
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [tool, setTool] = useState<MaskTool>('brush')
@@ -194,6 +199,28 @@ export function MaskOverlay({
     redrawDisplay()
   }
 
+  /** Named area → mask: Nano Banana 3 finds it (~20 s); it lands in the painted mask, where Brush and Erase still work. */
+  const handlePick = async () => {
+    if (!onPick || !pickText.trim() || picking === 'busy') return
+    setPicking('busy')
+    try {
+      const url = await onPick(pickText.trim())
+      const im = new Image()
+      await new Promise<void>((ok, bad) => { im.onload = () => ok(); im.onerror = () => bad(new Error('the mask did not load')); im.src = url })
+      const off = maskCanvasRef.current
+      const ctx = off?.getContext('2d')
+      if (!off || !ctx) return
+      // add to what is painted already (lighten: white wins)
+      ctx.globalCompositeOperation = 'lighten'
+      ctx.drawImage(im, 0, 0, off.width, off.height)
+      ctx.globalCompositeOperation = 'source-over'
+      redrawDisplay()
+      setPicking('idle')
+    } catch (e) {
+      setPicking(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   const btnStyle = (active: boolean): React.CSSProperties => ({
     padding: '3px 7px',
     borderRadius: 4,
@@ -242,11 +269,31 @@ export function MaskOverlay({
           boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
           zIndex: 15,
           whiteSpace: 'nowrap',
+          // never wider than the picture: the bar wraps to a second row (the Pick field made it wider, 17 Dec 2026)
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          width: 'max-content',
+          maxWidth: 'calc(100% - 16px)',
         }}
       >
         <span style={{ fontSize: 10, fontWeight: 700, color: '#F472B6', fontFamily: 'var(--font-mono, monospace)', letterSpacing: '0.06em' }}>
           HARD MASK
         </span>
+        {onPick && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }} title={typeof picking === 'string' && picking !== 'idle' && picking !== 'busy' ? picking : 'Name the area; Nano Banana 3 finds it'}>
+            <input
+              value={pickText}
+              onChange={(e) => setPickText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void handlePick() }}
+              placeholder="pick: the sofa"
+              aria-label="Pick an area by naming it"
+              style={{ width: 110, padding: '2px 6px', borderRadius: 3, border: `1px solid ${picking !== 'idle' && picking !== 'busy' ? '#f87171' : 'rgba(255,255,255,0.2)'}`, background: '#18181b', color: '#fff', fontSize: 10 }}
+            />
+            <button type="button" onClick={() => void handlePick()} disabled={!pickText.trim() || picking === 'busy'} style={{ ...btnStyle(false), opacity: !pickText.trim() || picking === 'busy' ? 0.5 : 1 }}>
+              {picking === 'busy' ? 'Finding…' : 'Pick'}
+            </button>
+          </span>
+        )}
         <button type="button" onClick={() => setTool('brush')} style={btnStyle(tool === 'brush')}>Brush</button>
         <button type="button" onClick={() => setTool('rect')} style={btnStyle(tool === 'rect')}>Box</button>
         <button type="button" onClick={() => setTool('eraser')} style={btnStyle(tool === 'eraser')}>Erase</button>

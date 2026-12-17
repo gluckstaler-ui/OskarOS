@@ -1998,6 +1998,19 @@ export function AdvancedMode({
                         onExpandChange={setMaskExpand}
                         featherPx={maskFeather}
                         onFeatherChange={setMaskFeather}
+                        onPick={async (subject) => {
+                          // E: Nano Banana 3 finds the named area (lib/nb3-actions.ts pickMask) → masks/<picture>-<subject>.png
+                          const r = await fetch('/api/mcp/image-ops', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ sessionId, filename: currentState.selectedImage!.filename, operation: 'pick-mask', params: { subject } }),
+                          })
+                          const j = await r.json().catch(() => ({}))
+                          const out = j?.outputs?.[0]
+                          const file = typeof out === 'string' ? out : out?.filename
+                          if (!r.ok || !file) throw new Error(j?.error || `HTTP ${r.status}`)
+                          return `/${sessionId}/${file}?t=${Date.now()}`
+                        }}
                       />
                     )
                     : null

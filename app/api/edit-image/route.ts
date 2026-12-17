@@ -353,6 +353,7 @@ export async function POST(req: NextRequest) {
           description: geminiText || undefined,
           nb3: persisted.nb3,
           origin: await originOfNew(sessionId, sourceFilenames),
+          ...(maskImage && sourceFilenames[0] ? { variantOf: sourceFilenames[0] } : {}),
         }
         await appendLineage(sessionId, record)
         // the answer's other pictures: each its own record (B)

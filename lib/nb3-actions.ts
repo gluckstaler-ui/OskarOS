@@ -27,11 +27,15 @@ function nearestRatio(w: number, h: number): { name: string; value: number } {
   return best
 }
 
-export async function cutOut(srcPath: string, outPath: string, subject?: string): Promise<{ model: string; width: number; height: number }> {
+/**
+ * WHERE `subject` is in the picture, as an alpha channel at the picture's own size (W×H, one byte a pixel): the model
+ * draws it on a clear background in the same frame (extended to the nearest accepted ratio and cut back), and only
+ * its alpha is kept. Measured 17 Dec: within 1–2 px of the thing in the original.
+ */
+export async function findAlpha(srcPath: string, subject?: string): Promise<{ alpha: Buffer; rgb: Buffer; width: number; height: number; model: string }> {
   const src = sharp(srcPath).rotate() // as it is seen (EXIF orientation)
   const { data: rgb, info } = await src.clone().removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const W = info.width, H = info.height
-  // the frame the model works in: the original extended (neutral grey) to the nearest accepted ratio
   const ratio = nearestRatio(W, H)
   const PW = W / H > ratio.value ? W : Math.round(H * ratio.value)
   const PH = W / H > ratio.value ? Math.round(W / ratio.value) : H
@@ -41,23 +45,62 @@ export async function cutOut(srcPath: string, outPath: string, subject?: string)
     .resize({ width: PW >= PH ? Math.min(PW, 2048) : undefined, height: PH > PW ? Math.min(PH, 2048) : undefined })
     .jpeg({ quality: 92 }).toBuffer()
   const r = await callGemini({
-    prompt: `Isolate ${subject?.trim() || 'the main subject'} on a completely transparent background with a native alpha channel. ` +
-      'Keep it exactly where it is in the frame, at exactly the same size and shape. Remove everything else: no surface, no backdrop, no shadow.',
+    // "only … itself": asked for "the orange", the model once kept the plate it lay on too (17 Dec 2026)
+    prompt: `Isolate only ${subject?.trim() || 'the main subject'} itself on a completely transparent background with a native alpha channel — ` +
+      'not what it lies on, stands on, is held by or touches. Keep it exactly where it is in the frame, at exactly the same size and shape. ' +
+      'Remove everything else: no surface, no plate, no backdrop, no shadow.',
     sourceImages: [{ data: sent.toString('base64'), mimeType: 'image/jpeg' }],
     background: 'transparent',
     aspectRatio: ratio.name,
     imageSize: Math.max(W, H) >= 3000 ? '4K' : '2K',
   })
   const answer = Buffer.from((r.outputs.find((o) => o.ext !== 'svg') || r.outputs[0]).dataUrl.split(',')[1], 'base64')
-  // its alpha, at the extended frame's size, cut back to the original
   const alpha = await sharp(answer).ensureAlpha().extractChannel(3).resize(PW, PH, { fit: 'fill', kernel: 'lanczos3' })
     .extract({ left: ox, top: oy, width: W, height: H }).raw().toBuffer()
+  return { alpha, rgb, width: W, height: H, model: r.model }
+}
+
+export async function cutOut(srcPath: string, outPath: string, subject?: string): Promise<{ model: string; width: number; height: number }> {
+  const { alpha, rgb, width: W, height: H, model } = await findAlpha(srcPath, subject)
   const tmp = `${outPath}.tmp-${process.pid}.png`
   await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).joinChannel(alpha, { raw: { width: W, height: H, channels: 1 } }).png().toFile(tmp)
   // the original's edge pixels carry the old background: lift it out of them
   try { await defringeImage(tmp, tmp, { mode: 'decontaminate', radius: 3, amount: 0.85 }) } catch { /* the cut-out stands without it */ }
   await rename(tmp, outPath)
-  return { model: r.model, width: W, height: H }
+  return { model, width: W, height: H }
+}
+
+/**
+ * A mask to edit inside (E, 17 Dec 2026): white where `subject` is, black elsewhere, at the picture's size — found by
+ * the model (findAlpha), or the alpha of a cut-out / layer `fromPath` that lines up with the picture. Grown by `grow`
+ * px so an edit covers the thing's edge. Written as a black-and-white PNG (the `mask` of generate_image / edit-image).
+ */
+export async function pickMask(srcPath: string, outPath: string, opts: { subject?: string; fromPath?: string; grow?: number }): Promise<{ model?: string; width: number; height: number; coverage: number }> {
+  const meta = await sharp(srcPath).rotate().metadata()
+  let W = meta.width || 0, H = meta.height || 0, alpha: Buffer, model: string | undefined
+  if (opts.fromPath) {
+    const m = await sharp(srcPath).rotate().toBuffer({ resolveWithObject: true })
+    W = m.info.width; H = m.info.height
+    alpha = await sharp(opts.fromPath).ensureAlpha().extractChannel(3).resize(W, H, { fit: 'fill' }).raw().toBuffer()
+  } else {
+    const found = await findAlpha(srcPath, opts.subject)
+    alpha = found.alpha; W = found.width; H = found.height; model = found.model
+  }
+  let white = 0
+  const bin = Buffer.alloc(W * H)
+  for (let i = 0; i < bin.length; i++) if (alpha[i] >= 128) { bin[i] = 255; white++ }
+  const grow = Math.max(0, Math.round(opts.grow ?? Math.max(2, Math.min(W, H) * 0.004)))
+  // grown by blurring, then a low threshold in a second pass: white spreads by about `grow` px. (sharp 0.34's
+  // dilate/erode act on the dark side of a white mask — dilate shrank it to nothing — and sharp runs its steps in a
+  // fixed order, so a threshold chained after the blur ran before it. Measured 17 Dec 2026.)
+  let out = bin
+  if (grow > 0) {
+    const blurred = await sharp(bin, { raw: { width: W, height: H, channels: 1 } }).blur(grow / 2).extractChannel(0).raw().toBuffer()
+    out = Buffer.alloc(W * H)
+    for (let i = 0; i < out.length; i++) out[i] = blurred[i] >= 16 ? 255 : 0
+  }
+  await sharp(out, { raw: { width: W, height: H, channels: 1 } }).png().toFile(outPath)
+  return { model, width: W, height: H, coverage: white / (W * H) }
 }
 
 const LONG_SIDE = { '2K': 2048, '4K': 4096, '8K': 8192 } as const
