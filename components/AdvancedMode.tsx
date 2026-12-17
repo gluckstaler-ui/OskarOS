@@ -31,7 +31,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { SourceImage, ImageManifest, AspectRatio, ImageSize, VibeData } from '@/lib/types'
+import { SourceImage, ImageManifest, AspectRatio, ImageBackground, ImageSize, ImageTask, ThinkingLevel, VibeData } from '@/lib/types'
 import { AssetGrid } from './advanced/AssetGrid'
 import { CanvasPreview } from './advanced/CanvasPreview'
 import { PresetsStaging } from './advanced/PresetsStaging'
@@ -48,6 +48,7 @@ import { CameraRawOverlay } from './image-mode/CameraRawTool'
 import { CropMarqueeOverlay } from './image-mode/CropTool'
 import { SliceGridOverlay } from './image-mode/SliceTool'
 import { EyedropperOverlay, type EyedropperPick } from './image-mode/EyedropperOverlay'
+import { MaskOverlay } from './image-mode/MaskOverlay'
 import { PreviewSplitView } from './image-mode/PreviewSplitView'
 import { type ImageOpsState, makeInitialImageOpsState } from './image-mode/types'
 import type { ConversationMessage } from '@/lib/types'
@@ -113,6 +114,12 @@ interface TabState {
    *  user edits stick. Sent to /api/edit-image as the `filename` payload
    *  field, replacing the old silent auto-build. */
   filename: string
+  // ── Nano Banana 3 per-tab generation controls ──
+  background: ImageBackground
+  task: ImageTask
+  thinkingLevel: ThinkingLevel
+  packPsd: boolean
+  defringe: boolean
 }
 
 export interface AdvancedModeProps {
@@ -223,6 +230,11 @@ function makeInitialTabState(): TabState {
     loadedPrompt: '',
     loadedPromptSource: 'none',
     filename: '',
+    background: 'auto',
+    task: 'generate',
+    thinkingLevel: 'MEDIUM',
+    packPsd: false,
+    defringe: false,
   }
 }
 
@@ -459,6 +471,17 @@ export function AdvancedMode({
   }, [perTabState['image-ops']?.selectedImage?.id])
 
   const isImageOpsMode = activeTab === 'image-ops'
+
+  // Nano Banana 3 hard binary mask painter state (Edit tab)
+  const [maskMode, setMaskMode] = useState(false)
+  const [maskDataUrl, setMaskDataUrl] = useState<string | null>(null)
+  const [maskExpand, setMaskExpand] = useState(0)
+  const [maskFeather, setMaskFeather] = useState(0)
+
+  // Reset painted mask when the selected Edit image changes
+  useEffect(() => {
+    setMaskDataUrl(null)
+  }, [perTabState.edit?.selectedImage?.id])
 
   // Camera Raw tab (Ralph 2026-12-01): the photo open in the full-window filter, or null.
   const isCameraRawMode = activeTab === 'camera-raw'
@@ -745,12 +768,25 @@ export function AdvancedMode({
 
       // Preset-generated prompts are treated as 'none' (user hasn't modified them yet).
       // WP-13A: mirror prompt → loadedPrompt so Reset can restore the preset output.
+      const nb3 = preset.nb3
+      const nb3Patch: Partial<TabState> = {
+        task: nb3?.task ?? 'generate',
+        background: nb3?.background ?? 'auto',
+        thinkingLevel: nb3?.thinkingLevel ?? 'MEDIUM',
+        packPsd: Boolean(nb3?.packPsd),
+        defringe: Boolean(nb3?.defringe),
+        ...(nb3?.defaultSize ? { resolution: nb3.defaultSize } : {}),
+      }
+      if (activeTab === 'edit' && nb3?.requiresMask) {
+        setMaskMode(true)
+      }
       patchCurrentTab({
         activePresetLabel: preset.label,
         prompt,
         promptSource: 'none',
         loadedPrompt: prompt,
         loadedPromptSource: 'none',
+        ...nb3Patch,
       })
     },
     [patchCurrentTab, currentState.selectedImage, currentState.composeStaging, currentState.layoutStaging, activeTab, setPerTabState, activeBrandData]
@@ -1014,8 +1050,19 @@ export function AdvancedMode({
   })
 
   const handleGenerate = useCallback(async () => {
-    const { prompt, selectedImage, aspectRatio, resolution, activePresetLabel } = currentState
-    if (!prompt.trim()) return
+    const {
+      prompt,
+      selectedImage,
+      aspectRatio,
+      resolution,
+      activePresetLabel,
+      background,
+      task,
+      thinkingLevel,
+      packPsd,
+      defringe,
+    } = currentState
+    if (!prompt.trim() && task !== 'upscale' && task !== 'layer-decomposition') return
 
     setIsGenerating(true)
     setGenerationError(null)
@@ -1047,6 +1094,7 @@ export function AdvancedMode({
     const filenameForPayload = currentState.filename
       || buildFilenameHint(activeTab, selectedImage, activePresetLabel || null, stagedSources)
 
+    const useMask = activeTab === 'edit' && Boolean(maskDataUrl)
     const payload = {
       sourceImagePaths,
       instruction: prompt,
@@ -1059,6 +1107,19 @@ export function AdvancedMode({
       // GenerationRecord to LINEAGE.json (lineage survives page refresh).
       preset: activePresetLabel || '',
       mode: activeTab,
+      // Nano Banana 3 parameters
+      background,
+      task,
+      thinkingLevel,
+      packPsd: packPsd || task === 'layer-decomposition',
+      defringe,
+      ...(useMask
+        ? {
+            maskBase64: maskDataUrl,
+            maskExpand,
+            maskFeather,
+          }
+        : {}),
     }
 
     // eslint-disable-next-line no-console
@@ -1107,6 +1168,7 @@ export function AdvancedMode({
         parentImages: parentFilenames.length > 1 ? parentFilenames : undefined,
         generationMode: activeTab as 'generate' | 'edit' | 'compose' | 'layout',
         preset: activePresetLabel || undefined,
+        nb3: result.nb3 || undefined,
       }
 
       // eslint-disable-next-line no-console
@@ -1162,6 +1224,13 @@ export function AdvancedMode({
 
       // Select the new image in the current tab so it shows in Zone 2
       patchCurrentTab({ selectedImage: newImage })
+      if (useMask) {
+        setMaskDataUrl(null)
+        setMaskMode(false)
+      }
+      if (result.nb3?.layers?.length || result.nb3?.svgFile || result.nb3?.psdFile) {
+        void onSourceImagesRefresh?.()
+      }
 
       // WP-8A (rewritten 2026-04-17 per audit P1):
       // Auto hot-swap by SOURCE LOOKUP, not by filename inference.
@@ -1258,7 +1327,7 @@ export function AdvancedMode({
     } finally {
       setIsGenerating(false)
     }
-  }, [sessionId, activeTab, currentState, patchCurrentTab, onImageGenerated])
+  }, [sessionId, activeTab, currentState, patchCurrentTab, onImageGenerated, onSourceImagesRefresh, maskDataUrl, maskExpand, maskFeather])
 
   /** Retry: re-runs generate with the exact same payload (prompt untouched). */
   // --- VIDEO tabs: presets, opening a result in Vid → Vid (2026-10-23) ------
@@ -1919,7 +1988,19 @@ export function AdvancedMode({
                           />
                         )
                         : null
-                  : null
+                  : (activeTab === 'edit' && maskMode && imageNaturalSize && currentState.selectedImage)
+                    ? (
+                      <MaskOverlay
+                        natural={imageNaturalSize}
+                        onMaskChange={setMaskDataUrl}
+                        onClose={() => setMaskMode(false)}
+                        expandPx={maskExpand}
+                        onExpandChange={setMaskExpand}
+                        featherPx={maskFeather}
+                        onFeatherChange={setMaskFeather}
+                      />
+                    )
+                    : null
 
                 // Show the split when the workshop's preview toggle is on.
                 const wantSplit = isImageOpsMode && imageOpsState.showPreview && !!currentState.selectedImage
@@ -1961,9 +2042,12 @@ export function AdvancedMode({
                     onAssignedToVibe={(_result) => {
                       // server-side hotswap_complete drives snackbar; no client emit.
                     }}
-                    onImageNaturalSize={isImageOpsMode && !wantSplit ? setImageNaturalSize : undefined}
+                    onImageNaturalSize={(isImageOpsMode && !wantSplit) || (activeTab === 'edit' && maskMode) ? setImageNaturalSize : undefined}
                     imageOpsOverlay={!wantSplit ? overlayNode : null}
                     imageOpsSplitView={splitNode}
+                    onArtifactUpdated={() => {
+                      void onSourceImagesRefresh?.()
+                    }}
                   />
                 )
               })()}
@@ -2045,6 +2129,17 @@ export function AdvancedMode({
             isReviewingAI={isCDLoading}
             filename={currentState.filename}
             onFilenameChange={(v) => patchCurrentTab({ filename: v })}
+            background={currentState.background}
+            onBackgroundChange={(background) => patchCurrentTab({ background })}
+            task={currentState.task}
+            onTaskChange={(task) => patchCurrentTab({ task, ...(task === 'layer-decomposition' ? { packPsd: true } : {}) })}
+            thinkingLevel={currentState.thinkingLevel}
+            onThinkingLevelChange={(thinkingLevel) => patchCurrentTab({ thinkingLevel })}
+            defringe={currentState.defringe}
+            onDefringeChange={(defringe) => patchCurrentTab({ defringe })}
+            maskActive={activeTab === 'edit' && maskMode}
+            hasMask={activeTab === 'edit' && Boolean(maskDataUrl)}
+            onToggleMask={activeTab === 'edit' ? () => setMaskMode((v) => !v) : undefined}
           />
         </div>
       )}

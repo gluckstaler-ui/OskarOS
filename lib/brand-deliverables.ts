@@ -12,8 +12,19 @@
  * deliverable so font/color/voice edits in one place update all outputs.
  */
 
-import type { AspectRatio } from './types'
+import type { AspectRatio, ImageBackground, ImageSize, ImageTask, ThinkingLevel } from './types'
 import { brandDataBlock, type BrandData } from './brand-data'
+
+export interface DeliverableNb3Config {
+  task?: ImageTask
+  background?: ImageBackground
+  thinkingLevel?: ThinkingLevel
+  defaultSize?: ImageSize
+  packPsd?: boolean
+  defringe?: boolean
+  /** Default output badge shown in Brand picker (e.g. 'SVG', 'PSD', 'RGBA'). */
+  badge?: string
+}
 
 export type DeliverableId =
   | 'logo'
@@ -31,6 +42,8 @@ export interface DeliverableTemplate {
   thumbnailEmoji: string
   /** One-line description for the picker tile. */
   description: string
+  /** Default Nano Banana 3 output configuration for this deliverable. */
+  nb3?: DeliverableNb3Config
   /** Assemble the full Nano Banana prompt for this deliverable. */
   build: (brand: BrandData, imageRef?: string) => string
 }
@@ -59,7 +72,8 @@ const LOGO: DeliverableTemplate = {
   label: 'Logo',
   aspectRatio: '1:1',
   thumbnailEmoji: '🔖',
-  description: 'Complete logo system — primary, monochrome, icon, wordmark — on one sheet.',
+  description: 'Complete logo system — primary, monochrome, icon, wordmark — editable SVG + PNG.',
+  nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', defaultSize: '2K', badge: 'SVG' },
   build: (b, imageRef) =>
     asMultiline([
       `# FORMAT
@@ -94,7 +108,8 @@ const GUIDELINE: DeliverableTemplate = {
   label: 'Brand Guideline',
   aspectRatio: '3:4',
   thumbnailEmoji: '📘',
-  description: 'Bento sheet: title, seal, typography, colors, iconography, voice.',
+  description: 'Bento sheet: title, seal, typography, colors, iconography, voice (editable SVG).',
+  nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', defaultSize: '2K', badge: 'SVG' },
   build: (b, imageRef) =>
     asMultiline([
       `# FORMAT
@@ -130,7 +145,8 @@ const BUSINESS_CARD: DeliverableTemplate = {
   label: 'Business Card',
   aspectRatio: '16:9',
   thumbnailEmoji: '💳',
-  description: 'Front + back split layout at standard 85×54mm ratio.',
+  description: 'Front + back split layout at 85×54mm ratio (editable SVG contact fields).',
+  nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', defaultSize: '2K', badge: 'SVG' },
   build: (b, imageRef) =>
     asMultiline([
       `# FORMAT
@@ -161,7 +177,8 @@ const PITCH_SLIDE: DeliverableTemplate = {
   label: 'Pitch Slide',
   aspectRatio: '16:9',
   thumbnailEmoji: '🎯',
-  description: 'Investor-deck title slide — headline, tagline, CTA.',
+  description: 'Investor-deck title slide — live editable headline, tagline, CTA (SVG).',
+  nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', defaultSize: '2K', badge: 'SVG' },
   build: (b, imageRef) =>
     asMultiline([
       `# FORMAT
@@ -195,7 +212,8 @@ const WEBSITE_HERO: DeliverableTemplate = {
   label: 'Website Hero',
   aspectRatio: '16:9',
   thumbnailEmoji: '🖥',
-  description: 'Full-width hero: nav, headline, CTA button, brand image.',
+  description: 'Full-width hero: nav, headline, CTA button, brand image (HIGH reasoning).',
+  nb3: { thinkingLevel: 'HIGH', defaultSize: '2K' },
   build: (b, imageRef) =>
     asMultiline([
       `# FORMAT
@@ -228,7 +246,8 @@ const SOCIAL_POST: DeliverableTemplate = {
   label: 'Social Post',
   aspectRatio: '1:1',
   thumbnailEmoji: '📷',
-  description: 'Instagram feed post — bold headline, brand image.',
+  description: 'Instagram feed post — bold live-editable headline + brand image (SVG).',
+  nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', defaultSize: '2K', badge: 'SVG' },
   build: (b, imageRef) =>
     asMultiline([
       `# FORMAT
@@ -260,7 +279,8 @@ const SOCIAL_STORY: DeliverableTemplate = {
   label: 'Social Story',
   aspectRatio: '9:16',
   thumbnailEmoji: '📱',
-  description: 'Instagram story — vertical, full-bleed, headline + CTA.',
+  description: 'Instagram story — vertical, full-bleed, editable headline + CTA (SVG).',
+  nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', defaultSize: '2K', badge: 'SVG' },
   build: (b, imageRef) =>
     asMultiline([
       `# FORMAT

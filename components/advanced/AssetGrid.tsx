@@ -387,6 +387,20 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
           // against the card background. contain + checker backdrop fixes all
           // three. Matches the BRIEF/STUDIO BentoTile logic in AssetsPanel.
           const isSvg = /\.svg($|\?)/i.test(img.path || img.filename || '')
+          const hasAlphaBg = isSvg || img.nb3?.background === 'transparent'
+          const nb3Badges: Array<{ label: string; color: string }> = []
+          if (img.nb3?.psdFile) {
+            nb3Badges.push({
+              label: img.nb3.layers?.length ? `PSD·${img.nb3.layers.length}L` : 'PSD',
+              color: '#0EA5E9',
+            })
+          }
+          if (img.nb3?.svgFile || isSvg) {
+            nb3Badges.push({ label: 'SVG', color: '#8B5CF6' })
+          }
+          if (img.nb3?.background === 'transparent') {
+            nb3Badges.push({ label: 'RGBA', color: '#10B981' })
+          }
           // PDFs render via PdfTilePreview — browsers can't display PDFs in <img>.
           const isPdf = /\.pdf($|\?)/i.test(img.path || img.filename || '')
           // Videos (VIDEO tab, 2026-10-23): a muted <video> showing a frame at
@@ -413,15 +427,14 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
                     : 'none',
                   overflow: 'hidden',
                   transition: 'all 0.12s',
-                  // SVG tiles get a checker backdrop so monochrome vector logos
-                  // are still visible. Raster keeps the default card-hover bg.
-                  backgroundColor: isSvg ? '#f5f5f5' : 'var(--bg-card-hover)',
-                  ...(isSvg ? {
+                  // SVG & transparent RGBA tiles get a checker backdrop so cutouts/vectors stay visible.
+                  backgroundColor: hasAlphaBg ? '#f5f5f5' : 'var(--bg-card-hover)',
+                  ...(hasAlphaBg ? {
                     backgroundImage:
-                      'linear-gradient(45deg, rgba(0,0,0,0.04) 25%, transparent 25%),' +
-                      'linear-gradient(-45deg, rgba(0,0,0,0.04) 25%, transparent 25%),' +
-                      'linear-gradient(45deg, transparent 75%, rgba(0,0,0,0.04) 75%),' +
-                      'linear-gradient(-45deg, transparent 75%, rgba(0,0,0,0.04) 75%)',
+                      'linear-gradient(45deg, rgba(0,0,0,0.06) 25%, transparent 25%),' +
+                      'linear-gradient(-45deg, rgba(0,0,0,0.06) 25%, transparent 25%),' +
+                      'linear-gradient(45deg, transparent 75%, rgba(0,0,0,0.06) 75%),' +
+                      'linear-gradient(-45deg, transparent 75%, rgba(0,0,0,0.06) 75%)',
                     backgroundSize: '12px 12px',
                     backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
                   } : null),
@@ -605,6 +618,43 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
                     {otherTag}
                   </div>
                 )}
+                {/* NB3 format badges (PSD / SVG / RGBA) — bottom-left, tucked neatly
+                    opposite USED/STAR. Hidden when hover shows Replace button. */}
+                {!isVideo && nb3Badges.length > 0 && (
+                  <div
+                    className="adv-asset-nb3-badges"
+                    style={{
+                      position: 'absolute',
+                      bottom: 3,
+                      left: 3,
+                      display: 'flex',
+                      gap: 3,
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {nb3Badges.slice(0, 2).map((b) => (
+                      <span
+                        key={b.label}
+                        style={{
+                          height: 14,
+                          padding: '0 4px',
+                          borderRadius: 3,
+                          fontSize: 7,
+                          fontWeight: 800,
+                          fontFamily: 'var(--font-mono, monospace)',
+                          color: '#fff',
+                          backgroundColor: b.color,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          letterSpacing: '0.04em',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.35)',
+                        }}
+                      >
+                        {b.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {/* WP-11A: Delete button — visible on hover via CSS class */}
                 {onDelete && (
                   <button
@@ -707,6 +757,9 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
         }
         .adv-asset-grid > div:hover .adv-asset-replace-btn {
           display: flex !important;
+        }
+        .adv-asset-grid > div:hover .adv-asset-nb3-badges {
+          display: none !important;
         }
       `}</style>
     </div>

@@ -8,6 +8,8 @@
 //! Rust functions in [`core`] (the native binary `craft-image`, which saves on the MacBook).
 use wasm_bindgen::prelude::*;
 
+pub mod psd;
+
 pub mod core {
     use craft_develop::camera_raw::{self as cr, CameraRaw, DevelopInputs};
     use serde_json::json;
@@ -274,4 +276,28 @@ impl Preview {
     pub fn develop(&mut self, settings_json: &str) -> Result<Vec<u8>, JsError> {
         self.0.develop(settings_json).map_err(err)
     }
+}
+
+/// Packs concatenated RGBA8 layer buffers into a Photoshop PSD/PSB binary via PhotoCraft's `craft-psd`.
+#[wasm_bindgen]
+pub fn pack_psd(spec_json: &str, concat_rgba: &[u8]) -> Result<Vec<u8>, JsError> {
+    psd::pack_psd_concat(spec_json, concat_rgba).map_err(err)
+}
+
+/// Alpha edge color decontamination for transparent cutouts & decomposed foreground layers.
+#[wasm_bindgen]
+pub fn decontaminate(rgba: &[u8], w: u32, h: u32, radius: u32, amount: f32) -> Result<Vec<u8>, JsError> {
+    psd::decontaminate(rgba, w, h, radius, amount).map_err(err)
+}
+
+/// Un-premultiplies white or black matte fringes from semi-transparent alpha edges.
+#[wasm_bindgen]
+pub fn remove_matte(rgba: &[u8], w: u32, h: u32, white: bool) -> Result<Vec<u8>, JsError> {
+    psd::remove_matte(rgba, w, h, white).map_err(err)
+}
+
+/// Morphological expand/contract + Gaussian feather on an RGBA mask buffer.
+#[wasm_bindgen]
+pub fn refine_mask(mask_rgba: &[u8], w: u32, h: u32, expand_px: i32, feather_px: f32) -> Result<Vec<u8>, JsError> {
+    psd::refine_mask(mask_rgba, w, h, expand_px, feather_px).map_err(err)
 }

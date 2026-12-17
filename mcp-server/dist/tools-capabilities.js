@@ -53,6 +53,36 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                     description: 'Optional vibe slot the image targets (e.g. "hero", "menu-bg"). Becomes ' +
                         'the `purpose` field in IMAGES.md.',
                 },
+                imageSize: {
+                    type: 'string',
+                    enum: ['1K', '2K', '4K', '8K'],
+                    description: 'Output resolution (Nano Banana 3 supports up to 8K; default 2K).',
+                },
+                background: {
+                    type: 'string',
+                    enum: ['auto', 'opaque', 'transparent'],
+                    description: 'Use "transparent" for native RGBA PNG cutouts/logos/stickers.',
+                },
+                task: {
+                    type: 'string',
+                    enum: ['generate', 'upscale', 'layer-decomposition', 'svg-layering'],
+                    description: 'NB3 task: "generate" (default), "upscale" (faithful 2K/4K/8K upsampling of refs[0]), ' +
+                        '"layer-decomposition" (3-6 aligned RGBA layers + auto PhotoCraft .psd), or ' +
+                        '"svg-layering" (editable layered SVG with live <text> + PNG preview).',
+                },
+                thinkingLevel: {
+                    type: 'string',
+                    enum: ['MINIMAL', 'MEDIUM', 'HIGH'],
+                    description: 'NB3 reasoning depth (HIGH for typography/layouts/decomposition, MINIMAL for fast drafts/upscale).',
+                },
+                packPsd: {
+                    type: 'boolean',
+                    description: 'Pack output layer(s) into a Photoshop .psd via PhotoCraft craft-psd (default true for layer-decomposition).',
+                },
+                defringe: {
+                    type: 'boolean',
+                    description: 'Run PhotoCraft alpha edge color decontamination on transparent PNG output.',
+                },
             },
             required: ['prompt'],
         },
@@ -280,13 +310,15 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
     // ── Tier B: image_ops ────────────────────────────────────────────────
     {
         name: 'image_ops',
-        description: 'Sharp pipeline. Operations: crop ({x,y,w,h} or {aspect}), slice ({rows,cols}), ' +
+        description: 'Sharp + PhotoCraft pipeline. Operations: crop ({x,y,w,h} or {aspect}), slice ({rows,cols}), ' +
             'resize ({w?,h?,fit?}), rotate ({angle: 90|180|270 clockwise}), mirror ' +
             '({axis: horizontal|vertical}), chroma-key ({color?,tolerance?}), format-convert ({to}), ' +
-            'composite ({source,output,position,scale?,opacity?,source_alpha?}). New files ' +
-            'are appended to IMAGES.md as B-ROLL for your evaluation. No blend modes. ' +
-            'CAUTION rotate/mirror: overwrite DEFAULTS TO TRUE (in-place correction, no copy, ' +
-            'no new IMAGES.md entry — Ralph 2026-07-16); pass overwrite:false or outputName to fork.',
+            'composite ({source,output,position,scale?,opacity?,source_alpha?}), ' +
+            'pack-psd ({layers?:[{file,name?,opacity?,blendMode?,visible?}], dpi?, outputName?} — PhotoCraft real .psd export), ' +
+            'defringe ({mode?:"decontaminate"|"white"|"black", radius?, amount?, outputName?, overwrite?} — PhotoCraft alpha edge cleanup), ' +
+            'svg-edit-text ({replacements:[{index,text}], previewFilename?} — live zero-cost text edits on SVG_LAYERING files). ' +
+            'New files are appended to IMAGES.md as B-ROLL for your evaluation. ' +
+            'CAUTION rotate/mirror: overwrite DEFAULTS TO TRUE; pass overwrite:false or outputName to fork.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -296,7 +328,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                 },
                 operation: {
                     type: 'string',
-                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite'],
+                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text'],
                 },
                 params: {
                     type: 'object',
@@ -388,6 +420,12 @@ export async function callCapabilityTool(name, args, ctx) {
                 ratio: args.ratio,
                 refs: args.refs,
                 slot: args.slot,
+                imageSize: args.imageSize,
+                background: args.background,
+                task: args.task,
+                thinkingLevel: args.thinkingLevel,
+                packPsd: args.packPsd,
+                defringe: args.defringe,
             });
             if (!r.ok)
                 return { text: `generate_image failed: ${r.error}`, isError: true };

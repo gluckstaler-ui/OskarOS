@@ -1,9 +1,11 @@
 import { VERTEX_KEY_FILE, vertexAccount, vertexHeaders } from '@/lib/vertex'
 
-// Gemini model endpoint - Nano Banana 2.1 for image generation (2026-10-22), Google's named replacement
-// for the earlier Nano Banana preview, at half the price per image.
-// OSKAR_IMAGE_MODEL overrides it (e.g. gemini-3-pro-image for Nano Banana Pro).
-const IMAGE_MODEL = process.env.OSKAR_IMAGE_MODEL || 'gemini-nano-banana-2.1';
+// Gemini model endpoint - Nano Banana 3 (2026-12-08): native RGBA transparency, prompt-driven
+// raster layer decomposition (3-6 aligned RGBA plates), editable layered SVG (SVG_LAYERING),
+// direct generative upscaling up to 8K (UPSCALE), hard binary masks (BASE_IMAGE + MASK),
+// and configurable thinkingLevel (MINIMAL / MEDIUM / HIGH).
+// OSKAR_IMAGE_MODEL overrides it (e.g. gemini-nano-banana-2.1 for rollback).
+export const IMAGE_MODEL = process.env.OSKAR_IMAGE_MODEL || 'gemini-nano-banana-3';
 // Text-only calls (chat, analyzeImage, describeGeneratedImage) use a text model:
 // 3 s instead of 15-25 s on the image model (Vertex test 2026-10-22). OSKAR_TEXT_MODEL overrides.
 const TEXT_MODEL = process.env.OSKAR_TEXT_MODEL || 'gemini-3.8-flash';
@@ -17,8 +19,29 @@ const TEXT_MODEL = process.env.OSKAR_TEXT_MODEL || 'gemini-3.8-flash';
  */
 const VERTEX_LOCATION = 'global'
 // A 429 on Vertex means Google's shared capacity for the model is busy, not a project quota
-// (all quotas at 0 % on 2026-10-22); it comes in bursts. Waits 2, 4, 8, 16 s.
-const VERTEX_429_ATTEMPTS = 5
+// (all quotas at 0 % on 2026-10-22); it comes in bursts. In Nano Banana 3's launch week it came 52 times around
+// 21 answers, and more than 2 image calls at once always drew it (study, 10 Dec 2026). So: at most 2 image calls
+// in flight, and a busy answer is waited out for up to 90 s (3, 6, 12, 24, 30 s, each ±30 %).
+const VERTEX_BUSY_BUDGET_MS = 90_000
+const IMAGE_CALLS_AT_ONCE = 2
+/** The model a plain picture is made with when Nano Banana 3 stays busy: the one Oskar used before (A, 17 Dec 2026).
+ *  What only Nano Banana 3 does (clear background, layers, vector, upscale, a mask, 8K) never falls back. */
+export const FALLBACK_IMAGE_MODEL = process.env.OSKAR_IMAGE_FALLBACK_MODEL || 'gemini-nano-banana-2.1'
+
+/** Image calls in flight, across every route bundle of this server process. */
+const imageGate: { active: number; waiting: (() => void)[] } =
+  ((globalThis as any).__oskarImageGate ??= { active: 0, waiting: [] })
+async function inImageSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (imageGate.active < IMAGE_CALLS_AT_ONCE) imageGate.active++
+  else await new Promise<void>((r) => imageGate.waiting.push(r)) // the slot is handed over, never re-counted
+  try {
+    return await fn()
+  } finally {
+    const next = imageGate.waiting.shift()
+    if (next) next()
+    else imageGate.active--
+  }
+}
 
 let vertexModelsUrl: string | null | undefined
 
@@ -94,15 +117,23 @@ const VERTEX_IMAGE_SAFETY_OFF = [
  * - people incl. children and prominent people allowed (only Vertex has these fields).
  */
 function toVertexBody(body: any): any {
-  const generationConfig = { ...body.generationConfig, thinkingConfig: { includeThoughts: false } }
+  const existingThinking = body.generationConfig?.thinkingConfig
+  const generationConfig: any = {
+    ...body.generationConfig,
+    thinkingConfig: { includeThoughts: false, ...(existingThinking || {}) },
+  }
   const modalities = generationConfig.responseModalities
   if (modalities?.length === 1 && modalities[0] === 'TEXT') delete generationConfig.responseModalities
   if (generationConfig.imageConfig) {
-    generationConfig.imageConfig = {
-      ...generationConfig.imageConfig,
-      personGeneration: 'ALLOW_ALL',
-      prominentPeople: 'ALLOW_PROMINENT_PEOPLE',
-    }
+    // UPSCALE is image-only without personGeneration overrides; other tasks allow people/prominent figures.
+    const isUpscale = generationConfig.imageConfig.task === 'UPSCALE'
+    generationConfig.imageConfig = isUpscale
+      ? { ...generationConfig.imageConfig }
+      : {
+          ...generationConfig.imageConfig,
+          personGeneration: 'ALLOW_ALL',
+          prominentPeople: 'ALLOW_PROMINENT_PEOPLE',
+        }
   }
   return {
     ...body,
@@ -112,22 +143,27 @@ function toVertexBody(body: any): any {
   }
 }
 
-/** POST a generateContent body to Vertex. */
+/** POST a generateContent body to Vertex. Image calls wait for one of the two slots; a busy answer (429) is waited
+ *  out for up to 90 s, and the last one is returned when it stays busy. */
 async function postGenerateContent(body: any, model: string = IMAGE_MODEL): Promise<Response> {
   const modelsUrl = vertex()
   if (!modelsUrl) throw new Error(`Vertex key not found at ${VERTEX_KEY_FILE} (setup: docs/ops/vertex-setup.md)`)
   const payload = JSON.stringify(toVertexBody(body))
-  for (let attempt = 1; ; attempt++) {
-    const response = await fetch(`${modelsUrl}/${model}:generateContent`, {
-      method: 'POST',
-      headers: await vertexHeaders(),
-      body: payload,
-    })
-    if (response.status !== 429 || attempt >= VERTEX_429_ATTEMPTS) return response
-    const wait = 2000 * 2 ** (attempt - 1)
-    console.warn(`[gemini] Vertex 429, shared capacity busy (attempt ${attempt}/${VERTEX_429_ATTEMPTS}), waiting ${wait / 1000}s...`)
-    await new Promise(r => setTimeout(r, wait))
+  const send = async () => {
+    const t0 = Date.now()
+    for (let attempt = 1; ; attempt++) {
+      const response = await fetch(`${modelsUrl}/${model}:generateContent`, {
+        method: 'POST',
+        headers: await vertexHeaders(),
+        body: payload,
+      })
+      const wait = Math.min(30_000, 3000 * 2 ** (attempt - 1)) * (0.7 + Math.random() * 0.6)
+      if (response.status !== 429 || Date.now() - t0 + wait > VERTEX_BUSY_BUDGET_MS) return response
+      console.warn(`[gemini] ${model} busy (429, attempt ${attempt}), waiting ${(wait / 1000).toFixed(1)} s...`)
+      await new Promise(r => setTimeout(r, wait))
+    }
   }
+  return model === TEXT_MODEL ? send() : inImageSlot(send)
 }
 
 /** The answer parts of the first candidate, without thought parts (draft images, thinking text). */
@@ -153,8 +189,63 @@ function requireApiKey() {
   }
 }
 
-export type ImageSize = '1K' | '2K' | '4K';
+export type ImageSize = '1K' | '2K' | '4K' | '8K';
+export type ImageBackground = 'auto' | 'opaque' | 'transparent';
+export type ImageTask = 'generate' | 'upscale' | 'layer-decomposition' | 'svg-layering';
+export type ThinkingLevel = 'MINIMAL' | 'MEDIUM' | 'HIGH';
 export type AspectRatio = '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9';
+
+export interface GeminiOutputPart {
+  dataUrl: string;
+  mimeType: string;
+  ext: 'png' | 'jpg' | 'webp' | 'svg';
+  role: 'composite' | 'layer' | 'svg';
+}
+
+export function extFromMime(mimeType: string | undefined): 'png' | 'jpg' | 'webp' | 'svg' {
+  const m = (mimeType || '').toLowerCase();
+  if (m.includes('svg')) return 'svg';
+  if (m.includes('png')) return 'png';
+  if (m.includes('webp')) return 'webp';
+  return 'jpg';
+}
+
+function sniffDataUrl(input: string): { mimeType: string; data: string } {
+  const m = input.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+  if (m) return { mimeType: m[1].toLowerCase(), data: m[2] };
+  return { mimeType: 'image/png', data: input };
+}
+
+function extractOutputParts(answer: any[], task?: ImageTask): {
+  imageUrl: string | null;
+  outputs: GeminiOutputPart[];
+  geminiText?: string;
+} {
+  const outputs: GeminiOutputPart[] = [];
+  let geminiText: string | undefined;
+
+  for (const part of answer) {
+    if (part.inlineData?.data) {
+      const mimeType = String(part.inlineData.mimeType || 'image/png');
+      const ext = extFromMime(mimeType);
+      const dataUrl = `data:${mimeType};base64,${part.inlineData.data}`;
+      const role: GeminiOutputPart['role'] =
+        ext === 'svg'
+          ? 'svg'
+          : task === 'layer-decomposition'
+            ? 'layer'
+            : 'composite';
+      outputs.push({ dataUrl, mimeType, ext, role });
+    }
+    if (part.text && !geminiText) {
+      geminiText = part.text;
+    }
+  }
+
+  // Primary preview URL prefers a raster composite (PNG/JPG) so <img> previews always render even for SVG_LAYERING.
+  const primaryRaster = outputs.find((o) => o.ext !== 'svg') || outputs[0] || null;
+  return { imageUrl: primaryRaster ? primaryRaster.dataUrl : null, outputs, geminiText };
+}
 
 /**
  * Aspect ratios the Gemini image API will accept. Kept in sync with the
@@ -188,10 +279,13 @@ function sanitizeAspectRatio(ar: string | undefined | null): string | undefined 
 
 export interface ImageGenerationRequest {
   prompt: string;
-  referenceImages?: string[]; // base64 encoded images
+  referenceImages?: string[]; // base64 or data URL encoded images
   style?: 'photorealistic' | 'illustration' | 'vintage' | 'editorial';
   imageSize?: ImageSize; // defaults to '1K'
   aspectRatio?: AspectRatio; // defaults to '1:1'
+  background?: ImageBackground;
+  task?: ImageTask;
+  thinkingLevel?: ThinkingLevel;
 }
 
 export interface ChatMessage {
@@ -274,110 +368,28 @@ export async function chat(
 
 const TASK_2_SELF_DESCRIBE = `\n\nAfter completing the image, provide a grounded visual description (~100 words) of your actual output. Describe what you see in the final image — not what was requested, but what you produced. Include: subject matter, composition, lighting, dominant colors, mood, and any specific details that distinguish this image.`
 
-export async function generateImage(request: ImageGenerationRequest): Promise<{ imageUrl: string; geminiText?: string }> {
-  requireApiKey()
+export interface GeminiImageResult {
+  imageUrl: string;
+  outputs: GeminiOutputPart[];
+  geminiText?: string;
+  /** The model that made it: IMAGE_MODEL, or FALLBACK_IMAGE_MODEL when Nano Banana 3 stayed busy. */
+  model: string;
+  /** Set when the picture was made with the fallback model: what the person should know. */
+  notice?: string;
+}
 
-  const parts: any[] = [];
-
-  // Add reference images if provided
-  if (request.referenceImages && request.referenceImages.length > 0) {
-    for (const img of request.referenceImages) {
-      parts.push({
-        inline_data: {
-          mime_type: 'image/jpeg',
-          data: img.replace(/^data:image\/\w+;base64,/, '')
-        }
-      });
-    }
-  }
-
-  // Build the prompt with style guidance
-  let fullPrompt = request.prompt;
-
-  if (request.style) {
-    const styleGuides: Record<string, string> = {
-      photorealistic: 'Create a photorealistic image with professional lighting and composition.',
-      illustration: 'Create in a clean illustration style with bold colors.',
-      vintage: 'Create in a vintage naturalist illustration style, like an old encyclopedia.',
-      editorial: 'Create in an editorial photography style, magazine-quality.'
-    };
-    fullPrompt = `${styleGuides[request.style]} ${fullPrompt}`;
-  }
-
-  // Task 1 (user's prompt) + Task 2 (self-describe)
-  parts.push({ text: `Generate an image: ${fullPrompt}${TASK_2_SELF_DESCRIBE}` });
-
-  const generationConfig: any = {
-    responseModalities: ['TEXT', 'IMAGE'],
-    imageConfig: {},
-  };
-
-  const sanitizedAR = sanitizeAspectRatio(request.aspectRatio)
-  if (sanitizedAR) {
-    generationConfig.imageConfig.aspectRatio = sanitizedAR;
-  }
-  if (request.imageSize) {
-    generationConfig.imageConfig.imageSize = request.imageSize;
-  }
-
-  // Retry up to 3 times — Gemini sometimes returns text-only instead of an image
-  const MAX_RETRIES = 3;
-  let lastTextResponse = '';
-
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    const response = await postGenerateContent({
-      contents: [{ parts }],
-      generationConfig,
-      safetySettings: SAFETY_OFF
-    });
-
-    if (!response.ok) {
-      const paymentError = paymentRequiredError(response.status);
-      if (paymentError) throw paymentError;
-      const error = await response.text();
-      if (response.status === 429 && attempt < MAX_RETRIES) {
-        console.warn(`[Gemini] Rate limited (attempt ${attempt}/${MAX_RETRIES}), waiting ${attempt * 2}s...`);
-        await new Promise(r => setTimeout(r, attempt * 2000));
-        continue;
-      }
-      throw new Error(`Gemini Image API error: ${error}`);
-    }
-
-    const data = await response.json();
-    const answer = answerParts(data);
-    let imageUrl: string | null = null;
-    let geminiText: string | undefined;
-
-    for (const part of answer) {
-      if (part.inlineData?.data && !imageUrl) {
-        imageUrl = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
-      }
-      if (part.text && !geminiText) {
-        geminiText = part.text;
-      }
-    }
-    if (!imageUrl) {
-      const textParts = answer.filter((p: any) => p.text).map((p: any) => p.text);
-      if (textParts.length > 0) lastTextResponse = textParts.join(' ').slice(0, 200);
-    }
-
-    if (imageUrl) {
-      if (attempt > 1) console.log(`[Gemini] Image generated on attempt ${attempt}/${MAX_RETRIES}`);
-      return { imageUrl, geminiText };
-    }
-
-    const blockReason = hardBlockReason(data);
-    if (blockReason) {
-      throw new Error(`Gemini blocked image generation (${blockReason}). Try rephrasing the prompt.`);
-    }
-
-    if (attempt < MAX_RETRIES) {
-      console.warn(`[Gemini] No image in response (attempt ${attempt}/${MAX_RETRIES}), retrying...${lastTextResponse ? ` Model said: "${lastTextResponse.slice(0, 100)}"` : ''}`);
-      await new Promise(r => setTimeout(r, 1000));
-    }
-  }
-
-  throw new Error(`No image in Gemini response after ${MAX_RETRIES} attempts.${lastTextResponse ? ` Model said: "${lastTextResponse.slice(0, 150)}"` : ''} Try rephrasing the prompt.`);
+export async function generateImage(request: ImageGenerationRequest): Promise<GeminiImageResult> {
+  const sourceImages = (request.referenceImages || []).map((img) => sniffDataUrl(img));
+  return callGemini({
+    prompt: request.prompt,
+    sourceImages: sourceImages.length > 0 ? sourceImages : undefined,
+    aspectRatio: request.aspectRatio,
+    imageSize: request.imageSize,
+    style: request.style,
+    background: request.background,
+    task: request.task,
+    thinkingLevel: request.thinkingLevel,
+  });
 }
 
 // Image analysis result interface
@@ -403,84 +415,152 @@ export interface CallGeminiRequest {
   prompt: string
   sourceImages?: { data: string; mimeType: string }[]
   sourceFilenames?: string[]
+  /** Optional binary PNG mask (white = edit, black = lock). Automatically tags sourceImages[0] as BASE_IMAGE and mask as MASK. */
+  maskImage?: { data: string; mimeType: string }
   aspectRatio?: string
   imageSize?: ImageSize
   style?: string
+  background?: ImageBackground
+  task?: ImageTask
+  thinkingLevel?: ThinkingLevel
 }
 
-export async function callGemini(request: CallGeminiRequest): Promise<{ imageUrl: string; geminiText?: string }> {
+const DEFAULT_DECOMPOSE_PROMPT =
+  'Decompose this image into separate full-canvas raster layers in back-to-front order: ' +
+  'first return one opaque inpainted background plate with all foreground subjects, graphics, and text cleanly removed, ' +
+  'then return each distinct foreground subject, prop/graphic group, and text overlay as its own separate image with a transparent background, ' +
+  'preserving exact canvas alignment.'
+
+export async function callGemini(request: CallGeminiRequest): Promise<GeminiImageResult> {
   requireApiKey()
 
-  const hasSourceImages = request.sourceImages && request.sourceImages.length > 0
+  const task: ImageTask = request.task || 'generate'
+  const hasSourceImages = Boolean(request.sourceImages && request.sourceImages.length > 0)
+  const hasMask = Boolean(request.maskImage && hasSourceImages)
   const parts: any[] = []
 
-  // Build prompt text
-  let fullPrompt = request.prompt
-  if (!hasSourceImages && request.style) {
-    const styleGuides: Record<string, string> = {
-      photorealistic: 'Create a photorealistic image with professional lighting and composition.',
-      illustration: 'Create in a clean illustration style with bold colors.',
-      vintage: 'Create in a vintage naturalist illustration style, like an old encyclopedia.',
-      editorial: 'Create in an editorial photography style, magazine-quality.'
-    }
-    if (styleGuides[request.style]) {
-      fullPrompt = `${styleGuides[request.style]} ${fullPrompt}`
-    }
-  }
-
-  // Label source images by filename when there are multiple
-  if (hasSourceImages && request.sourceFilenames && request.sourceFilenames.length > 1) {
-    fullPrompt = `Source images (in order): ${request.sourceFilenames.join(', ')}.\n\n${fullPrompt}`
-  }
-
-  const prefix = hasSourceImages ? '' : 'Generate an image: '
-  parts.push({ text: `${prefix}${fullPrompt}${TASK_2_SELF_DESCRIBE}` })
-
-  // Append source images AFTER text
-  if (hasSourceImages) {
-    for (const img of request.sourceImages!) {
-      parts.push({
-        inline_data: {
-          mime_type: img.mimeType,
-          data: img.data,
-        }
-      })
-    }
-  }
-
   const generationConfig: any = {
-    responseModalities: ['TEXT', 'IMAGE'],
+    responseModalities:
+      task === 'upscale' || task === 'layer-decomposition' ? ['IMAGE'] : ['TEXT', 'IMAGE'],
     imageConfig: {},
   }
 
-  const sanitizedAR = sanitizeAspectRatio(request.aspectRatio)
-  if (sanitizedAR) {
-    generationConfig.imageConfig.aspectRatio = sanitizedAR
-  }
-  if (request.imageSize) {
-    generationConfig.imageConfig.imageSize = request.imageSize
+  if (task === 'upscale') {
+    // Verified live against Vertex AI gemini-nano-banana-3 (2026-12-10):
+    // UPSCALE requires image-only parts (no text part), responseModalities=['IMAGE'], and thinkingLevel='MINIMAL' (0 thinking tokens).
+    if (!hasSourceImages) throw new Error('Upscale requires a source image')
+    const base = request.sourceImages![0]
+    parts.push({ inlineData: { mimeType: base.mimeType, data: base.data } })
+    generationConfig.thinkingConfig = { includeThoughts: false, thinkingLevel: 'MINIMAL' }
+    generationConfig.imageConfig.task = 'UPSCALE'
+    generationConfig.imageConfig.imageSize = request.imageSize && request.imageSize !== '1K' ? request.imageSize : '4K'
+  } else {
+    // Build prompt text
+    let fullPrompt = request.prompt?.trim() || ''
+    if (task === 'layer-decomposition') {
+      fullPrompt = fullPrompt ? `${DEFAULT_DECOMPOSE_PROMPT}\n\nAdditional guidance: ${fullPrompt}` : DEFAULT_DECOMPOSE_PROMPT
+    } else if (!hasSourceImages && request.style && task !== 'svg-layering') {
+      const styleGuides: Record<string, string> = {
+        photorealistic: 'Create a photorealistic image with professional lighting and composition.',
+        illustration: 'Create in a clean illustration style with bold colors.',
+        vintage: 'Create in a vintage naturalist illustration style, like an old encyclopedia.',
+        editorial: 'Create in an editorial photography style, magazine-quality.'
+      }
+      if (styleGuides[request.style]) {
+        fullPrompt = `${styleGuides[request.style]} ${fullPrompt}`
+      }
+    }
+
+    if (hasSourceImages && request.sourceFilenames && request.sourceFilenames.length > 1) {
+      fullPrompt = `Source images (in order): ${request.sourceFilenames.join(', ')}.\n\n${fullPrompt}`
+    }
+
+    if (hasMask) {
+      // Base image + binary mask tagged with Vertex ImageMetadata referenceType before prompt
+      const base = request.sourceImages![0]
+      parts.push({
+        inlineData: { mimeType: base.mimeType, data: base.data },
+        imageMetadata: { referenceType: 'BASE_IMAGE' },
+      })
+      parts.push({
+        inlineData: { mimeType: request.maskImage!.mimeType, data: request.maskImage!.data },
+        imageMetadata: { referenceType: 'MASK' },
+      })
+      for (const extra of request.sourceImages!.slice(1)) {
+        parts.push({ inlineData: { mimeType: extra.mimeType, data: extra.data } })
+      }
+      parts.push({ text: `${fullPrompt}${TASK_2_SELF_DESCRIBE}` })
+    } else {
+      const prefix = hasSourceImages || task === 'layer-decomposition' ? '' : 'Generate an image: '
+      const suffix = task === 'layer-decomposition' || task === 'svg-layering' ? '' : TASK_2_SELF_DESCRIBE
+      parts.push({ text: `${prefix}${fullPrompt}${suffix}` })
+      if (hasSourceImages) {
+        for (const img of request.sourceImages!) {
+          parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } })
+        }
+      }
+    }
+
+    // Aspect ratio & size
+    const sanitizedAR = sanitizeAspectRatio(request.aspectRatio)
+    if (sanitizedAR && task !== 'layer-decomposition') {
+      generationConfig.imageConfig.aspectRatio = sanitizedAR
+    }
+    if (request.imageSize) {
+      generationConfig.imageConfig.imageSize = request.imageSize
+    }
+    // Background control (must stay unset/auto on layer-decomposition so layer 0 is an opaque inpainted plate)
+    if (request.background && request.background !== 'auto' && task !== 'layer-decomposition') {
+      generationConfig.imageConfig.background = request.background
+    }
+    if (task === 'svg-layering') {
+      generationConfig.imageConfig.task = 'SVG_LAYERING'
+    }
+
+    const effectiveThinking: ThinkingLevel | undefined =
+      request.thinkingLevel ||
+      (task === 'layer-decomposition' || task === 'svg-layering' ? 'HIGH' : undefined)
+    if (effectiveThinking) {
+      generationConfig.thinkingConfig = { includeThoughts: false, thinkingLevel: effectiveThinking }
+    }
   }
 
   const MAX_RETRIES = 3
   let lastTextResponse = ''
-  const label = hasSourceImages ? 'edit' : 'generate'
+  const label = task !== 'generate' ? task : hasSourceImages ? 'edit' : 'generate'
+
+  // what only Nano Banana 3 does never goes to the old model
+  const plain = task === 'generate' && !hasMask && (!request.background || request.background !== 'transparent') && request.imageSize !== '8K'
+  let model = IMAGE_MODEL
+  let notice: string | undefined
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    const response = await postGenerateContent({
+    const asked = Date.now()
+    const busyFor = () => `${Math.round((Date.now() - asked) / 1000)} s`
+    let response = await postGenerateContent({
       contents: [{ parts }],
       generationConfig,
       safetySettings: SAFETY_OFF,
-    })
+    }, model)
+
+    if (response.status === 429) {
+      if (!plain || model === FALLBACK_IMAGE_MODEL) {
+        throw new Error(`Google's ${model} stayed busy for ${busyFor()} (HTTP 429)${plain ? '' : ', and this needs Nano Banana 3'}. Nothing was made or charged; try again in a minute.`)
+      }
+      // a plain picture: the model Oskar used before, without Nano Banana 3's own settings
+      console.warn(`[Gemini ${label}] ${IMAGE_MODEL} stayed busy for ${busyFor()} — making it with ${FALLBACK_IMAGE_MODEL}`)
+      model = FALLBACK_IMAGE_MODEL
+      notice = `Nano Banana 3 was busy, so this picture was made with ${FALLBACK_IMAGE_MODEL}.`
+      const { thinkingConfig: _thinking, ...older } = generationConfig
+      const { background: _bg, task: _task, imageOutputOptions: _out, ...imageConfig } = older.imageConfig || {}
+      response = await postGenerateContent({ contents: [{ parts }], generationConfig: { ...older, imageConfig }, safetySettings: SAFETY_OFF }, model)
+      if (response.status === 429) throw new Error(`Google's image models stayed busy for ${busyFor()} (${IMAGE_MODEL}, then ${FALLBACK_IMAGE_MODEL}, HTTP 429). Nothing was made or charged; try again in a minute.`)
+    }
 
     if (!response.ok) {
       const paymentError = paymentRequiredError(response.status)
       if (paymentError) throw paymentError
       const error = await response.text()
-      if (response.status === 429 && attempt < MAX_RETRIES) {
-        console.warn(`[Gemini ${label}] Rate limited (attempt ${attempt}/${MAX_RETRIES}), waiting ${attempt * 2}s...`)
-        await new Promise(r => setTimeout(r, attempt * 2000))
-        continue
-      }
       if (attempt < MAX_RETRIES) {
         console.warn(`[Gemini ${label}] API error attempt ${attempt}/${MAX_RETRIES}: ${error.slice(0, 200)}`)
         await new Promise(r => setTimeout(r, 1000 * attempt))
@@ -503,21 +583,11 @@ export async function callGemini(request: CallGeminiRequest): Promise<{ imageUrl
       throw new Error(`Gemini blocked image ${label} (${blockReason}; ratings: ${JSON.stringify(candidate?.safetyRatings?.map((r: any) => `${r.category}:${r.probability}`) || [])}). Try rephrasing the prompt.`)
     }
 
-    let imageUrl: string | null = null
-    let geminiText: string | undefined
+    const { imageUrl, outputs, geminiText } = extractOutputParts(answer, task)
 
-    for (const part of answer) {
-      if (part.inlineData?.data && !imageUrl) {
-        imageUrl = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`
-      }
-      if (part.text && !geminiText) {
-        geminiText = part.text
-      }
-    }
-
-    if (imageUrl) {
-      if (attempt > 1) console.log(`[Gemini ${label}] Image produced on attempt ${attempt}/${MAX_RETRIES}`)
-      return { imageUrl, geminiText }
+    if (imageUrl && outputs.length > 0) {
+      if (attempt > 1) console.log(`[Gemini ${label}] Produced ${outputs.length} part(s) on attempt ${attempt}/${MAX_RETRIES}`)
+      return { imageUrl, outputs, geminiText, model, ...(notice ? { notice } : {}) }
     }
 
     const textParts = answer.filter((p: any) => p.text).map((p: any) => p.text)
@@ -603,13 +673,10 @@ Return ONLY valid JSON, no other text.`
 }
 
 // Thin wrapper — other routes import this name
-export async function editImageWithText(request: ImageEditRequest): Promise<{ imageUrl: string; geminiText?: string }> {
+export async function editImageWithText(request: ImageEditRequest): Promise<GeminiImageResult> {
   return callGemini({
     prompt: request.instruction,
-    sourceImages: request.sourceImages.map(img => ({
-      data: img.replace(/^data:image\/\w+;base64,/, ''),
-      mimeType: 'image/jpeg',
-    })),
+    sourceImages: request.sourceImages.map((img) => sniffDataUrl(img)),
     sourceFilenames: request.sourceFilenames,
     imageSize: request.imageSize,
     aspectRatio: request.aspectRatio,

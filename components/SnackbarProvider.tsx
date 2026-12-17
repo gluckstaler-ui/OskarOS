@@ -142,7 +142,9 @@ export function SnackbarProvider({ children }: { children: ReactNode }) {
 
         case 'image-ready': {
           const geminiNote = event.data.geminiText ? ` — ${event.data.geminiText.slice(0, 120)}` : ''
-          show('info', `${event.data.imageName} ready${geminiNote}`, {
+          // made with the fallback model while Nano Banana 3 was busy: said, not hidden (lib/gemini.ts)
+          const notice = event.data.notice ? ` ${event.data.notice}` : ''
+          show(notice ? 'warning' : 'info', `${event.data.imageName} ready${notice || geminiNote}`, {
             actions: [
               { label: 'View', onClick: () => {} },
               { label: 'Re-prompt', onClick: () => {} }

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { brainSpec, DEFAULT_BRAIN, bareModelId, modelFamily } from '@/lib/models'
 import { readFile } from 'fs/promises'
+import { matchField } from '@/lib/markdown-fields'
 import path from 'path'
 import { buildCDPrompt } from '@/lib/cd-agent-prompt'
 import { buildSagePrompt } from '@/lib/sage-agent-prompt'
@@ -78,20 +79,23 @@ function parseImagePromptsFromImagesMd(imagesMd: string, sessionId: string): { m
 
     console.log(`[IMAGES.md parser] Block img-${imgNum}, content length: ${content.length}`)
 
-    const vibeMatch = content.match(/Vibe:\s*(.+)/i)
-    const purposeMatch = content.match(/Purpose:\s*(.+)/i)
-    const ratioMatch = content.match(/Aspect Ratio:\s*(.+)/i)
-    const statusMatch = content.match(/Status:\s*(.+)/i)
-    const promptMatch = content.match(/Prompt:\s*([\s\S]+?)$/i)
+    // CD writes `**Aspect Ratio:** 16:9`: the shared reader (lib/markdown-fields.ts) takes the bold off; an own
+    // regex here put "** 16:9" into 253 LINEAGE records and "** Vibe 1" into vibe names (study, 10 Dec 2026)
+    const vibeField = matchField(content, 'Vibe')
+    const purposeField = matchField(content, 'Purpose')
+    const ratioField = matchField(content, 'Aspect Ratio')
+    const statusField = matchField(content, 'Status')
+    // the prompt is the block's last field and may run over several lines: everything after its label
+    const promptMatch = content.match(/(?:\*+\s*)?Prompt(?:\s*\*+)?:(?:\s*\*+)?\s*([\s\S]+?)$/i)
 
-    console.log(`[IMAGES.md parser] img-${imgNum}: vibe=${vibeMatch?.[1]}, purpose=${purposeMatch?.[1]}, prompt=${!!promptMatch}`)
+    console.log(`[IMAGES.md parser] img-${imgNum}: vibe=${vibeField}, purpose=${purposeField}, prompt=${!!promptMatch}`)
 
     if (!promptMatch) { console.log(`[IMAGES.md parser] SKIP img-${imgNum}: no prompt match`); continue }
 
-    const rawVibeName = vibeMatch?.[1]?.trim() || 'shared'
-    const purpose = purposeMatch?.[1]?.trim() || 'hero'
-    const aspectRatio = ratioMatch?.[1]?.trim() || '16:9'
-    const status = statusMatch?.[1]?.trim() || 'PENDING'
+    const rawVibeName = vibeField?.trim() || 'shared'
+    const purpose = purposeField?.trim() || 'hero'
+    const aspectRatio = ratioField?.match(/\d+(?:\.\d+)?\s*:\s*\d+/)?.[0].replace(/\s+/g, '') || '16:9'
+    const status = statusField?.trim() || 'PENDING'
     const instruction = promptMatch[1].trim()
 
     // Detect operation from prompt prefix

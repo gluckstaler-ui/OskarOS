@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { writeFile, mkdir } from 'fs/promises'
+import { mkdir } from 'fs/promises'
 import path from 'path'
 import crypto from 'crypto'
-import { generateImage, AspectRatio, ImageSize } from '@/lib/gemini'
+import { generateImage, AspectRatio, ImageSize, ImageBackground, ImageTask, ThinkingLevel } from '@/lib/gemini'
+import { persistNb3Outputs } from '@/lib/nb3-artifacts'
 import { publish } from '@/lib/event-bus'
 import { upsertImageMetadata } from '@/lib/images-md-writer'
 import { appendLineage, newGenerationId } from '@/lib/lineage-store'
 
-export const maxDuration = 120 // 2 minutes for image generation
+export const maxDuration = 300 // 5 minutes for NB3 SVG_LAYERING / multi-layer / 8K
 
 export interface ImageGenerationPayload {
   sessionId: string
@@ -17,6 +18,11 @@ export interface ImageGenerationPayload {
   aspectRatio?: AspectRatio
   imageSize?: ImageSize
   referenceImages?: string[] // base64 encoded
+  background?: ImageBackground
+  task?: ImageTask
+  thinkingLevel?: ThinkingLevel
+  packPsd?: boolean
+  defringe?: boolean
   /**
    * Optional parent prompt block id (e.g. `img-goofy-v1`). When set, the
    * generated `#### filename` IMAGES.md entry nests under that `### img-N`
@@ -55,24 +61,41 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json() as ImageGenerationPayload
-    const { sessionId, vibe, purpose, prompt, aspectRatio, imageSize, referenceImages, promptId } = body
+    const {
+      sessionId,
+      vibe,
+      purpose,
+      prompt,
+      aspectRatio,
+      imageSize,
+      referenceImages,
+      promptId,
+      background,
+      task,
+      thinkingLevel,
+      packPsd,
+      defringe,
+    } = body
 
-    if (!sessionId || !vibe || !purpose || !prompt) {
+    if (!sessionId || !vibe || !purpose || (!prompt && task !== 'upscale' && task !== 'layer-decomposition')) {
       return NextResponse.json(
         { error: 'Missing required fields: sessionId, vibe, purpose, prompt' },
         { status: 400 }
       )
     }
 
-    console.log(`[${requestId}] Generating image for ${vibe}/${purpose}`)
-    console.log(`[${requestId}] Prompt: ${prompt.substring(0, 100)}...`)
+    console.log(`[${requestId}] Generating image for ${vibe}/${purpose} (task=${task || 'generate'}, bg=${background || 'auto'}, size=${imageSize || '2K'})`)
+    if (prompt) console.log(`[${requestId}] Prompt: ${prompt.substring(0, 100)}...`)
 
-    // Generate image via Gemini (returns image + self-description)
+    // Generate image via Nano Banana 3 (supports transparent RGBA, SVG_LAYERING, layer-decomposition, 8K upscale)
     const genResult = await generateImage({
-      prompt,
+      prompt: prompt || '',
       aspectRatio: aspectRatio || '16:9',
       imageSize: imageSize || '2K',
-      referenceImages
+      referenceImages,
+      background,
+      task,
+      thinkingLevel,
     })
 
     // Determine version number by checking existing files
@@ -88,37 +111,25 @@ export async function POST(req: NextRequest) {
       ? fs.readdirSync(sessionDir).filter(f => f.startsWith(`${safeVibe}-${safePurpose}-v`))
       : []
 
-    // 2026-08-27: `existingFiles.length + 1` OVERWROTE existing assets whenever the
-    // version sequence had a gap or a `-2` suffixed sibling (7 files present, but v8
-    // already taken → new file landed on v8 and destroyed it). Take max+1, then walk
-    // forward until the path is actually free. Never trust the count as the version.
-    let version = existingFiles.reduce((max, f) => {
+    const version = existingFiles.reduce((max, f) => {
       const m = f.match(new RegExp(`^${safeVibe}-${safePurpose}-v(\\d+)`))
       return m ? Math.max(max, parseInt(m[1], 10)) : max
     }, 0) + 1
 
-    let filename = `${safeVibe}-${safePurpose}-v${version}.jpg`
-    let filePath = path.join(sessionDir, filename)
-    while (fs.existsSync(filePath)) {
-      version += 1
-      filename = `${safeVibe}-${safePurpose}-v${version}.jpg`
-      filePath = path.join(sessionDir, filename)
-    }
-
-    const DATA_PREFIX = 'data:image/'
-    const BASE64_SEP = ';base64,'
-    let base64Data = genResult.imageUrl
-    if (base64Data.startsWith(DATA_PREFIX)) {
-      const sepIdx = base64Data.indexOf(BASE64_SEP, DATA_PREFIX.length)
-      if (sepIdx !== -1) {
-        base64Data = base64Data.slice(sepIdx + BASE64_SEP.length)
-      }
-    }
-    const buffer = Buffer.from(base64Data, 'base64')
-    await writeFile(filePath, buffer)
-
+    const persisted = await persistNb3Outputs({
+      outputDir: sessionDir,
+      baseName: `${safeVibe}-${safePurpose}-v${version}`,
+      outputs: genResult.outputs,
+      task,
+      background,
+      thinkingLevel,
+      packPsd,
+      defringe,
+      model: genResult.model,
+    })
+    const filename = persisted.filename
     const publicPath = `/${sessionId}/${filename}`
-    console.log(`[${requestId}] Image saved to: ${publicPath}`)
+    console.log(`[${requestId}] Image saved to: ${publicPath} (${persisted.createdFiles.length} file(s))`)
 
     // Bug 1 fix (Ralph 2026-04-30): ALWAYS write IMAGES.md entry for every
     // successful generation. Was previously only written for Tier-S MCP
@@ -152,18 +163,23 @@ export async function POST(req: NextRequest) {
     // /api/edit-image writes — the Assets panel hydrates "From generation"
     // from it on every reload. CD-direct generations had none before.
     try {
+      const lineageMode =
+        task === 'layer-decomposition' ? 'decompose' :
+        task === 'svg-layering' ? 'svg' :
+        task === 'upscale' ? 'upscale' : 'generate'
       await appendLineage(sessionId, {
         id: newGenerationId(),
         sourceImages: [],
         preset: '',
-        userPrompt: prompt,
-        actualPromptSent: prompt,
+        userPrompt: prompt || '',
+        actualPromptSent: prompt || '',
         resultImage: filename,
         aspectRatio: aspectRatio || '16:9',
         resolution: imageSize || '2K',
         timestamp: new Date().toISOString(),
-        mode: 'generate',
+        mode: lineageMode,
         description: genResult.geminiText?.replace(/\s+/g, ' ').trim() || undefined,
+        nb3: persisted.nb3,
       })
     } catch (err) {
       console.warn(`[${requestId}] LINEAGE.json append failed:`, err)
@@ -185,6 +201,8 @@ export async function POST(req: NextRequest) {
       htmlPath: publicPath,
       geminiText: genResult.geminiText || null,
       nanoText: genResult.geminiText || null,
+      nb3: persisted.nb3,
+      ...(genResult.notice ? { notice: genResult.notice } : {}),
     })
 
     return NextResponse.json({
@@ -196,7 +214,11 @@ export async function POST(req: NextRequest) {
       version,
       aspectRatio: aspectRatio || '16:9',
       imageSize: imageSize || '2K',
-      geminiText: genResult.geminiText || null
+      geminiText: genResult.geminiText || null,
+      model: genResult.model,
+      ...(genResult.notice ? { notice: genResult.notice } : {}),
+      nb3: persisted.nb3,
+      createdFiles: persisted.createdFiles,
     })
 
   } catch (error) {

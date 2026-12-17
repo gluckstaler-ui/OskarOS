@@ -16,6 +16,26 @@
 import type { AdvancedTab } from '@/components/AdvancedMode'
 import type { BrandData } from '@/lib/brand-data'
 import { brandDataBlock } from '@/lib/brand-data'
+import type { ImageBackground, ImageSize, ImageTask, ThinkingLevel } from '@/lib/types'
+
+/**
+ * Structured Nano Banana 3 + PhotoCraft options carried by a preset.
+ * Clicking a preset populates the prompt AND switches the NB3 controls (all user-overridable).
+ */
+export interface PresetNb3Config {
+  task?: ImageTask
+  background?: ImageBackground
+  thinkingLevel?: ThinkingLevel
+  defaultSize?: ImageSize
+  /** True if this preset benefits from painting a hard binary mask (auto-prompts Mask Painter on Edit). */
+  requiresMask?: boolean
+  /** Auto-pack output layer(s) into a Photoshop .psd via PhotoCraft craft-psd. */
+  packPsd?: boolean
+  /** Run PhotoCraft alpha edge decontamination on transparent RGBA PNG outputs. */
+  defringe?: boolean
+  /** Short pill badge shown next to the preset name (e.g. 'PSD', 'SVG', 'RGBA', '4K+', 'MASK'). */
+  badge?: string
+}
 
 // ============================================================================
 // Types
@@ -62,6 +82,8 @@ export interface CellConfig {
 
 interface BasePreset {
   label: string
+  /** Nano Banana 3 + PhotoCraft API defaults applied when this preset is clicked. */
+  nb3?: PresetNb3Config
 }
 
 export interface GeneratePreset extends BasePreset {
@@ -131,7 +153,8 @@ const GENERATE_FUNCTIONAL: PresetCategory = {
     {
       kind: 'generate',
       label: 'Service Icons',
-      prompt: 'Generate a set of 8 cohesive minimal line icons on a clean dark background. Consistent 2px stroke weight, rounded corners, modern style. Suitable for a website services section.',
+      nb3: { task: 'svg-layering', background: 'transparent', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Generate a set of 8 cohesive minimal line icons on a clean transparent canvas. Consistent 2px stroke weight, rounded corners, modern vector style. Group each icon in its own labeled <g> group. Suitable for a website services section.',
     },
     {
       kind: 'generate',
@@ -146,37 +169,68 @@ const GENERATE_FUNCTIONAL: PresetCategory = {
     {
       kind: 'generate',
       label: 'Menu Card',
-      prompt: 'Generate an elegant menu or price card design. Clean typography, organized sections, decorative dividers. Warm tones, premium feel. Suitable for food & beverage or services.',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Generate an elegant menu or price card design with live editable vector typography. Clean hierarchy, organized sections, decorative dividers. Warm tones, premium feel. Suitable for food & beverage or services.',
     },
     {
       kind: 'generate',
       label: 'Testimonial Card',
-      prompt: 'Design a testimonial quote card with subtle textured background, large decorative quotation marks, circular avatar placeholder, and attribution text area. Warm and trustworthy.',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Design a testimonial quote card with subtle textured background, large decorative quotation marks, circular avatar placeholder, and live editable attribution text area. Warm and trustworthy.',
     },
     {
       kind: 'generate',
       label: 'Social Media',
-      prompt: 'Generate an eye-catching social media post graphic. Bold typography, vibrant brand colors, strong visual hierarchy. Optimized for Instagram square format.',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Generate an eye-catching social media post graphic with live editable headline text. Bold typography, vibrant brand colors, strong visual hierarchy. Optimized for Instagram square format.',
     },
     {
       kind: 'generate',
       label: 'Location Illustration',
-      prompt: 'Generate a stylized illustrated map showing a business location. Warm color palette, landmark callouts, charming hand-drawn feel. Suitable for a website location section.',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Generate a stylized illustrated map showing a business location with live editable street and landmark callout labels. Warm color palette, charming hand-drawn feel. Suitable for a website location section.',
     },
     {
       kind: 'generate',
       label: 'Infographic',
-      prompt: 'Create an illustrated infographic. Dark UI with teal and gold accents. Include diagrams, flowcharts, key terminology, and visual breakdowns. Professional data visualization style.',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Create an illustrated infographic with live editable vector labels. Dark UI with teal and gold accents. Include diagrams, flowcharts, key terminology, and visual breakdowns. Professional data visualization style.',
     },
     {
       kind: 'generate',
       label: 'Seasonal Promo',
-      prompt: 'Generate a seasonal promotional banner. Festive but tasteful, with space for offer text and a call-to-action button. Warm lighting, celebratory mood without being generic.',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Generate a seasonal promotional banner with live editable offer headline and call-to-action text. Festive but tasteful, warm lighting, celebratory mood without being generic.',
     },
     {
       kind: 'generate',
       label: 'Event Flyer',
-      prompt: 'Generate a promotional event flyer. Bold headline area, date/time/location details zone, atmospheric background. Professional but energetic. Vertical format.',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Generate a promotional event flyer with live editable headline, date, time, and location text layers. Atmospheric background. Professional but energetic. Vertical format.',
+    },
+  ],
+}
+
+const GENERATE_WEB_READY: PresetCategory = {
+  label: 'Web-Ready (NB3)',
+  presets: [
+    {
+      kind: 'generate',
+      label: 'Transparent Asset',
+      nb3: { background: 'transparent', thinkingLevel: 'MEDIUM', defringe: true, badge: 'RGBA' },
+      prompt: 'Generate a clean, studio-lit isolated subject or product asset on a true transparent background (no backdrop, no ground rectangle). Crisp edges, natural directional lighting, ready to float over any website section.',
+    },
+    {
+      kind: 'generate',
+      label: 'Parallax Hero Layers',
+      nb3: { task: 'layer-decomposition', thinkingLevel: 'HIGH', packPsd: true, defringe: true, badge: 'PSD' },
+      prompt: 'Generate a cinematic website hero scene pre-separated into 4 aligned full-canvas raster layers in back-to-front order: (1) opaque sky/environment backdrop plate, (2) transparent mid-ground architectural/landscape layer, (3) transparent hero foreground subject layer, (4) transparent subtle atmospheric accent layer. Ready for scroll-parallax web sections and Photoshop editing.',
+    },
+    {
+      kind: 'generate',
+      label: 'Editable Vector Graphic',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      prompt: 'Generate a crisp, self-contained layered SVG graphic with clean named <g> layer groups and live editable <text> nodes. High craft editorial illustration style with clear visual hierarchy.',
     },
   ],
 }
@@ -206,6 +260,48 @@ const GENERATE_CREATIVE: PresetCategory = {
 // Edit Presets (27) — Object Edits +Motion Blur +Home Staging; Art Direction +Cinematic Noir,
 // +Pixel Art, +Exploded Diagram; Advanced +Camera Angle (user-prunable list)
 // ============================================================================
+
+const EDIT_LAYERS_PREP: PresetCategory = {
+  label: 'Layers & Prep (NB3)',
+  presets: [
+    {
+      kind: 'edit',
+      label: 'Decompose to PSD',
+      nb3: { task: 'layer-decomposition', thinkingLevel: 'HIGH', packPsd: true, defringe: true, badge: 'PSD' },
+      editFn: (d) => `Decompose this scene into 3–6 full-canvas registered raster layers in back-to-front order: first an opaque inpainted background plate with all foreground elements removed, then each distinct foreground subject, prop group, and text/logo overlay on its own transparent RGBA layer, preserving exact pixel alignment.${d ? `\n\n${d}` : ''}`,
+    },
+    {
+      kind: 'edit',
+      label: 'Transparent Cutout',
+      nb3: { background: 'transparent', thinkingLevel: 'MEDIUM', defringe: true, badge: 'RGBA' },
+      editFn: (d) => `Isolate and extract the main subject cleanly onto a completely transparent RGBA background. Preserve hair, fine edges, glass, and natural shadows cleanly without any solid backdrop box.${d ? `\n\n${d}` : ''}`,
+    },
+    {
+      kind: 'edit',
+      label: 'Upscale 4K / 8K',
+      nb3: { task: 'upscale', defaultSize: '4K', thinkingLevel: 'MINIMAL', badge: '4K+' },
+      editFn: () => 'Direct generative upscale — preserves exact composition, colors, and alpha while reconstructing crisp 4K/8K detail (switch Res pill to 8K for print).',
+    },
+    {
+      kind: 'edit',
+      label: 'Vectorize to SVG',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
+      editFn: (d) => `Convert this graphic into a clean, self-contained layered SVG with named <g> groups and live editable <text> nodes preserving typography, layout, and colors.${d ? `\n\n${d}` : ''}`,
+    },
+    {
+      kind: 'edit',
+      label: 'Fix / Localize Text',
+      nb3: { thinkingLevel: 'HIGH', requiresMask: true, badge: 'MASK' },
+      editFn: (d) => `Replace or correct the text inside the image (paint a mask over the text region to lock every other pixel): change "[OLD TEXT]" to "[NEW TEXT]". Match the exact font style, perspective, surface curvature, lighting, and shadow integration.${d ? `\n\n${d}` : ''}`,
+    },
+    {
+      kind: 'edit',
+      label: 'Masked Edit',
+      nb3: { thinkingLevel: 'MEDIUM', requiresMask: true, badge: 'MASK' },
+      editFn: (d) => `Modify ONLY the painted white mask region while keeping all unmasked pixels strictly unchanged: [describe the exact replacement or edit here]. Match surrounding lighting, shadows, and grain seamlessly.${d ? `\n\n${d}` : ''}`,
+    },
+  ],
+}
 
 const EDIT_FILTERS: PresetCategory = {
   label: 'Filters',
@@ -244,7 +340,8 @@ const EDIT_OBJECT: PresetCategory = {
     {
       kind: 'edit',
       label: 'Change Color',
-      editFn: (d) => `Change the primary color of the main object in this image. Swap it to a different hue while preserving texture, lighting, reflections, and all surrounding context.\n\n${d}`,
+      nb3: { requiresMask: true, badge: 'MASK' },
+      editFn: (d) => `Change the primary color of the main object in this image (or paint a mask to lock everything else). Swap it to a different hue while preserving texture, lighting, reflections, and all surrounding context.\n\n${d}`,
     },
     {
       kind: 'edit',
@@ -254,7 +351,8 @@ const EDIT_OBJECT: PresetCategory = {
     {
       kind: 'edit',
       label: 'Remove Object',
-      editFn: (d) => `Remove the unwanted person or object from the scene. Fill the space with a clean, plausible extension of the surrounding background. Seamless — no trace of removal.\n\n${d}`,
+      nb3: { requiresMask: true, badge: 'MASK' },
+      editFn: (d) => `Remove the unwanted person or object from the scene (paint a mask over it to protect every other pixel). Fill the space with a clean, plausible extension of the surrounding background. Seamless — no trace of removal.\n\n${d}`,
     },
     {
       kind: 'edit',
@@ -311,7 +409,8 @@ const EDIT_ADVANCED: PresetCategory = {
     {
       kind: 'edit',
       label: 'Ultra-HD',
-      editFn: (d) => `Generate an ultra-high-definition, hyper-photorealistic version. Sharpen every texture to extreme clarity. Every detail lifelike and razor-sharp.\n\n${d}`,
+      nb3: { task: 'upscale', defaultSize: '4K', thinkingLevel: 'MINIMAL', badge: '4K+' },
+      editFn: (d) => `Generate an ultra-high-definition, hyper-photorealistic 4K/8K upscale preserving exact composition and textures.\n\n${d}`,
     },
     {
       kind: 'edit',
@@ -741,6 +840,7 @@ const BRAND_PRESETS: PresetCategory = {
     {
       kind: 'brand',
       label: 'Logo System',
+      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
       brandFn: (b) => `Generate a complete logo system for ${b.businessName || 'the business'} on a single 1:1 sheet, four quadrants: (1) primary lockup — wordmark + mark together in the primary brand color on a light neutral ground, (2) monochrome — single-color variant on a neutral ground, suitable for embossing or single-ink print, (3) icon alone — the mark at app-icon scale, (4) wordmark alone — typography-only treatment in the heading font. Generous whitespace, precise alignment, subtle hairline dividers between quadrants. This is a logo sheet, not a mockup — no mood shots, no product placement, no sample card around it. Draw the business name from the brand data verbatim. Render all color hex codes exactly as specified.
 
 ${brandDataBlock(b)}`,
@@ -808,8 +908,8 @@ ${brandDataBlock(b)}`,
 
 const PRESETS_BY_MODE: Record<string, PresetCategory[]> = {
   view: [],
-  generate: [GENERATE_FUNCTIONAL, GENERATE_CREATIVE],
-  edit: [EDIT_FILTERS, EDIT_OBJECT, EDIT_ART_DIRECTION, EDIT_ADVANCED],
+  generate: [GENERATE_WEB_READY, GENERATE_FUNCTIONAL, GENERATE_CREATIVE],
+  edit: [EDIT_LAYERS_PREP, EDIT_FILTERS, EDIT_OBJECT, EDIT_ART_DIRECTION, EDIT_ADVANCED],
   compose: [COMPOSE_PRESETS],
   layout: [LAYOUT_PRESETS],
   brand: [BRAND_PRESETS],

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { readFile, writeFile, mkdir, access } from 'fs/promises'
+import { readFile, mkdir, access } from 'fs/promises'
 import path from 'path'
-import { callGemini, type ImageSize, type AspectRatio } from '@/lib/gemini'
+import sharp from 'sharp'
+import { callGemini, type ImageSize, type AspectRatio, type ImageBackground, type ImageTask, type ThinkingLevel } from '@/lib/gemini'
+import { persistNb3Outputs } from '@/lib/nb3-artifacts'
+import { refineMaskBuffer } from '@/lib/craft/psd-pack'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -207,19 +210,41 @@ export async function POST(req: NextRequest) {
       preset,
       mode,
       promptId,
+      background,
+      task,
+      thinkingLevel,
+      maskBase64,
+      maskPath,
+      maskExpand,
+      maskFeather,
+      packPsd,
+      defringe,
     } = body
 
-    if (!instruction) {
+    const resolvedTask: ImageTask =
+      task === 'upscale' || task === 'layer-decomposition' || task === 'svg-layering' ? task : 'generate'
+
+    if (!instruction && resolvedTask !== 'upscale' && resolvedTask !== 'layer-decomposition') {
       return NextResponse.json({ error: 'instruction is required' }, { status: 400 })
     }
 
     // ── 1. Load source images (throw on failure) ─────────────────────────
     const sourceImages: { data: string; mimeType: string }[] = []
     const sourceFilenames: string[] = []
+    let baseWidth = 0
+    let baseHeight = 0
     if (sourceImagePaths?.length && operation !== 'generate') {
-      for (const sourcePath of sourceImagePaths) {
+      for (let i = 0; i < sourceImagePaths.length; i++) {
+        const sourcePath = sourceImagePaths[i]
         const fullPath = path.join(process.cwd(), 'public', sourcePath)
         const imageBuffer = await readFile(fullPath)
+        if (i === 0) {
+          try {
+            const m = await sharp(imageBuffer).metadata()
+            baseWidth = m.width || 0
+            baseHeight = m.height || 0
+          } catch { /* non-raster */ }
+        }
         sourceImages.push({
           data: imageBuffer.toString('base64'),
           mimeType: mimeFromPath(sourcePath),
@@ -229,70 +254,104 @@ export async function POST(req: NextRequest) {
       console.log(`[edit-image] Loaded ${sourceImages.length} source images: ${sourceFilenames.join(', ')}`)
     }
 
-    // ── 2. Call Gemini (one function, one config) ────────────────────────
-    const label = sourceImages.length > 0 ? 'edit/compose' : 'generate'
-    console.log(`[edit-image] ${label}: "${instruction.substring(0, 80)}..."`)
-
-    const { imageUrl, geminiText } = await callGemini({
-      prompt: instruction,
-      sourceImages: sourceImages.length > 0 ? sourceImages : undefined,
-      sourceFilenames: sourceFilenames.length > 0 ? sourceFilenames : undefined,
-      imageSize: (imageSize as ImageSize) || '1K',
-      aspectRatio: (aspectRatio as AspectRatio) || '16:9',
-      style: sourceImages.length === 0 ? 'photorealistic' : undefined,
-    })
-
-    // ── 3. Parse base64 + save to disk ───────────────────────────────────
-    const DATA_PREFIX = 'data:image/'
-    const BASE64_SEP = ';base64,'
-    let savedPath: string | null = null
-    let savedFilename: string | null = null
-
-    if (imageUrl.startsWith(DATA_PREFIX)) {
-      const sepIdx = imageUrl.indexOf(BASE64_SEP, DATA_PREFIX.length)
-      if (sepIdx !== -1) {
-        const rawExt = imageUrl.slice(DATA_PREFIX.length, sepIdx)
-        const extension = rawExt === 'jpeg' ? 'jpg' : rawExt
-        const base64Data = imageUrl.slice(sepIdx + BASE64_SEP.length)
-
-        const outputDir = sessionId
-          ? path.join(process.cwd(), 'public', sessionId)
-          : path.join(process.cwd(), 'public', 'generated-images')
-        const publicPathPrefix = sessionId ? `/${sessionId}` : '/generated-images'
-
-        await mkdir(outputDir, { recursive: true })
-
-        const isGenericClientName =
-          !filename ||
-          /^(?:image|edited-image|generated-image|untitled)(?:-\d+)?(?:\.[a-z]+)?$/i.test(filename)
-        const baseFilename = !isGenericClientName
-          ? sanitizeFilenameBase(filename)
-          : slugTwoWordsFromDescription(geminiText)
-        const finalFilename = await getUniqueFilename(outputDir, baseFilename, extension)
-
-        await writeFile(path.join(outputDir, finalFilename), Buffer.from(base64Data, 'base64'))
-        savedPath = `${publicPathPrefix}/${finalFilename}`
-        savedFilename = finalFilename
-        console.log(`[edit-image] Saved: ${savedPath}`)
+    // ── 1b. Optional hard binary mask (BASE_IMAGE + MASK) ─────────────────
+    let maskImage: { data: string; mimeType: string } | undefined
+    if (sourceImages.length > 0 && (maskBase64 || maskPath)) {
+      let rawMaskBuf: Buffer
+      if (typeof maskBase64 === 'string' && maskBase64.trim()) {
+        const raw = maskBase64.includes(';base64,') ? maskBase64.split(';base64,')[1] : maskBase64
+        rawMaskBuf = Buffer.from(raw, 'base64')
+      } else {
+        rawMaskBuf = await readFile(path.join(process.cwd(), 'public', String(maskPath)))
+      }
+      if (baseWidth > 0 && baseHeight > 0) {
+        const refined = await refineMaskBuffer(
+          rawMaskBuf,
+          baseWidth,
+          baseHeight,
+          Number(maskExpand) || 0,
+          Number(maskFeather) || 0,
+        )
+        maskImage = { data: refined.toString('base64'), mimeType: 'image/png' }
+      } else {
+        maskImage = { data: rawMaskBuf.toString('base64'), mimeType: 'image/png' }
       }
     }
+
+    // ── 2. Call Nano Banana 3 (one function, unified NB3 config) ─────────
+    const label = resolvedTask !== 'generate' ? resolvedTask : sourceImages.length > 0 ? 'edit/compose' : 'generate'
+    console.log(`[edit-image] ${label} (size=${imageSize || '2K'}, bg=${background || 'auto'}, mask=${!!maskImage}): "${(instruction || '').substring(0, 80)}..."`)
+
+    const { imageUrl, outputs, geminiText, model: madeWith, notice } = await callGemini({
+      prompt: instruction || '',
+      sourceImages: sourceImages.length > 0 ? sourceImages : undefined,
+      sourceFilenames: sourceFilenames.length > 0 ? sourceFilenames : undefined,
+      maskImage,
+      imageSize: (imageSize as ImageSize) || '2K',
+      aspectRatio: (aspectRatio as AspectRatio) || '16:9',
+      style: sourceImages.length === 0 && resolvedTask === 'generate' ? 'photorealistic' : undefined,
+      background: background as ImageBackground | undefined,
+      task: resolvedTask,
+      thinkingLevel: thinkingLevel as ThinkingLevel | undefined,
+    })
+
+    // ── 3. Persist multi-part NB3 outputs (PNG/JPG/SVG/Layers/PhotoCraft PSD) ──
+    const outputDir = sessionId
+      ? path.join(process.cwd(), 'public', sessionId)
+      : path.join(process.cwd(), 'public', 'generated-images')
+    const publicPathPrefix = sessionId ? `/${sessionId}` : '/generated-images'
+    await mkdir(outputDir, { recursive: true })
+
+    const isGenericClientName =
+      !filename ||
+      /^(?:image|edited-image|generated-image|untitled)(?:-\d+)?(?:\.[a-z]+)?$/i.test(filename)
+    const baseFilename = !isGenericClientName
+      ? sanitizeFilenameBase(filename)
+      : resolvedTask === 'layer-decomposition' && sourceFilenames[0]
+        ? `${sanitizeFilenameBase(sourceFilenames[0])}-layers`
+        : resolvedTask === 'upscale' && sourceFilenames[0]
+          ? `${sanitizeFilenameBase(sourceFilenames[0])}-${String(imageSize || '4K').toLowerCase()}`
+          : slugTwoWordsFromDescription(geminiText)
+
+    const persisted = await persistNb3Outputs({
+      outputDir,
+      baseName: baseFilename,
+      outputs,
+      task: resolvedTask,
+      background: background as ImageBackground | undefined,
+      thinkingLevel: thinkingLevel as ThinkingLevel | undefined,
+      packPsd: typeof packPsd === 'boolean' ? packPsd : resolvedTask === 'layer-decomposition',
+      defringe: Boolean(defringe),
+      maskUsed: Boolean(maskImage),
+      model: madeWith,
+    })
+
+    const savedFilename = persisted.filename
+    const savedPath = `${publicPathPrefix}/${savedFilename}`
+    console.log(`[edit-image] Saved: ${savedPath} (${persisted.createdFiles.length} file(s))`)
 
     // ── 4. Lineage ───────────────────────────────────────────────────────
     if (sessionId && savedFilename) {
       try {
+        const lineageMode: GenerationRecord['mode'] =
+          resolvedTask === 'layer-decomposition' ? 'decompose' :
+          resolvedTask === 'svg-layering' ? 'svg' :
+          resolvedTask === 'upscale' ? 'upscale' :
+          ((mode || operation || 'generate') as GenerationRecord['mode'])
         const record: GenerationRecord = {
           id: newGenerationId(),
           parentImage: sourceFilenames[0] || undefined,
           sourceImages: sourceFilenames,
           preset: preset || '',
-          userPrompt: instruction,
-          actualPromptSent: instruction,
+          userPrompt: instruction || '',
+          actualPromptSent: instruction || '',
           resultImage: savedFilename,
           aspectRatio: (aspectRatio as AspectRatio) || '16:9',
-          resolution: (imageSize as ImageSize) || '1K',
+          resolution: (imageSize as ImageSize) || '2K',
           timestamp: new Date().toISOString(),
-          mode: (mode || operation || 'generate') as GenerationRecord['mode'],
+          mode: lineageMode,
           description: geminiText || undefined,
+          nb3: persisted.nb3,
         }
         await appendLineage(sessionId, record)
       } catch (lineageErr) {
@@ -306,10 +365,14 @@ export async function POST(req: NextRequest) {
         const sessionDir = path.join(process.cwd(), 'public', sessionId)
         const description = geminiText
           ? geminiText.replace(/\s+/g, ' ').trim()
-          : undefined
+          : persisted.nb3.psdFile
+            ? `Decomposed into ${persisted.nb3.layers?.length || 0} RGBA layers + ${persisted.nb3.psdFile}`
+            : persisted.nb3.svgFile
+              ? `Editable layered SVG (${persisted.nb3.svgFile})`
+              : undefined
         await upsertImageMetadata(sessionDir, savedFilename, {
           status: 'READY',
-          prompt: instruction,
+          prompt: instruction || resolvedTask,
           description,
           ...(promptId ? { parentPromptId: promptId } : {}),
         })
@@ -328,6 +391,8 @@ export async function POST(req: NextRequest) {
         geminiText: geminiText || null,
         nanoText: geminiText || null,
         savedPath,
+        nb3: persisted.nb3,
+        ...(notice ? { notice } : {}),
       })
     }
 
@@ -335,8 +400,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       imageUrl,
       savedPath,
-      filename: savedFilename || filename || 'edited-image.jpg',
+      filename: savedFilename || filename || 'edited-image.png',
       geminiText: geminiText || null,
+      nb3: persisted.nb3,
+      createdFiles: persisted.createdFiles,
+      model: madeWith,
+      ...(notice ? { notice } : {}),
     })
 
   } catch (error) {

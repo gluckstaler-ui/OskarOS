@@ -7,8 +7,29 @@ export type { DeliverableTemplate, DeliverableId } from './brand-deliverables'
 export type ImageOperation = 'generate' | 'compose' | 'extract' | 'adjust' | 'enhance' | 'edit'
 export type ImageUsage = 'hero' | 'background' | 'portrait' | 'icon' | 'gallery' | 'logo-overlay' | 'extracted'
 export type AssetStatus = 'pending' | 'generating' | 'complete' | 'error'
-export type ImageSize = '1K' | '2K' | '4K'
+export type ImageSize = '1K' | '2K' | '4K' | '8K'
+export type ImageBackground = 'auto' | 'opaque' | 'transparent'
+export type ImageTask = 'generate' | 'upscale' | 'layer-decomposition' | 'svg-layering'
+export type ThinkingLevel = 'MINIMAL' | 'MEDIUM' | 'HIGH'
 export type AspectRatio = '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9'
+
+/** Nano Banana 3 structured artifact metadata persisted in LINEAGE.json and hydrated onto SourceImage. */
+export interface Nb3Lineage {
+  model?: string
+  task?: ImageTask
+  background?: ImageBackground
+  thinkingLevel?: ThinkingLevel
+  /** Decomposed full-canvas RGBA layer filenames (bottom-to-top). */
+  layers?: string[]
+  /** Packed Photoshop PSD/PSB filename in the session folder. */
+  psdFile?: string
+  /** Editable layered SVG filename (from SVG_LAYERING) paired with the PNG preview. */
+  svgFile?: string
+  /** True if a hard binary mask (BASE_IMAGE + MASK) constrained this edit. */
+  maskUsed?: boolean
+  /** True if PhotoCraft alpha edge decontamination ran on the output. */
+  defringed?: boolean
+}
 
 // Resolution defaults by usage
 export const USAGE_DEFAULTS: Record<ImageUsage, { resolution: ImageSize, aspectRatio: AspectRatio }> = {
@@ -74,8 +95,10 @@ export interface SourceImage {
   // Lineage (WP-1C) — enables version sidebar traversal
   parentImage?: string            // Filename of the source image this was derived from (null for uploads + pure generate)
   parentImages?: string[]         // Multiple parents (for compose) — overrides parentImage when present
-  generationMode?: 'generate' | 'edit' | 'compose' | 'layout'  // How this was made
+  generationMode?: 'generate' | 'edit' | 'compose' | 'layout' | 'brand' | 'decompose' | 'upscale' | 'svg' // How this was made
   preset?: string                 // Preset label used at generation time
+  /** Nano Banana 3 layered / vector / PSD / transparency metadata hydrated from LINEAGE.json. */
+  nb3?: Nb3Lineage
 }
 
 // Individual image asset in the pipeline
@@ -148,7 +171,9 @@ export interface GenerationRecord {
   resolution?: ImageSize | '360p' | '720p' | '1080p' | '4k'
   /** ISO 8601 timestamp string. (Migrated from numeric epoch 2026-04-17.) */
   timestamp: string
-  mode: 'generate' | 'edit' | 'compose' | 'layout' | 'brand' | 'video' | 'camera-raw'
+  mode: 'generate' | 'edit' | 'compose' | 'layout' | 'brand' | 'video' | 'camera-raw' | 'decompose' | 'upscale' | 'svg'
+  /** Nano Banana 3 structured metadata (layers, PSD, editable SVG, background, thinking level). */
+  nb3?: Nb3Lineage
   /** Video records only (Image mode → VIDEO / VID → VID). userPrompt and
    *  actualPromptSent hold the tab's whole prompt (with its ✂ cuts). */
   video?: VideoLineage

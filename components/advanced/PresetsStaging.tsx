@@ -387,35 +387,72 @@ function ResetButton({ onClick }: { onClick: () => void }) {
 // site above for the current inline layout.)
 // ============================================================================
 
+const NB3_BADGE_COLORS: Record<string, string> = {
+  PSD: '#0EA5E9',
+  SVG: '#8B5CF6',
+  RGBA: '#10B981',
+  MASK: '#EC4899',
+  '4K+': '#F59E0B',
+}
+
 function PresetPill({ preset, isActive, accentColor, onSelect }: {
   preset: Preset; isActive: boolean; accentColor: string; onSelect: (p: Preset) => void
 }) {
   const handleClick = useCallback(() => onSelect(preset), [preset, onSelect])
+  const nb3Badge = preset.nb3?.badge
+  const badgeColor = nb3Badge ? (NB3_BADGE_COLORS[nb3Badge] || accentColor) : null
   // WP-9: Tooltip showing first line of prompt so Ralph can see what each pill does
   const tooltip = useMemo(() => {
+    const nb3Hint = preset.nb3
+      ? ` [NB3: ${[
+          preset.nb3.task && preset.nb3.task !== 'generate' ? preset.nb3.task : null,
+          preset.nb3.background === 'transparent' ? 'alpha RGBA' : null,
+          preset.nb3.defaultSize ? preset.nb3.defaultSize : null,
+          preset.nb3.requiresMask ? 'hard mask' : null,
+        ].filter(Boolean).join(' · ')}]`
+      : ''
     if (preset.kind === 'generate' && 'prompt' in preset) {
       const firstLine = preset.prompt.split('\n')[0].trim()
-      return firstLine.length > 100 ? firstLine.slice(0, 100) + '…' : firstLine
+      return (firstLine.length > 100 ? firstLine.slice(0, 100) + '…' : firstLine) + nb3Hint
     }
-    return `${preset.kind}: ${preset.label}`
+    return `${preset.kind}: ${preset.label}${nb3Hint}`
   }, [preset])
   return (
     <button
       onClick={handleClick}
       title={tooltip}
       style={{
-        height: 24, padding: '0 11px', borderRadius: 12,
+        height: 24, padding: nb3Badge ? '0 7px 0 11px' : '0 11px', borderRadius: 12,
         border: `1px solid ${isActive ? accentColor : 'var(--border-card)'}`,
         background: isActive ? `${accentColor}20` : 'transparent',
         color: isActive ? accentColor : 'var(--text-muted)',
         fontWeight: isActive ? 700 : 500,
         fontSize: 11, cursor: 'pointer', transition: 'all 0.15s',
         whiteSpace: 'nowrap', fontFamily: 'inherit',
+        display: 'inline-flex', alignItems: 'center', gap: 5,
       }}
       onMouseEnter={(e) => { if (!isActive) { const el = e.currentTarget; el.style.borderColor = 'var(--border-active)'; el.style.color = 'var(--text-main)'; el.style.background = 'var(--hover-overlay)' } }}
       onMouseLeave={(e) => { if (!isActive) { const el = e.currentTarget; el.style.borderColor = 'var(--border-card)'; el.style.color = 'var(--text-muted)'; el.style.background = 'transparent' } }}
     >
-      {preset.label}
+      <span>{preset.label}</span>
+      {nb3Badge && badgeColor && (
+        <span
+          style={{
+            fontSize: 8,
+            fontWeight: 800,
+            fontFamily: 'var(--font-mono, monospace)',
+            letterSpacing: '0.04em',
+            padding: '1px 4px',
+            borderRadius: 4,
+            background: `${badgeColor}22`,
+            color: badgeColor,
+            border: `1px solid ${badgeColor}66`,
+            lineHeight: 1.2,
+          }}
+        >
+          {nb3Badge}
+        </span>
+      )}
     </button>
   )
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { readFile, writeFile, mkdir, access } from 'fs/promises'
+import { readFile, writeFile, mkdir } from 'fs/promises'
 import path from 'path'
-import { generateImage } from '@/lib/gemini'
+import { generateImage, type ImageBackground, type ImageSize, type ImageTask, type ThinkingLevel } from '@/lib/gemini'
+import { persistNb3Outputs } from '@/lib/nb3-artifacts'
 import {
   type BrandData,
   isBrandDataComplete,
@@ -48,27 +49,13 @@ interface BrandGenerateBody {
   deliverableId?: string
   brandOverrides?: Partial<BrandData>
   imageRef?: string
-}
-
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
- * Pick the next available `-v{n}.jpg` suffix for a given base stem.
- * e.g. existing v1 → returns v2; none exist → returns v1.
- */
-async function nextVersionFilename(dir: string, base: string): Promise<string> {
-  for (let n = 1; n < 100; n++) {
-    const candidate = `${base}-v${n}.jpg`
-    if (!(await fileExists(path.join(dir, candidate)))) return candidate
-  }
-  return `${base}-v${Date.now()}.jpg`
+  /** Optional Nano Banana 3 overrides (defaults come from deliverable.nb3). */
+  task?: ImageTask
+  background?: ImageBackground
+  thinkingLevel?: ThinkingLevel
+  imageSize?: ImageSize
+  packPsd?: boolean
+  defringe?: boolean
 }
 
 export async function POST(req: NextRequest) {
@@ -78,6 +65,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 })
     }
     const { sessionId, vibeKey, deliverableId, brandOverrides, imageRef } = body
+    const reqTask = body.task
+    const reqBackground = body.background
+    const reqThinking = body.thinkingLevel
+    const reqSize = body.imageSize
+    const reqPackPsd = body.packPsd
+    const reqDefringe = body.defringe
 
     if (!sessionId || !vibeKey || !deliverableId) {
       return NextResponse.json(
@@ -156,23 +149,41 @@ export async function POST(req: NextRequest) {
       `[brand/generate] Proofread: severity=${proofread.severity} ${proofread.durationMs}ms`
     )
 
-    // Call Nano Banana with the deliverable's declared aspect ratio
-    const { imageUrl, geminiText } = await generateImage({
+    // Call Nano Banana 3 with the deliverable's declared aspect ratio & NB3 config
+    const effTask = reqTask ?? deliverable.nb3?.task
+    const effBackground = reqBackground ?? deliverable.nb3?.background
+    const effThinking = reqThinking ?? deliverable.nb3?.thinkingLevel ?? 'HIGH'
+    const effSize: ImageSize = reqSize ?? deliverable.nb3?.defaultSize ?? '2K'
+    const effPackPsd = reqPackPsd ?? deliverable.nb3?.packPsd ?? false
+    const effDefringe = reqDefringe ?? deliverable.nb3?.defringe ?? false
+
+    const { outputs, geminiText, model: madeWith, notice } = await generateImage({
       prompt: actualPrompt,
       referenceImages: referenceImages.length ? referenceImages : undefined,
       aspectRatio: deliverable.aspectRatio,
-      imageSize: '2K',
+      imageSize: effSize,
+      task: effTask,
+      background: effBackground,
+      thinkingLevel: effThinking,
     })
 
-    // Decode + save
-    const base64Data = imageUrl.replace(/^data:image\/\w+;base64,/, '')
     const brandDir = path.join(process.cwd(), 'public', sessionId, 'brand')
     await mkdir(brandDir, { recursive: true })
 
     const baseStem = `brand-${vibeKey.toLowerCase()}-${deliverable.id}`
-    const finalFilename = await nextVersionFilename(brandDir, baseStem)
-    const filePath = path.join(brandDir, finalFilename)
-    await writeFile(filePath, Buffer.from(base64Data, 'base64'))
+    const persisted = await persistNb3Outputs({
+      outputDir: brandDir,
+      baseName: baseStem,
+      outputs,
+      task: effTask,
+      background: effBackground,
+      thinkingLevel: effThinking,
+      packPsd: effPackPsd,
+      defringe: effDefringe,
+      relPrefix: 'brand/',
+      model: madeWith,
+    })
+    const finalFilename = persisted.filename
 
     // The prompt stays attached (2026-10-23): a LINEAGE.json record like the
     // other generators write, with what the user's deliverable asked and what
@@ -187,10 +198,11 @@ export async function POST(req: NextRequest) {
         actualPromptSent: actualPrompt,
         resultImage: `brand/${finalFilename}`,
         aspectRatio: deliverable.aspectRatio,
-        resolution: '2K',
+        resolution: effSize,
         timestamp: new Date().toISOString(),
         mode: 'brand',
         description: geminiText || undefined,
+        nb3: persisted.nb3,
       })
     } catch (lineageErr) {
       console.warn('[brand/generate] LINEAGE.json append failed:', lineageErr)
@@ -255,12 +267,16 @@ export async function POST(req: NextRequest) {
       url: `/${sessionId}/brand/${finalFilename}`,
       deliverable: deliverable.id,
       aspectRatio: deliverable.aspectRatio,
+      model: madeWith,
+      ...(notice ? { notice } : {}),
       // Audit fields per WP-15 §"Prompt integrity"
       userPrompt,
       actualPromptSent: actualPrompt,
       geminiText: verdict.adjustedDescription || geminiText || null,
       proofread,
       verdict,
+      nb3: persisted.nb3,
+      createdFiles: persisted.createdFiles,
     })
   } catch (error) {
     console.error('[brand/generate] POST failed:', error)

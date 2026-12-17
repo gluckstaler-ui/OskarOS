@@ -34,9 +34,16 @@ interface GenerateImageBody {
   ratio?: string
   refs?: string[]
   slot?: string
+  imageSize?: '1K' | '2K' | '4K' | '8K'
+  background?: 'auto' | 'opaque' | 'transparent'
+  task?: 'generate' | 'upscale' | 'layer-decomposition' | 'svg-layering'
+  thinkingLevel?: 'MINIMAL' | 'MEDIUM' | 'HIGH'
+  packPsd?: boolean
+  defringe?: boolean
 }
 
-const VALID_RATIOS = new Set(['1:1', '16:9', '9:16', '3:4', '4:3'])
+const VALID_RATIOS = new Set(['1:1', '16:9', '9:16', '3:4', '4:3', '2:3', '3:2', '4:5', '5:4', '21:9'])
+const VALID_SIZES = new Set(['1K', '2K', '4K', '8K'])
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as GenerateImageBody | null
@@ -48,6 +55,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ratio = body.ratio && VALID_RATIOS.has(body.ratio) ? body.ratio : '16:9'
+  const imageSize = body.imageSize && VALID_SIZES.has(body.imageSize) ? body.imageSize : '2K'
   const slot = (body.slot || 'b-roll').trim()
 
   // Load refs (if any) from the session folder. Missing files = error.
@@ -116,8 +124,13 @@ export async function POST(req: NextRequest) {
             purpose: slot,
             prompt: body.prompt,
             aspectRatio: ratio,
-            imageSize: '2K',
+            imageSize,
             referenceImages,
+            background: body.background,
+            task: body.task,
+            thinkingLevel: body.thinkingLevel,
+            packPsd: body.packPsd,
+            defringe: body.defringe,
           }),
           signal, // cancel_job propagates here
         })
@@ -132,6 +145,8 @@ export async function POST(req: NextRequest) {
         filename?: string
         path?: string
         geminiText?: string | null
+        nb3?: Record<string, unknown>
+        createdFiles?: string[]
         error?: string
       }
       if (!upstream.ok || !data.success) {
@@ -143,6 +158,8 @@ export async function POST(req: NextRequest) {
           filename: data.filename,
           savedPath: data.path,
           geminiText: data.geminiText ?? null,
+          nb3: data.nb3 ?? null,
+          createdFiles: data.createdFiles ?? null,
         },
       }
     },

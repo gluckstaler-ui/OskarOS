@@ -16,6 +16,7 @@ import { SourceImage } from '@/lib/types'
 import type { AdvancedTab, LayoutStaging } from '@/components/AdvancedMode'
 import { buildSidebarList } from '@/lib/image-lineage'
 import { AssignToVibeDrawer, type AssignResult } from './AssignToVibeDrawer'
+import { Nb3ArtifactBar } from '@/components/image-mode/Nb3ArtifactBar'
 
 export interface CanvasPreviewProps {
   selectedImage: SourceImage | null
@@ -58,6 +59,8 @@ export interface CanvasPreviewProps {
    * one (the standard `<img>` is unmounted when this prop is set).
    */
   imageOpsSplitView?: ReactNode
+  /** Fired after an NB3/PhotoCraft artifact action writes or updates a file (PSD, defringe, SVG text edit). */
+  onArtifactUpdated?: (createdFiles?: string[]) => void
 }
 
 function CanvasPreviewImpl({
@@ -76,7 +79,37 @@ function CanvasPreviewImpl({
   imageOpsOverlay,
   onImageNaturalSize,
   imageOpsSplitView,
+  onArtifactUpdated,
 }: CanvasPreviewProps) {
+  const [checkerboard, setCheckerboard] = useState(false)
+  const [activeLayerPath, setActiveLayerPath] = useState<string | null>(null)
+  const [cacheBust, setCacheBust] = useState(0)
+
+  const liveSelectedImage = useMemo(() => {
+    if (!selectedImage) return null
+    return (
+      sourceImages.find((s) => s.id === selectedImage.id || s.filename === selectedImage.filename) ??
+      selectedImage
+    )
+  }, [sourceImages, selectedImage])
+
+  useEffect(() => {
+    setActiveLayerPath(null)
+    setCheckerboard(Boolean(liveSelectedImage?.nb3?.background === 'transparent'))
+  }, [selectedImage?.path, liveSelectedImage?.nb3?.background])
+
+  const handleSelectLayerPath = useCallback((path: string | null) => {
+    setActiveLayerPath(path)
+    if (path) setCheckerboard(true)
+  }, [])
+
+  const handleArtifactUpdated = useCallback(
+    (createdFiles?: string[]) => {
+      setCacheBust((n) => n + 1)
+      onArtifactUpdated?.(createdFiles)
+    },
+    [onArtifactUpdated]
+  )
   // WP-IMG-2: track the displayed <img> so the overlay (marquee, grid) can
   // get pixel-accurate dimensions. We notify the parent when the image loads
   // and when it resizes (window resize → ResizeObserver).
@@ -190,16 +223,32 @@ function CanvasPreviewImpl({
                       />
                     )
                   }
-                  const isSvg = /\.svg($|\?)/i.test(selectedImage.path || selectedImage.filename || '')
+                  const rawDisplaySrc = activeLayerPath || selectedImage.path
+                  const displaySrc = cacheBust > 0
+                    ? `${rawDisplaySrc}${rawDisplaySrc.includes('?') ? '&' : '?'}v=${cacheBust}`
+                    : rawDisplaySrc
+                  const isSvg = /\.svg($|\?)/i.test(rawDisplaySrc || selectedImage.filename || '')
+                  const checkerBg: React.CSSProperties = checkerboard
+                    ? {
+                        backgroundColor: '#e5e7eb',
+                        backgroundImage:
+                          'linear-gradient(45deg, rgba(15,23,42,0.14) 25%, transparent 25%),' +
+                          'linear-gradient(-45deg, rgba(15,23,42,0.14) 25%, transparent 25%),' +
+                          'linear-gradient(45deg, transparent 75%, rgba(15,23,42,0.14) 75%),' +
+                          'linear-gradient(-45deg, transparent 75%, rgba(15,23,42,0.14) 75%)',
+                        backgroundSize: '16px 16px',
+                        backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                      }
+                    : {}
                   const wrapperStyle: React.CSSProperties = isSvg
-                    ? { position: 'relative', width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 0 }
-                    : { position: 'relative', display: 'inline-block', maxWidth: '100%', maxHeight: '100%', lineHeight: 0 }
+                    ? { position: 'relative', width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 0, ...checkerBg }
+                    : { position: 'relative', display: 'inline-block', maxWidth: '100%', maxHeight: '100%', lineHeight: 0, ...checkerBg }
                   return (
                 <div style={wrapperStyle}>
                   <img
                     ref={imgRef}
                     onLoad={reportSize}
-                    src={selectedImage.path}
+                    src={displaySrc}
                     alt={selectedImage.filename}
                     style={{
                       maxWidth: '100%',
@@ -433,6 +482,19 @@ function CanvasPreviewImpl({
           </div>
         )}
       </div>
+
+      {/* Nano Banana 3 + PhotoCraft artifact bar (docked below canvas — zero overlay collision) */}
+      {!isLayoutMode && liveSelectedImage && !isVideo && !imageOpsSplitView && (
+        <Nb3ArtifactBar
+          sessionId={sessionId}
+          selectedImage={liveSelectedImage}
+          checkerboard={checkerboard}
+          onToggleCheckerboard={() => setCheckerboard((v) => !v)}
+          activeLayerPath={activeLayerPath}
+          onSelectLayerPath={handleSelectLayerPath}
+          onArtifactUpdated={handleArtifactUpdated}
+        />
+      )}
     </div>
   )
 }

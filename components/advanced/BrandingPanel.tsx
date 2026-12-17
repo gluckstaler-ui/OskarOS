@@ -17,10 +17,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { brandDataFromVibe, type BrandData } from '@/lib/brand-data'
-import { BRAND_DELIVERABLES, type DeliverableId } from '@/lib/brand-deliverables'
+import { findDeliverable, type DeliverableId } from '@/lib/brand-deliverables'
 import { BrandDataEditor } from './BrandDataEditor'
 import { DeliverablePicker } from './DeliverablePicker'
-import type { VibeData } from '@/lib/types'
+import type { ImageTask, Nb3Lineage, VibeData } from '@/lib/types'
 import {
   emitCDProofreadAdvisory,
   emitCDProofreadRewritten,
@@ -42,6 +42,7 @@ interface BrandGenerateResult {
   deliverable?: DeliverableId
   aspectRatio?: string
   prompt?: string
+  nb3?: Nb3Lineage
   error?: string
 }
 
@@ -111,6 +112,14 @@ export function BrandingPanel({
 
   // Deliverable selection
   const [deliverableId, setDeliverableId] = useState<DeliverableId | null>(null)
+  // Nano Banana 3 output format (auto-defaults from deliverable.nb3.task)
+  const [outputTask, setOutputTask] = useState<ImageTask>('svg-layering')
+
+  useEffect(() => {
+    if (!deliverableId) return
+    const spec = findDeliverable(deliverableId)
+    setOutputTask(spec?.nb3?.task ?? 'generate')
+  }, [deliverableId])
 
   // Generate flow
   const [isGenerating, setIsGenerating] = useState(false)
@@ -132,6 +141,8 @@ export function BrandingPanel({
           deliverableId,
           brandOverrides: brand,
           imageRef: imageRef || undefined,
+          task: outputTask,
+          packPsd: outputTask === 'layer-decomposition',
         }),
       })
       const data = (await res.json()) as BrandGenerateResult & {
@@ -173,7 +184,7 @@ export function BrandingPanel({
     } finally {
       setIsGenerating(false)
     }
-  }, [selectedVibeId, selectedVibe, deliverableId, brand, imageRef, sessionId])
+  }, [selectedVibeId, selectedVibe, deliverableId, brand, imageRef, sessionId, outputTask])
 
   const canGenerate =
     !!selectedVibeId &&
@@ -322,6 +333,54 @@ export function BrandingPanel({
         />
       </div>
 
+      {/* Nano Banana 3 output format */}
+      <div>
+        <div
+          style={{
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: '0.1em',
+            textTransform: 'uppercase',
+            color: 'var(--text-dim)',
+            marginBottom: 6,
+          }}
+        >
+          Output Format (Nano Banana 3)
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {(
+            [
+              { value: 'svg-layering', label: 'Editable SVG + PNG' },
+              { value: 'generate', label: 'Raster PNG' },
+              { value: 'layer-decomposition', label: 'Layered PSD' },
+            ] as const
+          ).map((opt) => {
+            const active = outputTask === opt.value
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={isGenerating}
+                onClick={() => setOutputTask(opt.value)}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: `1px solid ${active ? '#8B5CF6' : 'var(--border-card)'}`,
+                  background: active ? 'rgba(139, 92, 246, 0.16)' : 'var(--bg-app)',
+                  color: active ? '#8B5CF6' : 'var(--text-muted)',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: isGenerating ? 'not-allowed' : 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                {opt.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
       {/* Generate button */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <button
@@ -396,21 +455,55 @@ export function BrandingPanel({
               {' · '}
               {result.deliverable} · {result.aspectRatio}
             </div>
-            <a
-              href={result.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                fontSize: 10,
-                color: '#3B82F6',
-                textDecoration: 'none',
-                padding: '4px 8px',
-                border: '1px solid #3B82F6',
-                borderRadius: 4,
-              }}
-            >
-              Open full size ↗
-            </a>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              {result.nb3?.svgFile && (
+                <a
+                  href={`/${encodeURIComponent(sessionId)}/${result.nb3.svgFile}`}
+                  download={result.nb3.svgFile}
+                  style={{
+                    fontSize: 10,
+                    color: '#8B5CF6',
+                    textDecoration: 'none',
+                    padding: '4px 8px',
+                    border: '1px solid #8B5CF6',
+                    borderRadius: 4,
+                  }}
+                >
+                  ↓ SVG
+                </a>
+              )}
+              {result.nb3?.psdFile && (
+                <a
+                  href={`/${encodeURIComponent(sessionId)}/${result.nb3.psdFile}`}
+                  download={result.nb3.psdFile}
+                  style={{
+                    fontSize: 10,
+                    color: '#0EA5E9',
+                    textDecoration: 'none',
+                    padding: '4px 8px',
+                    border: '1px solid #0EA5E9',
+                    borderRadius: 4,
+                  }}
+                >
+                  ↓ PSD
+                </a>
+              )}
+              <a
+                href={result.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  fontSize: 10,
+                  color: '#3B82F6',
+                  textDecoration: 'none',
+                  padding: '4px 8px',
+                  border: '1px solid #3B82F6',
+                  borderRadius: 4,
+                }}
+              >
+                Open full size ↗
+              </a>
+            </div>
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

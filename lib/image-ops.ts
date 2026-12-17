@@ -20,6 +20,7 @@ import { existsSync } from 'fs'
 import { readFile, writeFile, appendFile, rename, rm } from 'fs/promises'
 import { resolveInside } from './session-paths'
 import { renderCameraRaw, cameraRawExt } from './craft/camera-raw-render'
+import { defringeImage, packLayersToPsd } from './craft/psd-pack'
 import { fromJson, nonDefaults } from './craft/camera-raw'
 import { appendLineageLocked, newGenerationId, readLineage, withSessionLock } from './lineage-store'
 
@@ -87,6 +88,45 @@ export type ImageOp =
    * render again (a re-edit), which keeps its name and its lineage record.
    */
   | { operation: 'camera-raw'; params: { settings: object; replace?: string } }
+  /**
+   * pack-psd (Nano Banana 3 + PhotoCraft craft-psd): pack one or more session images/layers
+   * (bottom-to-top) into a Photoshop `.psd` with RLE compression, Unicode layer names, and a real
+   * merged composite. When `layers` is omitted, packs `filename` as a single layer (or its lineage
+   * `nb3.layers` if it is a decomposed composite!).
+   */
+  | {
+      operation: 'pack-psd'
+      params: {
+        layers?: Array<{ file: string; name?: string; opacity?: number; blendMode?: string; visible?: boolean }>
+        dpi?: number
+        outputName?: string
+      }
+    }
+  /**
+   * defringe (PhotoCraft matting): alpha edge color decontamination or white/black matte removal
+   * for transparent PNG cutouts and decomposed foreground layers.
+   */
+  | {
+      operation: 'defringe'
+      params: {
+        mode?: 'decontaminate' | 'white' | 'black'
+        radius?: number
+        amount?: number
+        outputName?: string
+        overwrite?: boolean
+      }
+    }
+  /**
+   * svg-edit-text (Nano Banana 3 SVG_LAYERING): live in-place edits of `<text>` / `<textPath>`
+   * strings inside an editable SVG without burning another model call, regenerating its PNG preview.
+   */
+  | {
+      operation: 'svg-edit-text'
+      params: {
+        replacements: Array<{ index: number; text: string }>
+        previewFilename?: string
+      }
+    }
   | {
       operation: 'composite'
       params: {
@@ -653,6 +693,97 @@ export async function runImageOp(
           })
           return { ok: true, outputs: [out] }
         })
+      }
+
+      case 'pack-psd': {
+        const sessionId = basename(sessionDir)
+        let layerSpecs = op.params?.layers
+        if (!layerSpecs || layerSpecs.length === 0) {
+          // If the target image has NB3 decomposed layers in LINEAGE.json, pack all of them automatically.
+          const lineage = await readLineage(sessionId)
+          const rec = [...lineage].reverse().find((r) => r.resultImage === filename && r.nb3?.layers?.length)
+          if (rec?.nb3?.layers?.length) {
+            layerSpecs = rec.nb3.layers.map((file, i) => ({
+              file,
+              name: i === 0 ? 'Layer 1 · Background Plate' : `Layer ${i + 1}`,
+            }))
+          } else {
+            layerSpecs = [{ file: filename, name: filename.replace(/\.[^.]+$/, '') }]
+          }
+        }
+        const inputs = layerSpecs.map((l, i) => {
+          const p = at(l.file)
+          if (!existsSync(p)) throw new Error(`PSD layer file not found: ${l.file}`)
+          return {
+            path: p,
+            name: l.name || `Layer ${i + 1}`,
+            opacity: l.opacity ?? 255,
+            blendMode: l.blendMode || 'normal',
+            visible: l.visible !== false,
+          }
+        })
+        const rawOut = op.params?.outputName?.trim()
+        const out = rawOut
+          ? (/\.ps[db]$/i.test(rawOut) ? rawOut : `${rawOut.replace(/\.[^.]+$/, '')}.psd`)
+          : `${filename.replace(/\.[^.]+$/, '')}.psd`
+        const packed = await packLayersToPsd(inputs, at(out), { dpi: op.params?.dpi ?? 72 })
+        return {
+          ok: true,
+          outputs: [out],
+          ...({ meta: packed } as Record<string, unknown>),
+        }
+      }
+
+      case 'defringe': {
+        const mode = op.params?.mode || 'decontaminate'
+        const out = resolveOutputName(filename, 'defringe', { outputName: op.params?.outputName, overwrite: op.params?.overwrite }, 'png')
+        const outPath = at(out)
+        await defringeImage(srcPath, outPath, {
+          mode,
+          radius: op.params?.radius ?? 4,
+          amount: op.params?.amount ?? 0.85,
+        })
+        if (out !== filename) {
+          await appendImagesMdEntry(sessionDir, out, `defringe (${mode}) from ${filename}`, 'defringe', tag)
+        }
+        return { ok: true, outputs: [out] }
+      }
+
+      case 'svg-edit-text': {
+        if (!/\.svg$/i.test(filename)) {
+          return { ok: false, error: 'svg-edit-text requires an .svg file', outputs: [] }
+        }
+        const replacements = op.params?.replacements || []
+        if (!replacements.length) {
+          return { ok: false, error: 'replacements array is required', outputs: [] }
+        }
+        const repMap = new Map(replacements.map((r) => [r.index, r.text]))
+        const xmlEscape = (s: string) =>
+          s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        const original = await readFile(srcPath, 'utf-8')
+        let idx = 0
+        // Match leaf text inside <textPath ...>...</textPath>, <tspan ...>...</tspan>, or direct <text ...>...</text>
+        const updated = original.replace(
+          /(<(?:textPath|tspan|text)\b[^>]*>)([^<>]+)(<\/(?:textPath|tspan|text)>)/gi,
+          (full, open: string, inner: string, close: string) => {
+            if (!inner.trim()) return full
+            const cur = idx++
+            if (!repMap.has(cur)) return full
+            return `${open}${xmlEscape(repMap.get(cur)!)}${close}`
+          },
+        )
+        await writeFile(srcPath, updated, 'utf-8')
+        const outputs = [filename]
+        const previewName = op.params?.previewFilename || `${filename.replace(/\.svg$/i, '')}.png`
+        if (previewName) {
+          try {
+            await sharp(Buffer.from(updated, 'utf-8')).png().toFile(at(previewName))
+            outputs.push(previewName)
+          } catch {
+            /* best effort preview refresh */
+          }
+        }
+        return { ok: true, outputs }
       }
 
       default:

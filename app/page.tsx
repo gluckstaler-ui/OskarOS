@@ -728,10 +728,11 @@ export default function Home() {
               existing.parentImages = rec.sourceImages?.length > 1
                 ? rec.sourceImages
                 : undefined
-              existing.generationMode = rec.mode
+              existing.generationMode = rec.mode as SourceImage['generationMode']
               existing.preset = rec.preset || undefined
               existing.isGenerated = true
               existing.sourcePrompt = sourcePrompt
+              if (rec.nb3) existing.nb3 = rec.nb3
               if (rec.description && !existing.analysis?.description) {
                 existing.analysis = {
                   elements: existing.analysis?.elements || [],
@@ -759,8 +760,9 @@ export default function Home() {
                 parentImages: rec.sourceImages?.length > 1
                   ? rec.sourceImages
                   : undefined,
-                generationMode: rec.mode,
+                generationMode: rec.mode as SourceImage['generationMode'],
                 preset: rec.preset || undefined,
+                nb3: rec.nb3,
                 analysis: { elements: [], description: '', suggestedExtractions: [] },
               }
               updatedImages.push(synth)
@@ -1359,6 +1361,7 @@ export default function Home() {
                 imageName: payload.imageName || payload.filename,
                 imageSlot: payload.slot,
                 geminiText: payload.geminiText || payload.nanoText,
+                notice: payload.notice,
               },
             })
             // 2026-05-04 (Ralph): refresh AssetsPanel state. The image_ready

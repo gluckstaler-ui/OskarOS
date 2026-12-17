@@ -14,7 +14,7 @@
  */
 
 import { memo, forwardRef, useImperativeHandle, useRef } from 'react'
-import { AspectRatio, ImageSize } from '@/lib/types'
+import { AspectRatio, ImageBackground, ImageSize, ImageTask, ThinkingLevel } from '@/lib/types'
 import { FilenameInput } from '@/components/image-mode/ResizeTool'
 
 export interface PromptEditorProps {
@@ -52,6 +52,19 @@ export interface PromptEditorProps {
   filename: string
   /** Setter for the filename field. */
   onFilenameChange: (value: string) => void
+  // ── Nano Banana 3 controls ──
+  background?: ImageBackground
+  onBackgroundChange?: (bg: ImageBackground) => void
+  task?: ImageTask
+  onTaskChange?: (task: ImageTask) => void
+  thinkingLevel?: ThinkingLevel
+  onThinkingLevelChange?: (level: ThinkingLevel) => void
+  defringe?: boolean
+  onDefringeChange?: (v: boolean) => void
+  /** Edit tab hard binary mask painter toggle. */
+  maskActive?: boolean
+  hasMask?: boolean
+  onToggleMask?: () => void
 }
 
 // WP-1D: Labels + colors for the prompt source indicator
@@ -74,7 +87,30 @@ export interface PromptEditorHandle {
 }
 
 const ASPECT_RATIOS: AspectRatio[] = ['1:1', '16:9', '9:16', '3:4', '4:3']
-const RESOLUTIONS: ImageSize[] = ['1K', '2K', '4K']
+const RESOLUTIONS: ImageSize[] = ['1K', '2K', '4K', '8K']
+
+const TASK_OPTIONS_ALL: ReadonlyArray<{ value: ImageTask; label: string; title: string }> = [
+  { value: 'generate', label: 'Raster', title: 'Standard raster image output' },
+  { value: 'layer-decomposition', label: 'PSD', title: 'Decompose into aligned RGBA layers + auto PhotoCraft .psd' },
+  { value: 'svg-layering', label: 'SVG', title: 'Editable layered vector SVG (<text> + <g> layers) + PNG preview' },
+]
+
+const TASK_OPTIONS_EDIT: ReadonlyArray<{ value: ImageTask; label: string; title: string }> = [
+  ...TASK_OPTIONS_ALL,
+  { value: 'upscale', label: 'Upscale', title: 'Pure image-only NB3 upscale (2K/4K/8K, preserves alpha, 0 thinking tokens)' },
+]
+
+const BG_OPTIONS: ReadonlyArray<{ value: ImageBackground; label: string; title: string }> = [
+  { value: 'auto', label: 'Auto', title: 'Let Nano Banana 3 decide background' },
+  { value: 'opaque', label: 'Opaque', title: 'Force opaque background' },
+  { value: 'transparent', label: 'Alpha', title: 'True RGBA transparent PNG output' },
+]
+
+const THINK_OPTIONS: ReadonlyArray<{ value: ThinkingLevel; label: string; title: string }> = [
+  { value: 'MINIMAL', label: 'Fast', title: 'Minimal thinking (lowest latency)' },
+  { value: 'MEDIUM', label: 'Std', title: 'Medium thinking (balanced quality & speed)' },
+  { value: 'HIGH', label: 'Deep', title: 'High thinking (complex layouts, text, decomposition)' },
+]
 
 const MODE_COLORS = {
   view: 'var(--text-dim)',
@@ -114,6 +150,17 @@ function PromptEditorImpl(
     isReviewingAI,
     filename,
     onFilenameChange,
+    background = 'auto',
+    onBackgroundChange,
+    task = 'generate',
+    onTaskChange,
+    thinkingLevel = 'MEDIUM',
+    onThinkingLevelChange,
+    defringe = false,
+    onDefringeChange,
+    maskActive = false,
+    hasMask = false,
+    onToggleMask,
   }: PromptEditorProps,
   ref: React.Ref<PromptEditorHandle>
 ) {
@@ -147,7 +194,30 @@ function PromptEditorImpl(
   }), [prompt, onPromptChange])
 
   const btnColor = MODE_COLORS[activeTab] ?? MODE_COLORS.generate
-  const placeholder = PLACEHOLDERS[activeTab] ?? ''
+  const placeholder =
+    task === 'upscale'
+      ? 'Pure Upscale mode sends your selected image without text (0 thinking tokens) and preserves alpha.'
+      : task === 'layer-decomposition'
+        ? 'Optional layer instructions (leave blank to auto-decompose back-to-front into RGBA layers + Photoshop .psd)…'
+        : PLACEHOLDERS[activeTab] ?? ''
+  const canGenerateNow = !isGenerating && (Boolean(prompt.trim()) || task === 'upscale' || task === 'layer-decomposition')
+  const proposedExt =
+    task === 'svg-layering'
+      ? '.svg + .png'
+      : task === 'layer-decomposition'
+        ? '.psd + layers'
+        : background === 'transparent'
+          ? '.png (RGBA)'
+          : '.jpg'
+  const generateBtnLabel = isGenerating
+    ? 'Generating…'
+    : task === 'upscale'
+      ? `Upscale ${resolution}`
+      : task === 'layer-decomposition'
+        ? 'Decompose → PSD'
+        : task === 'svg-layering'
+          ? 'Generate SVG'
+          : 'Generate'
 
   // In View mode, Zone 4 is hidden entirely (handled by parent)
   return (
@@ -240,6 +310,100 @@ function PromptEditorImpl(
         />
       </div>
 
+      {/* Nano Banana 3 output / alpha / thinking / mask controls */}
+      {(onTaskChange || onBackgroundChange || onThinkingLevelChange || onToggleMask) && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '0 16px 8px',
+            flexShrink: 0,
+            flexWrap: 'wrap',
+          }}
+        >
+          {onTaskChange && (
+            <LabeledPillGroup
+              label="Out"
+              options={activeTab === 'edit' ? TASK_OPTIONS_EDIT : TASK_OPTIONS_ALL}
+              value={task}
+              accent="#0EA5E9"
+              onChange={(v) => onTaskChange(v as ImageTask)}
+            />
+          )}
+          {onBackgroundChange && task !== 'upscale' && (
+            <LabeledPillGroup
+              label="BG"
+              options={BG_OPTIONS}
+              value={background}
+              accent="#10B981"
+              onChange={(v) => onBackgroundChange(v as ImageBackground)}
+            />
+          )}
+          {onThinkingLevelChange && task !== 'upscale' && (
+            <LabeledPillGroup
+              label="Think"
+              options={THINK_OPTIONS}
+              value={thinkingLevel}
+              accent="#8B5CF6"
+              onChange={(v) => onThinkingLevelChange(v as ThinkingLevel)}
+            />
+          )}
+          {onDefringeChange && (background === 'transparent' || task === 'layer-decomposition') && (
+            <button
+              type="button"
+              onClick={() => onDefringeChange(!defringe)}
+              title="Run PhotoCraft matting color-decontamination on RGBA edges"
+              style={{
+                height: 24,
+                padding: '0 8px',
+                borderRadius: 6,
+                border: `1px solid ${defringe ? '#10B981' : 'var(--pill-border)'}`,
+                background: defringe ? 'rgba(16,185,129,0.14)' : 'var(--pill-bg)',
+                color: defringe ? '#10B981' : 'var(--text-muted)',
+                fontSize: 10,
+                fontWeight: 700,
+                fontFamily: 'inherit',
+                cursor: 'pointer',
+                letterSpacing: '0.04em',
+              }}
+            >
+              {defringe ? '✓ Defringe' : 'Defringe'}
+            </button>
+          )}
+          {activeTab === 'edit' && onToggleMask && (
+            <button
+              type="button"
+              onClick={onToggleMask}
+              title="Paint a 1:1 hard binary mask (white = edit, black = strictly locked pixels)"
+              style={{
+                height: 24,
+                padding: '0 9px',
+                borderRadius: 6,
+                border: `1px solid ${maskActive || hasMask ? '#EC4899' : 'var(--pill-border)'}`,
+                background: maskActive
+                  ? '#EC4899'
+                  : hasMask
+                    ? 'rgba(236,72,153,0.16)'
+                    : 'var(--pill-bg)',
+                color: maskActive ? '#fff' : hasMask ? '#EC4899' : 'var(--text-muted)',
+                fontSize: 10,
+                fontWeight: 700,
+                fontFamily: 'inherit',
+                cursor: 'pointer',
+                letterSpacing: '0.04em',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <span>Mask</span>
+              {hasMask && <span style={{ fontSize: 8 }}>●</span>}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Filename input — Ralph 2026-05-20: surface the proposed output
           filename BEFORE Generate, so the user can correct the slugifier's
           frequent garbage names (e.g. `vibe-11-build-zuviel-vibe-14-...`)
@@ -252,7 +416,7 @@ function PromptEditorImpl(
           <FilenameInput
             value={filename}
             onChange={onFilenameChange}
-            proposed={filename ? `→ ${filename}.jpg` : undefined}
+            proposed={filename ? `→ ${filename}${proposedExt}` : undefined}
           />
         </div>
       )}
@@ -277,7 +441,7 @@ function PromptEditorImpl(
           onChange={(e) => onPromptChange(e.target.value)}
           onKeyDown={(e) => {
             // WP-9: Cmd+Enter (Mac) / Ctrl+Enter (Win) triggers Generate
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isGenerating && prompt.trim()) {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canGenerateNow) {
               e.preventDefault()
               onGenerate()
             }
@@ -445,7 +609,7 @@ function PromptEditorImpl(
 
         <button
           onClick={onGenerate}
-          disabled={isGenerating || !prompt.trim()}
+          disabled={!canGenerateNow}
           style={{
             flex: 1,
             height: 34,
@@ -455,15 +619,15 @@ function PromptEditorImpl(
             color: '#fff',
             fontSize: 11,
             fontWeight: 700,
-            cursor: isGenerating || !prompt.trim() ? 'not-allowed' : 'pointer',
+            cursor: !canGenerateNow ? 'not-allowed' : 'pointer',
             transition: 'all 0.12s',
             letterSpacing: '0.05em',
             textTransform: 'uppercase',
-            opacity: isGenerating || !prompt.trim() ? 0.5 : 1,
+            opacity: !canGenerateNow ? 0.5 : 1,
             fontFamily: 'inherit',
           }}
           onMouseEnter={(e) => {
-            if (!isGenerating && prompt.trim()) {
+            if (canGenerateNow) {
               ;(e.currentTarget as HTMLElement).style.filter = 'brightness(1.15)'
             }
           }}
@@ -471,7 +635,7 @@ function PromptEditorImpl(
             ;(e.currentTarget as HTMLElement).style.filter = 'none'
           }}
         >
-          {isGenerating ? 'Generating…' : 'Generate'}
+          {generateBtnLabel}
         </button>
         {!isGenerating && (
           <span style={{ fontSize: 9, color: 'var(--text-dim)', marginLeft: 4, whiteSpace: 'nowrap' }}>
@@ -555,6 +719,73 @@ function PillGroup({ label, options, value, onChange }: PillGroupProps) {
             }}
           >
             {opt}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function LabeledPillGroup({
+  label,
+  options,
+  value,
+  accent,
+  onChange,
+}: {
+  label: string
+  options: ReadonlyArray<{ value: string; label: string; title?: string }>
+  value: string
+  accent: string
+  onChange: (v: string) => void
+}) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 2,
+        padding: 2,
+        background: 'var(--pill-bg)',
+        borderRadius: 6,
+        border: '1px solid var(--pill-border)',
+      }}
+    >
+      <span
+        style={{
+          fontSize: 9,
+          fontWeight: 700,
+          letterSpacing: '0.05em',
+          textTransform: 'uppercase',
+          color: 'var(--text-dim)',
+          padding: '0 4px',
+        }}
+      >
+        {label}
+      </span>
+      {options.map((opt) => {
+        const active = opt.value === value
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            title={opt.title}
+            onClick={() => onChange(opt.value)}
+            style={{
+              padding: '3px 7px',
+              borderRadius: 4,
+              border: active ? `1px solid ${accent}` : '1px solid transparent',
+              background: active ? `${accent}22` : 'transparent',
+              color: active ? accent : 'var(--text-muted)',
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: '0.03em',
+              cursor: 'pointer',
+              transition: 'all 0.15s',
+              fontFamily: 'inherit',
+            }}
+          >
+            {opt.label}
           </button>
         )
       })}
