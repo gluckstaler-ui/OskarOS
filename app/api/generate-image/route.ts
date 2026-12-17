@@ -7,6 +7,7 @@ import { persistNb3Outputs } from '@/lib/nb3-artifacts'
 import { publish } from '@/lib/event-bus'
 import { upsertImageMetadata } from '@/lib/images-md-writer'
 import { appendLineage, newGenerationId } from '@/lib/lineage-store'
+import type { GenerationRecord } from '@/lib/types'
 
 export const maxDuration = 300 // 5 minutes for NB3 SVG_LAYERING / multi-layer / 8K
 
@@ -21,6 +22,8 @@ export interface ImageGenerationPayload {
   background?: ImageBackground
   task?: ImageTask
   thinkingLevel?: ThinkingLevel
+  /** Edit inside a mask: data URL of a black-and-white PNG (white = may change); referenceImages[0] is the picture. */
+  maskImage?: string
   packPsd?: boolean
   defringe?: boolean
   /**
@@ -73,6 +76,7 @@ export async function POST(req: NextRequest) {
       background,
       task,
       thinkingLevel,
+      maskImage,
       packPsd,
       defringe,
     } = body
@@ -96,6 +100,7 @@ export async function POST(req: NextRequest) {
       background,
       task,
       thinkingLevel,
+      maskImage,
     })
 
     // Determine version number by checking existing files
@@ -125,6 +130,7 @@ export async function POST(req: NextRequest) {
       thinkingLevel,
       packPsd,
       defringe,
+      maskUsed: Boolean(maskImage),
       model: genResult.model,
     })
     const filename = persisted.filename
@@ -167,7 +173,7 @@ export async function POST(req: NextRequest) {
         task === 'layer-decomposition' ? 'decompose' :
         task === 'svg-layering' ? 'svg' :
         task === 'upscale' ? 'upscale' : 'generate'
-      await appendLineage(sessionId, {
+      const record: GenerationRecord = {
         id: newGenerationId(),
         sourceImages: [],
         preset: '',
@@ -180,7 +186,13 @@ export async function POST(req: NextRequest) {
         mode: lineageMode,
         description: genResult.geminiText?.replace(/\s+/g, ' ').trim() || undefined,
         nb3: persisted.nb3,
-      })
+      }
+      await appendLineage(sessionId, record)
+      // the answer's other pictures: each its own record (B)
+      for (const extra of persisted.extraFiles) {
+        await appendLineage(sessionId, { ...record, id: newGenerationId(), resultImage: extra, nb3: { ...persisted.nb3, psdFile: undefined } })
+        await upsertImageMetadata(sessionDir, extra, { status: 'READY', vibe: vibe || undefined, prompt, evaluation: 'Another picture of the same answer' }).catch(() => {})
+      }
     } catch (err) {
       console.warn(`[${requestId}] LINEAGE.json append failed:`, err)
     }
@@ -217,6 +229,7 @@ export async function POST(req: NextRequest) {
       geminiText: genResult.geminiText || null,
       model: genResult.model,
       ...(genResult.notice ? { notice: genResult.notice } : {}),
+      extraFiles: persisted.extraFiles,
       nb3: persisted.nb3,
       createdFiles: persisted.createdFiles,
     })

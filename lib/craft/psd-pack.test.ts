@@ -181,6 +181,26 @@ describe('PhotoCraft PSD / Defringe / Mask + Nano Banana 3 Pipeline', () => {
     expect(psdBytes.subarray(0, 4).toString('ascii')).toBe('8BPS')
   })
 
+  it('keeps every picture of an ordinary answer as its own file, never as layers (B, 17 Dec 2026)', async () => {
+    const a = await makeRgbaPng(40, 30, () => [200, 40, 40, 255])
+    const b = await makeRgbaPng(40, 30, () => [40, 40, 200, 255])
+    const res = await persistNb3Outputs({
+      outputDir: dir,
+      baseName: 'two-cups',
+      task: 'generate',
+      outputs: [
+        { role: 'composite', mimeType: 'image/png', ext: 'png', dataUrl: `data:image/png;base64,${a.toString('base64')}` },
+        { role: 'composite', mimeType: 'image/png', ext: 'png', dataUrl: `data:image/png;base64,${b.toString('base64')}` },
+      ],
+    })
+    expect(res.filename).toBe('two-cups.png')
+    expect(res.extraFiles).toEqual(['two-cups-2.png'])
+    expect(res.nb3.layers).toBeUndefined()
+    expect(res.nb3.psdFile).toBeUndefined()
+    const [pa, pb] = await Promise.all([sharp(path.join(dir, 'two-cups.png')).raw().toBuffer(), sharp(path.join(dir, 'two-cups-2.png')).raw().toBuffer()])
+    expect([pa[0], pb[2]]).toEqual([200, 200]) // each file is its own picture, not a composite
+  })
+
   it('persists NB3 SVG_LAYERING outputs as paired .svg + .png preview', async () => {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><circle cx="60" cy="60" r="50" fill="#10B981"/><text x="60" y="65">OSKAR</text></svg>`
     const png = await sharp(Buffer.from(svg)).png().toBuffer()

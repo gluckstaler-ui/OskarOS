@@ -61,6 +61,9 @@ export interface PersistNb3Result {
   /** All filenames created (for reporting / snackbars). */
   createdFiles: string[]
   nb3: Nb3Lineage
+  /** The answer's other pictures (an answer may hold more than one): each its own file, recorded by the caller like
+   *  `filename` — never thrown away, never taken for layers (B, 17 Dec 2026). */
+  extraFiles: string[]
 }
 
 export async function persistNb3Outputs(opts: PersistNb3Options): Promise<PersistNb3Result> {
@@ -115,11 +118,13 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
         svgFile: rel(svgName),
         maskUsed: maskUsed || undefined,
       },
+      extraFiles: [],
     }
   }
 
   // ── Case 2: Multi-Layer Decomposition (2+ RGBA raster layers → PNGs + composite + PhotoCraft PSD) ──
-  if (rasterParts.length >= 2 || task === 'layer-decomposition') {
+  // Only a split is layers: two pictures in any other answer are two pictures (Case 3).
+  if (task === 'layer-decomposition') {
     const { stem, filename: compName } = await uniqueStem(outputDir, baseName, 'png')
     const layerFiles: string[] = []
     const layerAbsPaths: string[] = []
@@ -193,40 +198,43 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
         maskUsed: maskUsed || undefined,
         defringed: Boolean(defringe && rasterParts.length > 1) || undefined,
       },
+      extraFiles: [],
     }
   }
 
-  // ── Case 3: Single Raster Output (Opaque or Transparent RGBA PNG / JPEG / WebP) ──
-  const primary = rasterParts[0]
-  if (!primary) throw new Error('Nano Banana 3 returned no image data')
-  const wantPng = background === 'transparent' || primary.ext === 'png'
-  const ext = wantPng ? 'png' : primary.ext
-  const { stem, filename } = await uniqueStem(outputDir, baseName, ext)
-  const absPath = path.join(outputDir, filename)
-  const buf = decodeDataUrl(primary.dataUrl)
-  if (wantPng && primary.ext !== 'png') {
-    await sharp(buf).png().toFile(absPath)
-  } else {
-    await writeFile(absPath, buf)
-  }
-
-  let defringed = false
-  if (defringe && ext === 'png') {
-    try {
-      await defringeImage(absPath, absPath, { mode: 'decontaminate', radius: 3, amount: 0.85 })
-      defringed = true
-    } catch (err) {
-      console.warn('[nb3] defringe skipped:', err)
+  // ── Case 3: the picture(s): each raster part its own file (PNG when the background is clear), the first one primary ──
+  if (!rasterParts.length) throw new Error('Nano Banana 3 returned no image data')
+  const saveOne = async (part: GeminiOutputPart) => {
+    const wantPng = background === 'transparent' || part.ext === 'png'
+    const ext = wantPng ? 'png' : part.ext
+    const { stem, filename } = await uniqueStem(outputDir, baseName, ext)
+    const absPath = path.join(outputDir, filename)
+    const buf = decodeDataUrl(part.dataUrl)
+    if (wantPng && part.ext !== 'png') await sharp(buf).png().toFile(absPath)
+    else await writeFile(absPath, buf)
+    let defringed = false
+    if (defringe && ext === 'png') {
+      try {
+        await defringeImage(absPath, absPath, { mode: 'decontaminate', radius: 3, amount: 0.85 })
+        defringed = true
+      } catch (err) {
+        console.warn('[nb3] defringe skipped:', err)
+      }
     }
+    createdFiles.push(rel(filename))
+    return { stem, filename, absPath, defringed }
   }
-  createdFiles.push(rel(filename))
+  const first = await saveOne(rasterParts[0])
+  const extraFiles: string[] = []
+  for (const part of rasterParts.slice(1)) extraFiles.push(rel((await saveOne(part)).filename))
+  if (extraFiles.length) console.log(`[nb3] the answer held ${rasterParts.length} pictures: all kept (${[first.filename, ...extraFiles].join(', ')})`)
 
   // Optional single-layer PSD export when user explicitly requests Save to PSD
   let psdFile: string | undefined
   if (packPsd) {
-    const psdName = `${stem}.psd`
+    const psdName = `${first.stem}.psd`
     try {
-      await packLayersToPsd([{ path: absPath, name: stem }], path.join(outputDir, psdName))
+      await packLayersToPsd([{ path: first.absPath, name: first.stem }], path.join(outputDir, psdName))
       psdFile = rel(psdName)
       createdFiles.push(psdFile)
     } catch (err) {
@@ -235,7 +243,7 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
   }
 
   return {
-    filename,
+    filename: first.filename,
     createdFiles,
     nb3: {
       model: opts.model || IMAGE_MODEL,
@@ -244,7 +252,8 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
       thinkingLevel,
       psdFile,
       maskUsed: maskUsed || undefined,
-      defringed: defringed || undefined,
+      defringed: first.defringed || undefined,
     },
+    extraFiles,
   }
 }

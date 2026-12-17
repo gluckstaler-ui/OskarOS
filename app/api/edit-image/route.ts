@@ -354,6 +354,10 @@ export async function POST(req: NextRequest) {
           nb3: persisted.nb3,
         }
         await appendLineage(sessionId, record)
+        // the answer's other pictures: each its own record (B)
+        for (const extra of persisted.extraFiles) {
+          await appendLineage(sessionId, { ...record, id: newGenerationId(), resultImage: extra, nb3: { ...persisted.nb3, psdFile: undefined } })
+        }
       } catch (lineageErr) {
         console.error('[LINEAGE] Failed to append:', lineageErr)
       }
@@ -404,6 +408,7 @@ export async function POST(req: NextRequest) {
       geminiText: geminiText || null,
       nb3: persisted.nb3,
       createdFiles: persisted.createdFiles,
+      extraFiles: persisted.extraFiles,
       model: madeWith,
       ...(notice ? { notice } : {}),
     })

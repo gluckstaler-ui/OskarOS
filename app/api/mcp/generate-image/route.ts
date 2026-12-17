@@ -38,6 +38,8 @@ interface GenerateImageBody {
   background?: 'auto' | 'opaque' | 'transparent'
   task?: 'generate' | 'upscale' | 'layer-decomposition' | 'svg-layering'
   thinkingLevel?: 'MINIMAL' | 'MEDIUM' | 'HIGH'
+  /** a black-and-white PNG in the session folder: white may change (refs[0] is the picture edited) */
+  mask?: string
   packPsd?: boolean
   defringe?: boolean
 }
@@ -90,6 +92,15 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Edit inside a mask: the mask is a file of the session like the refs; the picture it belongs to is refs[0]
+  let maskImage: string | undefined
+  if (body.mask) {
+    if (!referenceImages.length) return NextResponse.json({ error: 'mask needs the picture it belongs to as refs[0]' }, { status: 400 })
+    const maskPath = path.join(sessionDir, body.mask)
+    if (!existsSync(maskPath)) return NextResponse.json({ error: `Mask not found: ${body.mask}` }, { status: 400 })
+    maskImage = `data:image/png;base64,${(await readFile(maskPath)).toString('base64')}`
+  }
+
   // Phase 2.5 (Ralph 2026-04-30): escrowed. Nano takes ~2 min — too long
   // to keep CD's tool call open. Enqueue + return jobId; CD polls via
   // job_status. The downstream /api/generate-image still runs synchronously
@@ -105,7 +116,7 @@ export async function POST(req: NextRequest) {
   const refsHash = referenceImages.length
     ? createHash('sha1').update(referenceImages.join('|')).digest('hex').slice(0, 6)
     : 'noref'
-  const dedupTarget = `${(body.slot || 'b-roll').slice(0, 24)}:${promptHash}:${refsHash}`
+  const dedupTarget = `${(body.slot || 'b-roll').slice(0, 24)}:${promptHash}:${refsHash}${body.mask ? `:${body.mask}` : ''}`
 
   const enqueued = enqueueBuild({
     sessionId: body.sessionId,
@@ -129,6 +140,7 @@ export async function POST(req: NextRequest) {
             background: body.background,
             task: body.task,
             thinkingLevel: body.thinkingLevel,
+            maskImage,
             packPsd: body.packPsd,
             defringe: body.defringe,
           }),

@@ -82,6 +82,10 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
           enum: ['MINIMAL', 'MEDIUM', 'HIGH'],
           description: 'NB3 reasoning depth (HIGH for typography/layouts/decomposition, MINIMAL for fast drafts/upscale).',
         },
+        mask: {
+          type: 'string',
+          description: 'Edit inside a mask: filename of a black-and-white PNG in the session folder, the size of refs[0] — white may change, black stays as it is. refs[0] is the picture edited. Everything outside the white keeps its pixels.',
+        },
         packPsd: {
           type: 'boolean',
           description: 'Pack output layer(s) into a Photoshop .psd via PhotoCraft craft-psd (default true for layer-decomposition).',
@@ -471,6 +475,7 @@ export async function callCapabilityTool(
         background: args.background,
         task: args.task,
         thinkingLevel: args.thinkingLevel,
+        mask: args.mask,
         packPsd: args.packPsd,
         defringe: args.defringe,
       })

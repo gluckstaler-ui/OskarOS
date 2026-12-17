@@ -286,6 +286,8 @@ export interface ImageGenerationRequest {
   background?: ImageBackground;
   task?: ImageTask;
   thinkingLevel?: ThinkingLevel;
+  /** Edit inside a mask (data URL of a black-and-white PNG, white = may change); referenceImages[0] is the picture. */
+  maskImage?: string;
 }
 
 export interface ChatMessage {
@@ -389,6 +391,7 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Ge
     background: request.background,
     task: request.task,
     thinkingLevel: request.thinkingLevel,
+    maskImage: request.maskImage ? sniffDataUrl(request.maskImage) : undefined,
   });
 }
 
@@ -430,6 +433,23 @@ const DEFAULT_DECOMPOSE_PROMPT =
   'first return one opaque inpainted background plate with all foreground subjects, graphics, and text cleanly removed, ' +
   'then return each distinct foreground subject, prop/graphic group, and text overlay as its own separate image with a transparent background, ' +
   'preserving exact canvas alignment.'
+
+/** A mask edit's picture and mask at most 2048 px a side, the same size (Vertex refuses larger mask edits). */
+const MASK_EDIT_MAX = 2048
+async function fitMaskEdit(base: { data: string; mimeType: string }, mask: { data: string; mimeType: string }) {
+  const sharp = (await import('sharp')).default
+  const b = Buffer.from(base.data, 'base64')
+  const meta = await sharp(b).metadata()
+  const w = meta.width || 0, h = meta.height || 0
+  const scale = Math.min(1, MASK_EDIT_MAX / Math.max(w, h, 1))
+  const W = Math.round(w * scale), H = Math.round(h * scale)
+  const m = await sharp(Buffer.from(mask.data, 'base64')).resize(W, H, { fit: 'fill' }).greyscale().png().toBuffer()
+  const fittedBase = scale < 1 ? await sharp(b).resize(W, H).png().toBuffer() : null
+  return {
+    base: fittedBase ? { data: fittedBase.toString('base64'), mimeType: 'image/png' } : base,
+    mask: { data: m.toString('base64'), mimeType: 'image/png' },
+  }
+}
 
 export async function callGemini(request: CallGeminiRequest): Promise<GeminiImageResult> {
   requireApiKey()
@@ -476,7 +496,11 @@ export async function callGemini(request: CallGeminiRequest): Promise<GeminiImag
     }
 
     if (hasMask) {
-      // Base image + binary mask tagged with Vertex ImageMetadata referenceType before prompt
+      // Base image + binary mask tagged with Vertex ImageMetadata referenceType before prompt. Vertex takes a mask
+      // edit's picture at most 2048 px a side (study, 10 Dec 2026): a larger one goes at 2048 with its mask; laying
+      // the edit back into the full photo is the caller's (J).
+      const fitted = await fitMaskEdit(request.sourceImages![0], request.maskImage!)
+      request = { ...request, sourceImages: [fitted.base, ...request.sourceImages!.slice(1)], maskImage: fitted.mask }
       const base = request.sourceImages![0]
       parts.push({
         inlineData: { mimeType: base.mimeType, data: base.data },

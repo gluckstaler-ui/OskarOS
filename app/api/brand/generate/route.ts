@@ -189,7 +189,7 @@ export async function POST(req: NextRequest) {
     // other generators write, with what the user's deliverable asked and what
     // Nano received after the proofread.
     try {
-      await appendLineage(sessionId, {
+      const record = {
         id: newGenerationId(),
         parentImage: imageRef || undefined,
         sourceImages: imageRef ? [imageRef] : [],
@@ -200,10 +200,15 @@ export async function POST(req: NextRequest) {
         aspectRatio: deliverable.aspectRatio,
         resolution: effSize,
         timestamp: new Date().toISOString(),
-        mode: 'brand',
+        mode: 'brand' as const,
         description: geminiText || undefined,
         nb3: persisted.nb3,
-      })
+      }
+      await appendLineage(sessionId, record)
+      // the answer's other pictures: each its own record (B; extraFiles carry the brand/ prefix)
+      for (const extra of persisted.extraFiles) {
+        await appendLineage(sessionId, { ...record, id: newGenerationId(), resultImage: extra, nb3: { ...persisted.nb3, psdFile: undefined } })
+      }
     } catch (lineageErr) {
       console.warn('[brand/generate] LINEAGE.json append failed:', lineageErr)
     }
