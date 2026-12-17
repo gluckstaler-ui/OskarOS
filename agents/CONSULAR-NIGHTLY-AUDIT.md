@@ -168,7 +168,17 @@ Write today's deck into `db/flight-deck.json`, by the rules in `agents/CONSULAR-
   (Vertex's model list for the project), set `IMAGE_MODEL`, test one picture, commit.
 - The day's `LINEAGE.json` records (every session): `nb3.model` says which model made each picture. Count the
   fallbacks in your line.
-- After a PhotoCraft update (§ 3) the image actions still run: `npx vitest run lib/craft lib/lineage-origin.test.ts`.
+- After a PhotoCraft update (§ 3) the image actions still run: `npx vitest run lib/craft lib/layers.test.ts
+  lib/nb3-actions.test.ts lib/lineage-origin.test.ts` — Camera Raw and its looks, Match Color, straighten, scan, the
+  layers (move, fade, stack), the mask laid back into a large photo, the PSD.
+- After a FigCraft update the canvas still takes an SVG logo as vector layers and a layered picture as a group: the
+  rebuilt design module (`craft/build.sh design`) keeps Oskar's `place_image` SVG branch (`craft/design/src/lib.rs`).
+  Copy `public/canvas-e2e/figma/vibe-1-qahwa-landing.figcraft` aside (the test session is not in git), make one call —
+  `/api/mcp/canvas` place_image of `cd-direct-kornfeld-logo-b-v1.svg` on `vibe-1-qahwa-landing.html`, `reload: false` —
+  which must answer `"action":"svg.import"`, then copy the file back.
+- Edit presets that became Camera Raw looks (Vibrant, Brighten, Dramatic Contrast, Vintage Film, Color Grade) are
+  not to come back as model presets: a picture of the day made with one of those labels by Nano Banana is a sign that
+  an old prompt or a pasted preset sent the photo to the model; say so in your line.
 
 **scroll-craft** (`skills/scroll-craft/`, pin in its `UPSTREAM.md`). `git ls-remote https://github.com/nateherkai/scroll-craft HEAD`.
 When it is past the pin: clone it into a temp folder, replace `skills/scroll-craft/` with its

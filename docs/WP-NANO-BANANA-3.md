@@ -6,6 +6,25 @@ the Creative Director that stresses **layers as website material**, informed by 
 (github.com/nateherkai/scroll-craft) brought in as a skill CD knows exists, after research, because it predates Nano Banana 3;
 the nightly run told what it now has to keep current; everything tested. Estimates are agent hours with tests and fixes.
 
+## Status — all done, 17 Dec 2026 (each commit says how it was tested, with real Vertex calls where the model is in it)
+| # | Commit | What landed |
+|---|---|---|
+| A | 16c21ef | two image calls at once, 90 s jittered wait on 429s, plain pictures fall back to 2.1 with a notice; the `** 16:9` ratio fixed |
+| B | 9d7a96e | background, size, thinking, task, mask from Studio and the agent tool to the model; every picture of an answer kept and recorded |
+| L | 004d934, b049a5d | CD-PROMPTING rewritten (Nano Banana 3, client photos stay real, layers are website material), scroll-craft skill + Oskar overlay; `origin` client/generated on every record; presets by name in `generate_image`, looks in `image_camera_raw` |
+| N | 004d934 + this commit | nightly § 6: model ids and fallbacks, scroll-craft vs its pin, the screenshot tool, the craft tests, the canvas SVG check |
+| C | bd6466f | Cut out (the model finds the outline, the pixels stay) and Upscale (generated: the model, 8K streamed to disk; client: plain enlargement) |
+| E | fb3ef1f | Pick: a mask by naming the thing; a masked edit is a state (`variantOf`) |
+| J | 4d36c0a | a mask edit of a photo over 2048 px: cut out, edited, laid back with a membrane blend, full size kept |
+| F | b627b0f | the logo SVG self-contained (its web font written in), vectors only, into slots, onto the canvas as vector layers |
+| G | e13ae06, 10a75cc, af7ebce | layers on the server (one record, eleven actions), IMAGE › Layers as the study laid it out, one tile with its count, the canvas group; no PSD on arrival |
+| H | 3f0a5f6 | the five tone presets are Camera Raw looks (+ Golden Hour Warmth); Match Color |
+| K | dda30f0 | Straighten and Scan; Sharpen and Denoise are Camera Raw's Detail (not doubled); the Workshop's tool row scrolls at Ralph's width |
+
+Not done, named: Layers › "Split further" and "Cut one more out" (the study's prototype shows them; not in G's list);
+the Brand Logo's quadrants as separate logo files (the SVG carries them as named groups); the hub gets the rebuilt
+FigCraft design module (`scripts/craft/`, not in git) with the next deploy, not with `hub-build.sh`.
+
 ## Sources
 - The study: `public/proposals/nano-banana-3/index.html` (rules for layers, section 01), `prototype.html` (the IMAGE tab
   clickable), `prompting-guide-nb3.md`. Measured Vertex facts: memory `oskar-nano-banana-3.md`, RESURRECTION 10 Dec.
