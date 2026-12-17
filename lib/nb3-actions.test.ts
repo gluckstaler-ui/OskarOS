@@ -36,3 +36,22 @@ describe('an upscale answer written to disk as it arrives (C, 17 Dec 2026)', () 
     await expect(streamImageToFile(streamOf('{"candidates":[{"content":{"parts":[{"text":"no"}]}}]}', 5), join(dir, 'up'))).rejects.toThrow(/without a picture/)
   })
 })
+
+describe('membraneCorrection (J: laying an edit back seamlessly)', () => {
+  it('takes away a colour shift the model put on the whole crop, so the edge meets the photo', async () => {
+    const { membraneCorrection } = await import('./nb3-actions')
+    const W = 40, H = 30, box = { left: 5, top: 5, width: 30, height: 20 }
+    const orig = Buffer.alloc(W * H * 3)
+    for (let i = 0; i < orig.length; i++) orig[i] = 100 + (i % 7)
+    // the model's crop: the photo, 20 brighter all over (a typical tint)
+    const edited = Buffer.alloc(box.width * box.height * 3)
+    for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) for (let c = 0; c < 3; c++)
+      edited[(y * box.width + x) * 3 + c] = orig[((box.top + y) * W + box.left + x) * 3 + c] + 20
+    const region = new Uint8Array(box.width * box.height)
+    for (let y = 5; y < 15; y++) for (let x = 8; x < 22; x++) region[y * box.width + x] = 1
+    const corr = membraneCorrection(orig, W, box, edited, region)
+    // inside the region the correction is the −20 the edge asks for
+    for (let y = 6; y < 14; y++) for (let x = 9; x < 21; x++) for (let c = 0; c < 3; c++)
+      expect(corr[(y * box.width + x) * 3 + c]).toBeCloseTo(-20, 0)
+  })
+})

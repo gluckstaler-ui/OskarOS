@@ -13,7 +13,7 @@
 import { createWriteStream } from 'fs'
 import { rename, rm, stat } from 'fs/promises'
 import sharp from 'sharp'
-import { acceptedAspectRatios, callGemini, generateContentRaw, IMAGE_MODEL, SAFETY_OFF } from './gemini'
+import { acceptedAspectRatios, callGemini, generateContentRaw, IMAGE_MODEL, SAFETY_OFF, type CallGeminiRequest, type GeminiImageResult } from './gemini'
 import { defringeImage } from './craft/psd-pack'
 
 /** The accepted ratio nearest to w:h, as "a:b" and as a number. */
@@ -190,4 +190,125 @@ export async function enlargePlainly(srcPath: string, outPath: string, size: Ups
   const wide = (meta.width || 0) >= (meta.height || 0)
   const info = await sharp(srcPath).rotate().resize({ [wide ? 'width' : 'height']: LONG_SIDE[size], kernel: 'lanczos3' }).toFile(outPath)
   return { width: info.width, height: info.height }
+}
+
+/**
+ * J (17 Dec 2026): a masked edit of a LARGE photo, laid back at full size (callGemini sends every mask edit of a
+ * picture over 2048 px a side here, so Studio's Edit tab and the agents' generate_image both get it). Vertex takes a mask edit's picture at most
+ * 2048 px a side; sent whole, a 24 MP photo would come back at 2048. Instead: the area around the mask is cut out
+ * (a margin around it, extended to an accepted ratio), edited inside the mask, and laid back into the photo — every
+ * pixel outside the grown mask stays the original's, bit for bit; inside, the edit is corrected by a harmonic membrane
+ * (the colour difference along the mask's edge spread smoothly over the inside: seamless cloning, PhotoCraft's
+ * inpaint idea) and feathered into the edge.
+ */
+export async function editInPlace(request: CallGeminiRequest): Promise<GeminiImageResult & { box: { left: number; top: number; width: number; height: number } }> {
+  const photo = Buffer.from(request.sourceImages![0].data, 'base64')
+  // (sharp hands back three channels for a one-channel raw input unless one is extracted — a mask read as one
+  // channel without it came out three times as tall, 17 Dec 2026; a greyscale scan is made RGB here)
+  const { data: orig, info } = await sharp(photo).rotate().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true })
+  const W = info.width, H = info.height
+  const M = await sharp(Buffer.from(request.maskImage!.data, 'base64')).extractChannel(0).resize(W, H, { fit: 'fill' }).raw().toBuffer()
+  // the mask's box, with a margin of context around it
+  let x0 = W, y0 = H, x1 = -1, y1 = -1
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (M[y * W + x] > 127) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  if (x1 < 0) throw new Error('the mask is empty')
+  const margin = Math.max(64, Math.round(Math.max(x1 - x0, y1 - y0) * 0.35))
+  let bx = Math.max(0, x0 - margin), by = Math.max(0, y0 - margin)
+  let bw = Math.min(W, x1 + margin + 1) - bx, bh = Math.min(H, y1 + margin + 1) - by
+  // to an accepted ratio, grown inside the photo (shrunk only if the photo itself ends)
+  const ratio = nearestRatio(bw, bh)
+  if (bw / bh < ratio.value) { const nw = Math.min(W, Math.round(bh * ratio.value)); bx = Math.max(0, Math.min(W - nw, bx - Math.floor((nw - bw) / 2))); bw = nw }
+  else { const nh = Math.min(H, Math.round(bw / ratio.value)); by = Math.max(0, Math.min(H - nh, by - Math.floor((nh - bh) / 2))); bh = nh }
+  const box = { left: bx, top: by, width: bw, height: bh }
+  const crop = await sharp(orig, { raw: { width: W, height: H, channels: 3 } }).extract(box).png().toBuffer()
+  const cropMask = await sharp(M, { raw: { width: W, height: H, channels: 1 } }).extract(box).png().toBuffer()
+  // the model works at ≤ 2048 (callGemini fits the crop if it is still larger); its answer comes back to the box's size
+  const r = await callGemini({
+    ...request,
+    sourceImages: [{ data: crop.toString('base64'), mimeType: 'image/png' }, ...request.sourceImages!.slice(1)],
+    maskImage: { data: cropMask.toString('base64'), mimeType: 'image/png' },
+    aspectRatio: ratio.name,
+    inPlace: false,
+  })
+  const first = r.outputs.find((o) => o.role !== 'svg') || r.outputs[0]
+  const edited = await sharp(Buffer.from(first.dataUrl.split(',')[1], 'base64')).removeAlpha().resize(bw, bh, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer()
+  // the region the edit may touch: the mask, grown a little; the rest of the box stays the original
+  const grow = Math.max(3, Math.round(Math.min(bw, bh) * 0.006))
+  const boxMask = await sharp(M, { raw: { width: W, height: H, channels: 1 } }).extract(box).extractChannel(0).raw().toBuffer()
+  const soft = await sharp(boxMask, { raw: { width: bw, height: bh, channels: 1 } }).blur(grow).extractChannel(0).raw().toBuffer()
+  const region = new Uint8Array(bw * bh)
+  for (let i = 0; i < region.length; i++) region[i] = soft[i] >= 8 ? 1 : 0
+  const correction = membraneCorrection(orig, W, box, edited, region)
+  const out = Buffer.from(orig)
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const i = y * bw + x
+    if (!region[i]) continue
+    // feathered into the edge: full edit where the mask is, fading over the grown rim
+    const a = Math.min(1, soft[i] / 255 * 2)
+    const o = ((by + y) * W + bx + x) * 3
+    for (let c = 0; c < 3; c++) {
+      const e = edited[i * 3 + c] + correction[i * 3 + c]
+      out[o + c] = Math.max(0, Math.min(255, Math.round(orig[o + c] * (1 - a) + e * a)))
+    }
+  }
+  const png = (await sharp(photo).metadata()).format === 'png'
+  const img = sharp(out, { raw: { width: W, height: H, channels: 3 } })
+  const full = png ? await img.png().toBuffer() : await img.jpeg({ quality: 95 }).toBuffer()
+  const dataUrl = `data:image/${png ? 'png' : 'jpeg'};base64,${full.toString('base64')}`
+  return { ...r, imageUrl: dataUrl, outputs: [{ dataUrl, mimeType: png ? 'image/png' : 'image/jpeg', ext: png ? 'png' : 'jpg', role: 'composite' }], box }
+}
+
+/**
+ * The seamless-cloning correction: a harmonic field over `region` (1 = may change) that equals original − edit on the
+ * region's edge, solved on a grid of at most 256 cells a side by successive over-relaxation and spread back to the box
+ * bilinearly (a harmonic field is smooth: the coarse grid loses nothing that shows). Three numbers per pixel.
+ */
+export function membraneCorrection(orig: Buffer, W: number, box: { left: number; top: number; width: number; height: number }, edited: Buffer, region: Uint8Array): Float32Array {
+  const { left: bx, top: by, width: bw, height: bh } = box
+  const s = Math.max(1, Math.ceil(Math.max(bw, bh) / 256))
+  const gw = Math.ceil(bw / s), gh = Math.ceil(bh / s)
+  const inside = new Uint8Array(gw * gh), diff = new Float32Array(gw * gh * 3), count = new Float32Array(gw * gh)
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const g = ((y / s) | 0) * gw + ((x / s) | 0), i = y * bw + x, o = ((by + y) * W + bx + x) * 3
+    if (region[i]) inside[g] = 1
+    count[g]++
+    for (let c = 0; c < 3; c++) diff[g * 3 + c] += orig[o + c] - edited[i * 3 + c]
+  }
+  for (let g = 0; g < gw * gh; g++) for (let c = 0; c < 3; c++) diff[g * 3 + c] /= Math.max(1, count[g])
+  // unknowns: grid cells inside the region; outside cells hold original − edit (the boundary condition)
+  const f = new Float32Array(gw * gh * 3)
+  for (let g = 0; g < gw * gh; g++) for (let c = 0; c < 3; c++) f[g * 3 + c] = inside[g] ? 0 : diff[g * 3 + c]
+  const w = 1.9
+  for (let it = 0; it < 400; it++) {
+    let change = 0
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const g = y * gw + x
+      if (!inside[g]) continue
+      for (let c = 0; c < 3; c++) {
+        let sum = 0, n = 0
+        if (x > 0) { sum += f[(g - 1) * 3 + c]; n++ }
+        if (x < gw - 1) { sum += f[(g + 1) * 3 + c]; n++ }
+        if (y > 0) { sum += f[(g - gw) * 3 + c]; n++ }
+        if (y < gh - 1) { sum += f[(g + gw) * 3 + c]; n++ }
+        const v = f[g * 3 + c] + w * (sum / n - f[g * 3 + c])
+        change = Math.max(change, Math.abs(v - f[g * 3 + c]))
+        f[g * 3 + c] = v
+      }
+    }
+    if (change < 0.02) break
+  }
+  // back to the box, bilinear
+  const out = new Float32Array(bw * bh * 3)
+  for (let y = 0; y < bh; y++) {
+    const gy = Math.min(gh - 1, Math.max(0, (y + 0.5) / s - 0.5)), y0 = Math.floor(gy), y1 = Math.min(gh - 1, y0 + 1), fy = gy - y0
+    for (let x = 0; x < bw; x++) {
+      const gx = Math.min(gw - 1, Math.max(0, (x + 0.5) / s - 0.5)), x0 = Math.floor(gx), x1 = Math.min(gw - 1, x0 + 1), fx = gx - x0
+      for (let c = 0; c < 3; c++) {
+        const a = f[(y0 * gw + x0) * 3 + c] * (1 - fx) + f[(y0 * gw + x1) * 3 + c] * fx
+        const b = f[(y1 * gw + x0) * 3 + c] * (1 - fx) + f[(y1 * gw + x1) * 3 + c] * fx
+        out[(y * bw + x) * 3 + c] = a * (1 - fy) + b * fy
+      }
+    }
+  }
+  return out
 }

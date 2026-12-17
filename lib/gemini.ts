@@ -437,6 +437,9 @@ export interface CallGeminiRequest {
   background?: ImageBackground
   task?: ImageTask
   thinkingLevel?: ThinkingLevel
+  /** A mask edit of a picture over 2048 px a side is cut out, edited and laid back at full size (J, lib/nb3-actions.ts
+   *  editInPlace); false = send it as given (fitted to 2048) — editInPlace's own call. */
+  inPlace?: boolean
 }
 
 const DEFAULT_DECOMPOSE_PROMPT =
@@ -468,6 +471,14 @@ export async function callGemini(request: CallGeminiRequest): Promise<GeminiImag
   const task: ImageTask = request.task || 'generate'
   const hasSourceImages = Boolean(request.sourceImages && request.sourceImages.length > 0)
   const hasMask = Boolean(request.maskImage && hasSourceImages)
+  if (hasMask && request.inPlace !== false && task === 'generate') {
+    const sharp = (await import('sharp')).default
+    const meta = await sharp(Buffer.from(request.sourceImages![0].data, 'base64')).metadata()
+    if (Math.max(meta.width || 0, meta.height || 0) > MASK_EDIT_MAX) {
+      const { editInPlace } = await import('./nb3-actions')
+      return editInPlace(request)
+    }
+  }
   const parts: any[] = []
 
   const generationConfig: any = {
@@ -508,8 +519,8 @@ export async function callGemini(request: CallGeminiRequest): Promise<GeminiImag
 
     if (hasMask) {
       // Base image + binary mask tagged with Vertex ImageMetadata referenceType before prompt. Vertex takes a mask
-      // edit's picture at most 2048 px a side (study, 10 Dec 2026): a larger one goes at 2048 with its mask; laying
-      // the edit back into the full photo is the caller's (J).
+      // edit's picture at most 2048 px a side (study, 10 Dec 2026): a larger one went through editInPlace above (J);
+      // here only its crop, fitted to 2048 if the masked area itself is that large.
       const fitted = await fitMaskEdit(request.sourceImages![0], request.maskImage!)
       request = { ...request, sourceImages: [fitted.base, ...request.sourceImages!.slice(1)], maskImage: fitted.mask }
       const base = request.sourceImages![0]
