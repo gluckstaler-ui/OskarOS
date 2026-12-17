@@ -1160,7 +1160,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "figcraft-collab"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1176,7 +1176,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-color"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "kurbo",
  "serde",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-doc"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "figcraft-color",
  "figcraft-geom",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-engine"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1237,7 +1237,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-format"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "craft-audio",
  "craft-color",
@@ -1271,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-geom"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "kurbo",
  "serde",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-layout"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "figcraft-doc",
  "figcraft-geom",
@@ -1287,7 +1287,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-pathops"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "figcraft-doc",
  "figcraft-geom",
@@ -1296,7 +1296,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-pdf"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "craft-pdf",
  "figcraft-color",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-plugin"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "figcraft-color",
  "serde",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-render"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "craft-gif",
  "craft-image-codecs",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-svg"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "craft-image-codecs",
@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-text"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "core-text",
  "craft-font-catalog",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "figcraft-vectordrawable"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "craft-vectordrawable",
  "figcraft-color",
