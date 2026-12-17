@@ -95,4 +95,24 @@ app.prepare().then(() => {
       `(requestTimeout=${server.requestTimeout}ms — long-Nano-call safe)`
     )
   })
+
+  // Stall watch (nightly audit, 2026-12-17). On 10 and 16 Dec 2026 every request, even
+  // /api/version, took 10 to 75 s for minutes, with WhatsApp `timedOut` beside it and the Mac
+  // awake: the whole process stood still, and the log could not say why. A one-second timer that
+  // fires more than 5 s late writes how late, with the machine's load and free memory, so the next
+  // block names its cause (load high: the Mac was starved; load low: something in this process
+  // held the loop). After a sleep of the Mac the line appears once with the length of the sleep.
+  const os = require('os')
+  let lastTick = Date.now()
+  setInterval(() => {
+    const now = Date.now(), late = now - lastTick - 1000
+    lastTick = now
+    if (late > 5000) {
+      console.warn(
+        `[stall] ${new Date(now).toISOString()} the server stood still for ${Math.round(late / 1000)} s ` +
+        `(load ${os.loadavg()[0].toFixed(1)}, free memory ${(os.freemem() / 2 ** 30).toFixed(1)} GB, ` +
+        `rss ${(process.memoryUsage.rss() / 2 ** 30).toFixed(1)} GB)`
+      )
+    }
+  }, 1000).unref()
 })
