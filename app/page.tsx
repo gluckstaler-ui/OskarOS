@@ -33,6 +33,7 @@ import { DEFAULT_BRAIN, switchFromConfig, MODEL_SWITCH_PRESETS, type ModelSwitch
 import { subscribeApiEvents } from '@/lib/api-events-bus'
 import { postMeasured } from '@/lib/canvas/measure-client'
 import { MeasureRequests } from '@/components/canvas/MeasureRequests'
+import { originIn } from '@/lib/picture-origin'
 import { useImagePipeline } from '@/lib/hooks/useImagePipeline'
 import { TopBar, type Order66Status } from '@/components/TopBar'
 import { StudioLogo } from '@/components/studio/StudioLogo'
@@ -769,6 +770,8 @@ export default function Home() {
               existingByName.set(synth.filename, synth)
             }
           }
+          // every picture's origin: the client's or generated (L) — Upscale and the tile mark read it
+          for (const img of updatedImages) img.origin = originIn(records, img.filename)
           if (records.length > 0) {
             console.log(`📸 Hydrated ${records.length} lineage records`)
           }

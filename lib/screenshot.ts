@@ -495,7 +495,10 @@ export async function fetchRenderedHtml(rawUrl: string, hardTimeoutMs = 20_000):
  * gate (internalHeaders). Until 1 Dec 2026 the route used Playwright — a dev-only package, so the tool
  * never worked on awesome-ux.ch. Returns the HTTP status; throws on failure.
  */
-export async function shootOwnPage(pageUrl: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>): Promise<{ status: number }> {
+/** `scroll`: positions 0…1 of the scrollable height — a scroll page has no single state, so each position is its own
+ *  picture of the window (not the full page), taken once the page's scroll-driven motion has settled; written beside
+ *  `out` as `<out>-at-<percent>.png`. Without it: one full-page picture at `out`. */
+export async function shootOwnPage(pageUrl: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>, scroll?: number[]): Promise<{ status: number; shots?: string[] }> {
   let browser: Browser | null = null
   try {
     browser = await spawnBrowser()
@@ -507,8 +510,22 @@ export async function shootOwnPage(pageUrl: string, out: string, viewport: { wid
     const resp = await page.goto(pageUrl, { waitUntil: 'load', timeout: 30_000 })
     await page.waitForNetworkIdle({ idleTime: 500, concurrency: 2, timeout: 10_000 }).catch(() => { /* still talking: a live page */ })
     const status = resp ? resp.status() : 0
-    if (status < 400) await page.screenshot({ path: out as `${string}.png`, type: 'png', fullPage: true })
-    return { status }
+    if (status >= 400) return { status }
+    if (!scroll?.length) {
+      await page.screenshot({ path: out as `${string}.png`, type: 'png', fullPage: true })
+      return { status }
+    }
+    const shots: string[] = []
+    for (const at of scroll.map((f) => Math.min(1, Math.max(0, f)))) {
+      await page.evaluate((f) => window.scrollTo(0, f * Math.max(0, document.documentElement.scrollHeight - window.innerHeight)), at)
+      // scroll handlers, rAF loops and eased layers settle (scroll-craft lerps toward the target)
+      await new Promise((r) => setTimeout(r, 900))
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      const shot = out.replace(/\.png$/, '') + `-at-${Math.round(at * 100)}.png`
+      await page.screenshot({ path: shot as `${string}.png`, type: 'png', fullPage: false })
+      shots.push(shot)
+    }
+    return { status, shots }
   } finally {
     if (browser) {
       try { await Promise.race([browser.close(), new Promise<void>((res) => setTimeout(res, 3000))]) } catch { /* dead */ }

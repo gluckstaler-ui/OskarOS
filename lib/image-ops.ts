@@ -22,7 +22,7 @@ import { resolveInside } from './session-paths'
 import { renderCameraRaw, cameraRawExt } from './craft/camera-raw-render'
 import { defringeImage, packLayersToPsd } from './craft/psd-pack'
 import { fromJson, nonDefaults } from './craft/camera-raw'
-import { appendLineageLocked, newGenerationId, readLineage, withSessionLock } from './lineage-store'
+import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 
 /**
  * WP-IMG-1..4 (2026-05-06): every op now accepts optional `outputName` and
@@ -690,6 +690,8 @@ export async function runImageOp(
             timestamp: new Date().toISOString(),
             mode: 'camera-raw',
             cameraRaw: { settings: stored, seed: 1, module: rendered.module, renderer: rendered.renderer },
+            // a grade of a client photo is still the client's photo (L)
+            origin: originFrom(await readLineage(sessionId), [filename]),
           })
           return { ok: true, outputs: [out] }
         })

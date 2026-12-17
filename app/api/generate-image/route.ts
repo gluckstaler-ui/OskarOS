@@ -6,7 +6,7 @@ import { generateImage, AspectRatio, ImageSize, ImageBackground, ImageTask, Thin
 import { persistNb3Outputs } from '@/lib/nb3-artifacts'
 import { publish } from '@/lib/event-bus'
 import { upsertImageMetadata } from '@/lib/images-md-writer'
-import { appendLineage, newGenerationId } from '@/lib/lineage-store'
+import { appendLineage, newGenerationId, originOfNew } from '@/lib/lineage-store'
 import type { GenerationRecord } from '@/lib/types'
 
 export const maxDuration = 300 // 5 minutes for NB3 SVG_LAYERING / multi-layer / 8K
@@ -24,6 +24,9 @@ export interface ImageGenerationPayload {
   thinkingLevel?: ThinkingLevel
   /** Edit inside a mask: data URL of a black-and-white PNG (white = may change); referenceImages[0] is the picture. */
   maskImage?: string
+  /** The referenceImages' file names in the session, in order (the agent's refs): recorded as the sources, and
+   *  what decides whether the new picture counts as the client's (L). */
+  sourceFilenames?: string[]
   packPsd?: boolean
   defringe?: boolean
   /**
@@ -77,6 +80,7 @@ export async function POST(req: NextRequest) {
       task,
       thinkingLevel,
       maskImage,
+      sourceFilenames,
       packPsd,
       defringe,
     } = body
@@ -173,9 +177,11 @@ export async function POST(req: NextRequest) {
         task === 'layer-decomposition' ? 'decompose' :
         task === 'svg-layering' ? 'svg' :
         task === 'upscale' ? 'upscale' : 'generate'
+      const sources = Array.isArray(sourceFilenames) ? sourceFilenames.filter((f) => typeof f === 'string') : []
       const record: GenerationRecord = {
         id: newGenerationId(),
-        sourceImages: [],
+        ...(sources[0] ? { parentImage: sources[0] } : {}),
+        sourceImages: sources,
         preset: '',
         userPrompt: prompt || '',
         actualPromptSent: prompt || '',
@@ -186,6 +192,8 @@ export async function POST(req: NextRequest) {
         mode: lineageMode,
         description: genResult.geminiText?.replace(/\s+/g, ' ').trim() || undefined,
         nb3: persisted.nb3,
+        // references without names can't be told apart: counted as the client's, the safe side
+        origin: referenceImages?.length && sources.length < referenceImages.length ? 'client' : await originOfNew(sessionId, sources),
       }
       await appendLineage(sessionId, record)
       // the answer's other pictures: each its own record (B)

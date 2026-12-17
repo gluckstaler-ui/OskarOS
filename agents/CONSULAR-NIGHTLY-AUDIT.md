@@ -159,6 +159,29 @@ Write today's deck into `db/flight-deck.json`, by the rules in `agents/CONSULAR-
 - On the MacBook the database is Ralph's own: lead ids differ from the hub's, P001 is Filippo's own thread (standing order in `db/SESSION.md`: stay out of that feed), and P002, P004, P016, P017 are demo rows.
 - The calendar is not connected on this install yet (10 Dec 2026). Once it is, today's appointments go on the deck, each linked to its prospect.
 
+## 6. Images, skills, the agents' tools
+
+**Nano Banana 3** (`lib/gemini.ts`, since 17 Dec 2026). No paid test call: read what the day did.
+- `logs/server.log` since your last line: `stayed busy` (Google's 429s waited out for 90 s) and `making it with`
+  (a plain picture fell back to `gemini-nano-banana-2.1`). A few in a day is Google; every picture of the day is a
+  fault of ours or a model that moved: a 404 on `gemini-nano-banana-3` means the model id changed — find the new id
+  (Vertex's model list for the project), set `IMAGE_MODEL`, test one picture, commit.
+- The day's `LINEAGE.json` records (every session): `nb3.model` says which model made each picture. Count the
+  fallbacks in your line.
+- After a PhotoCraft update (§ 3) the image actions still run: `npx vitest run lib/craft lib/lineage-origin.test.ts`.
+
+**scroll-craft** (`skills/scroll-craft/`, pin in its `UPSTREAM.md`). `git ls-remote https://github.com/nateherkai/scroll-craft HEAD`.
+When it is past the pin: clone it into a temp folder, replace `skills/scroll-craft/` with its
+`plugins/nateherk-design/skills/scroll-craft/` (+ `LICENSE`, keep our `UPSTREAM.md` and move its pin), and read the
+diff. Our own words are in `skills/references/scroll-craft-oskar.md`: when upstream changed what that page replaces
+(its picture pipeline, `kie.mjs`, a new image model, hero-depth's layer recipe) or now does Nano Banana 3 itself,
+rewrite the page to match. Never run its scripts. Commit both.
+
+**The agents' screenshot tool** (`/api/mcp/screenshot`): one call on a page of `canvas-e2e` with `scroll: [0, 1]`
+must answer two paths. On 17 Dec 2026 it hung on the Mac since Chromium 150 closed the page on every screenshot under
+macOS 27 (`lib/cli-paths.ts` now starts Google Chrome first). A browser or system update can break it again: the
+capture worker (`scripts/capture-worker.cjs`) by hand shows the cause.
+
 ## Report
 
 One line in `db/nightly-audit.jsonl`:

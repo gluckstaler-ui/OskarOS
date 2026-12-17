@@ -141,6 +141,7 @@ export async function POST(req: NextRequest) {
             task: body.task,
             thinkingLevel: body.thinkingLevel,
             maskImage,
+            sourceFilenames: Array.isArray(body.refs) ? body.refs : [],
             packPsd: body.packPsd,
             defringe: body.defringe,
           }),

@@ -147,6 +147,8 @@ Files are tiered by reading discipline:
 
 ### TIER 2 — ALWAYS-READ if trigger matches (e.g. animation, slide deck, etc.)
 
+- `skills/scroll-craft/` — the scroll-page craft (journey, devices `scrub` / `pin` / `reveal` / `parallax` / `count`, the `data-sc-*` engine, verification by scrolling). **WHEN:** CD's brief names a scroll experience, a depth hero, scroll scenes, or a layered/states image set. **HOW:** read `skills/references/scroll-craft-oskar.md` first (what changes in Oskar), then the skill's `SKILL.md` and `references/devices.md`. In a vibe the engine is INLINED (`engine/scrollcraft.css` into `<style>`, `engine/scrollcraft.js` into `<script>`): the one-file rule stands. Every plane and state is an `<img>` with `data-slot` + `data-usage` like any image (hot-swap and the inline editor depend on it), inside the engine's layer elements — never a CSS background.
+
 
 #### Typography MUST-READ - always-read on: ANY build that names a font
 

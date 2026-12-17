@@ -39,7 +39,7 @@ const FRAME_DIMS: Record<string, { width: number; height: number }> = {
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as
-    | { sessionId?: string; target?: string; frame?: string }
+    | { sessionId?: string; target?: string; frame?: string; scroll?: number[] }
     | null
   if (!body?.sessionId) {
     return NextResponse.json({ error: 'sessionId required' }, { status: 400 })
@@ -125,10 +125,18 @@ export async function POST(req: NextRequest) {
   // behind the login gate (Step 2.4) when it is on: internalHeaders() lets the worker's Chrome past it.
   const t0 = Date.now()
   try {
-    const { status } = await shootOwnPage(targetUrl, outputPath, dims, internalHeaders())
+    // a scroll page has no single state: positions 0…1, a picture of the window at each (at most 12)
+    const scroll = Array.isArray(body.scroll) ? body.scroll.filter((f) => typeof f === 'number' && Number.isFinite(f)).slice(0, 12) : undefined
+    const { status, shots } = await shootOwnPage(targetUrl, outputPath, dims, internalHeaders(), scroll?.length ? scroll : undefined)
     // a genuinely-missing target (typo'd file, dead route) by its real HTTP status — static files and Next routes alike
     if (status >= 400) {
       return NextResponse.json({ error: `Target "${body.target}" returned HTTP ${status} (${targetUrl})` }, { status: 404 })
+    }
+    if (shots?.length) {
+      const savedPaths = shots.map((p) => `/${body.sessionId}/screenshots/${path.basename(p)}`)
+      console.log(`[/api/mcp/screenshot] target=${htmlFilename} ${frame} at ${scroll!.join(', ')} ${Date.now() - t0}ms`)
+      try { publish(body.sessionId, { type: 'screenshot_taken', savedPath: savedPaths[0], target: htmlFilename, frame, dims }) } catch {}
+      return NextResponse.json({ savedPath: savedPaths[0], savedPaths, frame, dims, target: htmlFilename })
     }
     const buffer = await readFile(outputPath)
     console.log(`[/api/mcp/screenshot] target=${htmlFilename} ${frame} ${Date.now() - t0}ms`)

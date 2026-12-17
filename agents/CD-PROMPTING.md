@@ -1,6 +1,10 @@
-# CD Prompting — Nano Banana Craft Guide
+# CD Prompting — Nano Banana 3 Craft Guide
 
-**Read this before writing ANY image prompt.**
+**Read this before writing ANY image prompt.** Since 17 Dec 2026 the model is **Nano Banana 3** (`gemini-nano-banana-3`).
+It is not only a better picture-maker, it is an editor: it changes one thing and keeps every other pixel, it splits a
+picture into layers (and fills in what was hidden behind each thing), it draws on a clear background, it writes vectors
+whose words stay words. What that means for prompts is in § NANO BANANA 3; what it means for websites is in
+§ LAYERS ARE WEBSITE MATERIAL. Video prompts: `CD-VIDEO-PROMPTING.md`.
 
 ---
 
@@ -20,6 +24,19 @@ If Nano fails, that's YOUR failure. You were vague. You didn't name the files. F
 - `EDIT [file.jpg]:` — Modify one image
 - `COMPOSE [file1.jpg + file2.jpg]:` — Combine elements from multiple images
 - `GENERATE:` — Create from scratch (no source files)
+
+**What you set beside the prompt** (the `generate_image` tool's fields; the IMAGE tab has the same switches). Never write
+these into the prompt text:
+
+| Field | Values | When |
+|---|---|---|
+| `background` | `transparent` | a cut-out, a logo, a sticker, a web layer: real alpha, no backdrop |
+| `task` | `layer-decomposition` | split a picture (`refs[0]`) into an inpainted background plate + one layer per thing |
+| | `svg-layering` | a vector logo, icon or badge: an SVG with live `<text>` + a PNG preview |
+| | `upscale` | 2K/4K/8K from `refs[0]` — **generated pictures only** (§ CLIENT PHOTOS STAY REAL) |
+| `mask` | a black-and-white PNG in the session, white = may change | edit inside an area; everything outside keeps its pixels |
+| `imageSize` | `1K` `2K` `4K` `8K` | name it for splits, or layers come back at 1K |
+| `thinkingLevel` | `HIGH` | layers, vectors, text, complex compose; leave it unset otherwise |
 
 ---
 
@@ -117,7 +134,86 @@ Subject from one source, scene from another. The trap is Nano needs to know WHIC
 
 See `## THE SHEET PATTERN` below for the full anatomy. When to reach for it, the IDENTICAL-keyword discipline that locks subject consistency across panels, the prompt template (2×2 / 2×3 grids with seamless background), and the post-Nano image-ops chain (slice → chroma-key → crop → tag) — all there. Don't reconstruct from memory.
 
-The one prompt-time tip worth repeating here: ALWAYS specify the seamless background color explicitly in the Layout prompt (e.g. "seamless `#f5f5f0` background, 16px gutters between panels"). This gives image-ops a clean color to chroma-key against in post.
+The one prompt-time tip worth repeating here: ALWAYS specify the seamless background color explicitly in the Layout prompt (e.g. "seamless `#f5f5f0` background, 16px gutters between panels"). With Nano Banana 3 a sheet can also come on a clear background (`background: transparent`): then the slices are cut-outs already and no chroma-key is needed.
+
+---
+
+## NANO BANANA 3 — HOW TO ASK IT
+
+From three rounds of asking the model itself (10 Dec 2026, `public/proposals/nano-banana-3/`), corrected where Oskar's
+own tests and Google's pages say otherwise. The Five Commandments above still hold.
+
+1. **Say the output first.** "Generate a 16:9 photo…", "Split into layers…", "Isolate on a clear background…".
+2. **Give each picture a role.** Oskar sends the file names in order ("Source images (in order): a.jpg, b.jpg"); say what
+   each one is for: "the person from `owner.jpg`, the bottle from `bottle.jpg`, the vineyard from `vineyard.jpg`".
+3. **Say what must NOT change, word for word.** "Keep the person's face, expression, age, build and hands exactly as in
+   `portrait.jpg`. Keep all unpainted pixels identical." This is what makes an edit an edit.
+4. **Quote text exactly.** `Render exactly the text 'OPEN DAILY' in serif lettering. No other words.` Thinking `HIGH`.
+5. **Colours as name + hex.** "forest green (#1B4332)".
+6. **A clear background has no background words.** With `background: transparent` never write "white background",
+   "on a table", "studio backdrop", "no background". Write: "isolated, no surface, no backdrop, true alpha".
+7. **Splitting: name every thing.** "Split into layers: the table, the coffee cup, the croissant, the flowers, the napkin."
+   What you don't name stays in the background plate. Leave `background` unset when splitting (else the plate comes back
+   clear too), set `imageSize`, thinking `HIGH`. Layers come back in place, but unnamed and not in your order: Oskar
+   names them.
+8. **Changing a layer: send the layer AND the whole picture.** A lone layer lands somewhere else. Two layers + the whole
+   picture in → two layers out, in place (99 %).
+9. **Painted area (mask):** say what goes INTO the white and that the rest stays: "In the painted area on the counter,
+   replace the papers with a ceramic pour-over dripper. Match the window light. Change nothing else." The picture goes at
+   most 2048 px a side; Oskar lays it back into the full photo.
+10. **Vector only for graphic things.** Logos, line icons, badges, flat illustrations. Never for photos.
+11. **What it cannot do well:** a real object turned 180°, micro-text documents, CAD drawings, ten subjects in one call
+    (stage 2–3 at a time).
+
+### Good and bad, one line each
+- GOOD: "A wide 16:9 candid photograph inside a sunlit bakery. A baker in a flour-dusted denim apron places sourdough
+  loaves on wooden shelves. Morning sun through the front window, dust in the light, chalkboard menu out of focus.
+  Warm earthy tones, no studio light." — BAD: "ultra realistic 8k bakery banner trending award winning".
+- GOOD: "In `client_photo.jpg` keep the person, counter and room exactly as they are. In the painted area replace the
+  loose papers with a ceramic pour-over dripper and a folded linen towel. Match the window light." — BAD: "make the desk
+  clean and add coffee".
+
+---
+
+## CLIENT PHOTOS STAY REAL
+
+Every picture is marked **client** (supplied: uploaded, the brand's own photos and logo) or **generated** (made by a
+model), and a picture made from a client photo stays **client**. The rule follows from what the model does:
+
+- **Upscale only generated pictures.** On a real portrait Upscale changed the eye colour; it was further from the photo
+  than a plain enlargement. A client photo gets the plain enlargement (Img Ops) or Camera Raw.
+- **Edit a client photo only inside a painted area**, never "make the whole photo nicer": a whole-picture edit redraws it.
+- **Light and colour of a client photo: Camera Raw**, not the model. Same result, no redraw, full size, free.
+- **A real place needs a real photo as reference.** Without one the model invents a plausible interior that is not the
+  building (seen on 17 Dec: a school's staircase, convincing and wrong).
+- **Generated people that look real are labelled** as AI-generated on a page (EU rules). Real products shown on a page
+  are checked against the real product before the page ships.
+
+---
+
+## LAYERS ARE WEBSITE MATERIAL
+
+This is the biggest change for the pages we build. A picture split into layers, or edited into states, is the raw material
+of a scroll experience — no video needed, about a tenth of the cost (Ralph's videos, 17 Dec 2026). Think in planes and
+states when you plan a hero or a scroll scene, then ask for the pictures that way:
+
+| What the page does | What you ask Nano Banana 3 for |
+|---|---|
+| **Depth hero**: background, subject, foreground and atmosphere move at different speeds | ONE scene, then `layer-decomposition` naming each plane ("the mountains, the clouds, the woman, the rocks in front"). The plate behind is filled in; nothing is cut out by hand. |
+| **States**: summer ↔ winter, day → night, door open → closed, the jar's contents per variety | the same picture edited (mask or "change only X"): the rest stays pixel-identical, so the page can cross-fade or swap on scroll without a jump |
+| **A thing moves** across the scene | a split (the thing is its own layer, its place behind it filled in); the page moves the layer |
+| **Exploded product**: watch movement, chocolate, a keyboard's parts | split the product photo into its parts, or generate the parts as clear cut-outs from the product photo |
+| **The same object in many sections** (a bottle, branches) | cut it out once (`background: transparent`) and reuse the file |
+| **Logo, icons, badges** | `svg-layering`: words stay words, colours stay editable |
+| **Desktop and phone** | a 16:9 and a 9:16 version of the scene — art-directed, not cropped |
+
+**Naming:** ask for layers by what they are; Oskar names the files (`hero-layer-sky.png` …). Tell WebDev which files are
+planes of one scene and which are states of one picture (the record says `variantOf`).
+
+**The page craft is a skill:** `skills/scroll-craft/` (+ read first: `skills/references/scroll-craft-oskar.md`). It plans
+the journey, the one peak, the devices (scrub, pin, reveal, parallax, count), and verifies by scrolling. It was written
+before Nano Banana 3: its own picture pipeline (kie.ai, Seedream, Kling) is replaced by the table above and Oskar's tools.
+Reach for it when a brief asks for a page that should feel like an experience.
 
 ---
 
@@ -130,6 +226,11 @@ The one prompt-time tip worth repeating here: ALWAYS specify the seamless backgr
 | Giant falcon | Didn't specify scale | "Sultan, natural size, wingspan ~1 meter" |
 | Wrong vibe | Didn't specify what to KEEP | "DO NOT change the setting. Keep traditional cushions, kilim rugs." |
 | Magazine food shot | Said what's on table, not the FEELING | "Hands reaching in. Someone pouring qahwa. A MOMENT, not a still life." |
+| Cut-out has a white box | Wrote "white background" with `background: transparent` | No background words at all: "isolated, no surface, true alpha" |
+| Layer plate is transparent | Set `background: transparent` on a split | Leave `background` unset when splitting |
+| Layers at 1K | No `imageSize` on the split | Always name the size |
+| Replaced layer lands elsewhere | Sent the layer alone | Send the layer AND the whole picture |
+| Client portrait looks different | Upscaled or whole-edited a client photo | Enlarge plainly / Camera Raw / edit inside a painted area only |
 
 ---
 
@@ -186,6 +287,8 @@ Before sending any prompt:
 - [ ] Did I describe the FEELING, not just the objects?
 - [ ] Is scale specified for any focal subjects?
 - [ ] Would another CD understand exactly what I want?
+- [ ] Are `background`, `task`, `mask`, `imageSize`, `thinkingLevel` set beside the prompt, not written in it?
+- [ ] Is a client photo only edited inside a painted area, never upscaled?
 
 ---
 
@@ -230,7 +333,7 @@ The CRITICAL words are "IDENTICAL" repeated for each anatomical feature you care
 Order of operations:
 
 1. **image-ops SLICE** 2×2 → 4 outputs land as B-ROLL with auto-numbered names
-2. **image-ops FORMAT-CONVERT** → PNG with chroma-key add-on ON, eyedropper-pick the white background → 4 alpha-PNGs
+2. **Clear background?** If the sheet was made with `background: transparent`, the slices already carry alpha — skip this step. Otherwise (an old sheet, a client's file): **image-ops FORMAT-CONVERT** → PNG with chroma-key add-on ON, eyedropper-pick the white background → 4 alpha-PNGs
 3. **image-ops CROP** if the slice cells include unwanted margin around individual subjects
 4. **Tag** the keepers (READY for ship; the rejects stay B-ROLL)
 
@@ -268,7 +371,10 @@ Passed separately to the API, NOT in prompt text.
 | 1:1 | Portraits, food, social media |
 | 3:4 | Mobile-first heroes |
 | 4:3 | Menu backgrounds, wide cards |
-| 9:16 | Stories, vertical mobile |
+| 9:16 | Stories, vertical mobile — and the phone version of a desktop hero |
+| 21:9 | Ultra-wide heroes |
+| 2:3 / 3:2 / 4:5 / 5:4 | Print, product, portrait crops |
+| 1:4 / 4:1 / 1:8 / 8:1 | Banners, tall scroll strips |
 
 ---
 

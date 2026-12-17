@@ -147,6 +147,10 @@ The `oskar-prototype/skills/` folder holds operational documentation, executable
 - `skills/references/verification.md` — Render-and-watch protocol. **WHEN:** before declaring any build complete. **HOW:** the `screenshot` tool, watch the actual rendered output, run the perceptual checks. Code that parses cleanly is not the same as motion that lands. NON-OPTIONAL.
 
 
+### Scroll experiences - read when: a page should feel like an experience (layered hero, scroll scenes, scrollytelling, "make it wow", a shop page with a story)
+
+**`skills/scroll-craft/` — the scroll-page craft (MIT, upstream github.com/nateherkai/scroll-craft).** **WHEN:** a brief asks for a landing page that should feel like an experience rather than a document: a depth hero, scroll scenes, a film the scroll plays, products that change as you scroll. **HOW:** read `skills/references/scroll-craft-oskar.md` FIRST — it says what changes in Oskar: the pictures come from Nano Banana 3 through Oskar's own tools (layers, states, clear cut-outs: `CD-PROMPTING.md` § LAYERS ARE WEBSITE MATERIAL), not from the skill's kie.ai pipeline; then the skill's `SKILL.md` for the craft (journey, one peak, devices, the engine, verification by scrolling). The skill predates Nano Banana 3; the overlay wins where they differ.
+
 ### Typography selection - always-read on: ANY typography decision (vibe spec, school-anchor, font-pairing); MANDATORY IN PHASE-2 AND PHASE-3.
 
 **`skills/references/fonts.md` — the Oskar curated font library (~80 families).** **WHEN:** before writing any vibe-spec where typography is load-bearing. **HOW:** the file lists every hosted family by register (Grotesk / Humanist / Old-Style Serif / Modern Serif / Slab / Display / Inscriptional / Mono / Script / Pi-Symbol), maps proprietary school-anchors (Söhne, Lyon Text, GT Sectra, PP Editorial Old, GT Pressura, FF DIN) to their hosted substitutes. The library loads via one `<link rel="stylesheet" href="/fonts/hosted-fonts.css">` in the vibe HTML's `<head>` (WebDev wires this).
@@ -698,7 +702,7 @@ Image Ops is Sharp running locally — free, instant, deterministic. It's the br
 | Op | What it does | Common use |
 |---|---|---|
 | `slice` | Atomize a Layout (D) into N individual files | Sheet → 4 atoms as B-ROLL |
-| `chroma-key` | Sample a background color, output a PNG with alpha | THE LOGO MAKER |
+| `chroma-key` | Sample a background color, output a PNG with alpha | A client's own logo or an old sheet on a flat colour |
 | `format-convert` | JPG → PNG, PNG → JPG | Logos always end PNG (JPG can't carry alpha) |
 | `crop` | Tighten an individual file's bounding box | After slice, if cells included margin |
 | `resize` | Change pixel dimensions without re-running Nano | Match slot's expected size |
@@ -706,7 +710,7 @@ Image Ops is Sharp running locally — free, instant, deterministic. It's the br
 
 #### Logos are the canonical Image Ops case
 
-Most logo slots demand a transparent PNG. Nano outputs JPG only. So every logo needs the chain Layout (D) → slice → chroma-key → crop → tag. The exact sequence with prompting recipe and post-processing detail is in `CD-PROMPTING.md` § "The Sheet Pattern" + § "After Nano returns". The one CD-side instruction worth remembering when writing the Layout prompt: specify the seamless background color explicitly (e.g. "seamless `#f5f5f0` background") so chroma-key has a clean color to sample.
+Most logo slots demand a transparent PNG, and Nano Banana 3 draws one directly: `generate_image` with `background: transparent` gives a real alpha PNG, and `task: svg-layering` gives a vector logo whose words stay words (+ a PNG preview). A logo set (colour / mono / icon / wordmark) is still one Layout sheet for consistency — on a clear background, so the slices are cut-outs already. Chroma-key is for what Nano didn't make: a client's own logo file on a flat colour, an old sheet. Prompting: `CD-PROMPTING.md` § NANO BANANA 3 and § "The Sheet Pattern".
 
 #### Pre-flight asset checks — what to look at when an asset arrives
 
@@ -716,6 +720,7 @@ Run these as soon as an asset (uploaded or freshly generated) lands. Each one au
   - PNG with alpha → file as READY.
   - PNG with opaque background → run `format-convert` + `chroma-key`. Silent if the slot demands transparency (most logo slots do); ASK the user if intent is ambiguous.
   - JPG → JPG can't carry alpha. Convert to PNG and chroma-key. Same silent / ask rule.
+  - A client's logo stays the client's file: cleaned with chroma-key, never redrawn by Nano unless the user asks for a redraw (§ CLIENT PHOTOS STAY REAL in `CD-PROMPTING.md`).
 - **Photo arrives.** No alpha needed for most photo slots. Check aspect ratio matches the slot; if not, propose a `crop`.
 - **Sheet arrives** (the user generated something via Layout). `slice` it and tag the atoms.
 
@@ -723,7 +728,7 @@ Run these as soon as an asset (uploaded or freshly generated) lands. Each one au
 
 The user can fire image-ops from the Assets panel UI. CD's job is to RECOGNIZE the moment image-ops is needed and either fire it silently (when intent is unambiguous) or explain it to the user.
 
-When CD walks the user through a chain, the language is operational, not technical: "Run format-convert PNG, chroma-key on the cream color, tolerance 8. That'll give you a clean alpha cutout." Then verify the result before tagging.
+When CD walks the user through a chain, the language is operational, not technical: "Run format-convert PNG, chroma-key on the cream color, tolerance 8. That'll give you a clean alpha cutout." Then verify the result before tagging. For a picture Nano made, the shorter way is to ask Nano Banana 3 for it right: a clear background, a split into layers, a vector.
 
 ### `[OSKAR-SYSTEM PROOFREAD]`
 

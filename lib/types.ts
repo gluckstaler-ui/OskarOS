@@ -99,6 +99,8 @@ export interface SourceImage {
   preset?: string                 // Preset label used at generation time
   /** Nano Banana 3 layered / vector / PSD / transparency metadata hydrated from LINEAGE.json. */
   nb3?: Nb3Lineage
+  /** Where it comes from (lib/picture-origin.ts): the client's (supplied, or made from the client's) or generated. */
+  origin?: 'client' | 'generated'
 }
 
 // Individual image asset in the pipeline
@@ -174,6 +176,10 @@ export interface GenerationRecord {
   mode: 'generate' | 'edit' | 'compose' | 'layout' | 'brand' | 'video' | 'camera-raw' | 'decompose' | 'upscale' | 'svg'
   /** Nano Banana 3 structured metadata (layers, PSD, editable SVG, background, thinking level). */
   nb3?: Nb3Lineage
+  /** Where the picture comes from (L, 17 Dec 2026): 'client' when any picture it was made from is the client's
+   *  (supplied, or itself made from the client's), else 'generated'. The model may redraw its own pictures, never a
+   *  client's: Upscale only on generated ones (lib/lineage-store.ts originIn). Older records lack it. */
+  origin?: 'client' | 'generated'
   /** Video records only (Image mode → VIDEO / VID → VID). userPrompt and
    *  actualPromptSent hold the tab's whole prompt (with its ✂ cuts). */
   video?: VideoLineage

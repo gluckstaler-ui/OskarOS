@@ -118,6 +118,11 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                     enum: ['mobile', 'tablet', 'desktop'],
                     description: 'Viewport size. Default desktop (1280x800).',
                 },
+                scroll: {
+                    type: 'array',
+                    items: { type: 'number' },
+                    description: 'A scroll page has no single state: positions 0…1 of the page (e.g. [0, 0.2, 0.4, 0.6, 0.8, 1]); each becomes a picture of the window at that position once the scroll motion has settled. Without it: one full-page picture.',
+                },
             },
             required: ['target'],
         },
@@ -455,9 +460,12 @@ export async function callCapabilityTool(name, args, ctx) {
                 sessionId,
                 target,
                 frame: args.frame || 'desktop',
+                ...(Array.isArray(args.scroll) ? { scroll: args.scroll } : {}),
             });
             if (!r.ok)
                 return { text: `screenshot failed: ${r.error}`, isError: true };
+            if (r.body?.savedPaths?.length)
+                return { text: `Screenshots saved (one per scroll position): ${r.body.savedPaths.join(', ')}`, isError: false };
             // Return text payload only — the image content block is opt-in (the MCP
             // SDK lets us return image content blocks but the test harness keeps
             // text-only for simplicity). The caller can inspect the saved file.

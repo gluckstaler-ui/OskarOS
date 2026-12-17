@@ -165,11 +165,13 @@ var CANDIDATE_PATHS = {
     "/Applications/Gemini.app/Contents/Helpers/agy",
     "agy"
   ],
-  // NOTE: the chromium resolver is defined here and READY, but the two Chromium
-  // launchers (lib/thumbnail-generator.ts, app/api/mcp/screenshot/route.ts) are
-  // deliberately NOT yet wired to it — that is WP-128 (split from WP-40).
+  // The browser Scout's captures and the agents' screenshot tool start (lib/screenshot.ts spawnBrowser). On a Mac
+  // Google Chrome first: it plays H.264 (Chromium shows a video's poster, 2 Dec 2026), and Chromium 150 closes the
+  // page on every screenshot on macOS 27 (17 Dec 2026: "Target closed" on Page.captureScreenshot, the tool hung).
+  // On the hub none of these exist: puppeteer's own Chrome is used (spawnBrowser's fallback).
   chromium: [
     process.env.CHROMIUM_BIN,
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/opt/homebrew/bin/chromium",
     "/usr/bin/chromium",
@@ -438,7 +440,7 @@ async function fetchRenderedHtml(rawUrl, hardTimeoutMs = 2e4) {
     }
   }
 }
-async function shootOwnPage(pageUrl, out, viewport, headers) {
+async function shootOwnPage(pageUrl, out, viewport, headers, scroll) {
   let browser = null;
   try {
     browser = await spawnBrowser();
@@ -449,8 +451,21 @@ async function shootOwnPage(pageUrl, out, viewport, headers) {
     await page.waitForNetworkIdle({ idleTime: 500, concurrency: 2, timeout: 1e4 }).catch(() => {
     });
     const status = resp ? resp.status() : 0;
-    if (status < 400) await page.screenshot({ path: out, type: "png", fullPage: true });
-    return { status };
+    if (status >= 400) return { status };
+    if (!scroll?.length) {
+      await page.screenshot({ path: out, type: "png", fullPage: true });
+      return { status };
+    }
+    const shots = [];
+    for (const at of scroll.map((f) => Math.min(1, Math.max(0, f)))) {
+      await page.evaluate((f) => window.scrollTo(0, f * Math.max(0, document.documentElement.scrollHeight - window.innerHeight)), at);
+      await new Promise((r) => setTimeout(r, 900));
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const shot = out.replace(/\.png$/, "") + `-at-${Math.round(at * 100)}.png`;
+      await page.screenshot({ path: shot, type: "png", fullPage: false });
+      shots.push(shot);
+    }
+    return { status, shots };
   } finally {
     if (browser) {
       try {
@@ -963,7 +978,7 @@ async function main() {
   }
   const job = JSON.parse(arg);
   let result;
-  if ("shot" in job) result = await shootOwnPage(job.shot.url, job.shot.out, job.shot.viewport, job.shot.headers);
+  if ("shot" in job) result = await shootOwnPage(job.shot.url, job.shot.out, job.shot.viewport, job.shot.headers, job.shot.scroll);
   else if ("rendered" in job) result = { html: await fetchRenderedHtml(job.rendered) };
   else result = await captureUrl(job.rawUrl, job.ctx);
   (0, import_node_fs.writeFileSync)(job.resultPath, JSON.stringify(result));

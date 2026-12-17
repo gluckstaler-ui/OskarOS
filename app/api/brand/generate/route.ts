@@ -17,7 +17,7 @@ import { findDeliverable, type DeliverableId } from '@/lib/brand-deliverables'
 import { runProofread } from '@/lib/cd-proofread'
 import { runVerdict } from '@/lib/cd-verdict'
 import { logToChat } from '@/lib/chat-logger'
-import { appendLineage, newGenerationId } from '@/lib/lineage-store'
+import { appendLineage, newGenerationId, originOfNew } from '@/lib/lineage-store'
 
 /**
  * POST /api/brand/generate — WP-B4
@@ -203,6 +203,7 @@ export async function POST(req: NextRequest) {
         mode: 'brand' as const,
         description: geminiText || undefined,
         nb3: persisted.nb3,
+        origin: await originOfNew(sessionId, imageRef ? [imageRef] : []),
       }
       await appendLineage(sessionId, record)
       // the answer's other pictures: each its own record (B; extraFiles carry the brand/ prefix)

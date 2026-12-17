@@ -102,3 +102,11 @@ export function newGenerationId(): string {
   const rnd = Math.random().toString(36).slice(2, 7)
   return `gen-${ts}-${rnd}`
 }
+
+/** The origin of a new picture made from `sources` in a session (reads LINEAGE.json). */
+export { originFrom, originIn } from './picture-origin'
+import { originFrom } from './picture-origin'
+
+export async function originOfNew(sessionId: string, sources: string[]): Promise<'client' | 'generated'> {
+  return sources.length ? originFrom(await readLineage(sessionId), sources) : 'generated'
+}

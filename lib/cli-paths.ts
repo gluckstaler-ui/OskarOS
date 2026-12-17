@@ -49,11 +49,13 @@ const CANDIDATE_PATHS: Record<BinaryName, (string | undefined)[]> = {
     '/Applications/Gemini.app/Contents/Helpers/agy',
     'agy',
   ],
-  // NOTE: the chromium resolver is defined here and READY, but the two Chromium
-  // launchers (lib/thumbnail-generator.ts, app/api/mcp/screenshot/route.ts) are
-  // deliberately NOT yet wired to it — that is WP-128 (split from WP-40).
+  // The browser Scout's captures and the agents' screenshot tool start (lib/screenshot.ts spawnBrowser). On a Mac
+  // Google Chrome first: it plays H.264 (Chromium shows a video's poster, 2 Dec 2026), and Chromium 150 closes the
+  // page on every screenshot on macOS 27 (17 Dec 2026: "Target closed" on Page.captureScreenshot, the tool hung).
+  // On the hub none of these exist: puppeteer's own Chrome is used (spawnBrowser's fallback).
   chromium: [
     process.env.CHROMIUM_BIN,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
     '/opt/homebrew/bin/chromium',
     '/usr/bin/chromium',

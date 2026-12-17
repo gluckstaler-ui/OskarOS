@@ -9,7 +9,7 @@ import { refineMaskBuffer } from '@/lib/craft/psd-pack'
 export const runtime = 'nodejs'
 export const maxDuration = 300
 export const dynamic = 'force-dynamic'
-import { appendLineage, newGenerationId } from '@/lib/lineage-store'
+import { appendLineage, newGenerationId, originOfNew } from '@/lib/lineage-store'
 import type { GenerationRecord } from '@/lib/types'
 import { publish } from '@/lib/event-bus'
 import { upsertImageMetadata } from '@/lib/images-md-writer'
@@ -352,6 +352,7 @@ export async function POST(req: NextRequest) {
           mode: lineageMode,
           description: geminiText || undefined,
           nb3: persisted.nb3,
+          origin: await originOfNew(sessionId, sourceFilenames),
         }
         await appendLineage(sessionId, record)
         // the answer's other pictures: each its own record (B)
