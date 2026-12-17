@@ -28,6 +28,7 @@ import {
   resetSection, sectionEdited,
   type CameraRawSettings, type GradeWheel, type MixerTab, type PointCurve, type SliderRow,
 } from '@/lib/craft/camera-raw'
+import { LOOKS } from '@/lib/craft/looks'
 
 const PREVIEW_SIDE = 1200
 const DRAFT_SIDE = 480
@@ -282,6 +283,17 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
         <div className="cr-tools">
           <button className="cr-btn" disabled={phase !== 'ready'} onClick={() => workerRef.current?.postMessage({ type: 'auto', settings: JSON.stringify(settingsRef.current) })} title="Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo">Auto</button>
           <button className="cr-btn" disabled={isIdentity(settings)} onClick={() => setSettings(defaultSettings())}>Reset all</button>
+        </div>
+        {/* H (17 Dec 2026): the looks — the tone presets as slider values (lib/craft/looks.ts); a click sets the sliders */}
+        <div className="cr-looks">
+          <span className="cr-looks-label">Looks</span>
+          {LOOKS.map((l) => {
+            const on = JSON.stringify(nonDefaults(fromJson(l.settings))) === JSON.stringify(nonDefaults(settings))
+            return (
+              <button key={l.name} className={`cr-look${on ? ' on' : ''}`} title={`${l.note}${l.replaces ? ` · was Edit › ${l.replaces}` : ''}`}
+                onClick={() => setSettings(fromJson(l.settings))}>{l.name}</button>
+            )
+          })}
         </div>
         <div className="cr-sections">
           {SECTIONS.map((sec) => {
@@ -651,6 +663,11 @@ const CSS = `
 .cr-tri.left.hot { border-top-color: #3b82f6; } .cr-tri.right.hot { border-top-color: #ef4444; }
 .cr-tri.on { filter: drop-shadow(0 0 2px #fff); }
 .cr-tools { display: flex; gap: 6px; padding: 0 12px 10px; border-bottom: 1px solid var(--border-card); }
+.cr-looks { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 8px 12px 10px; border-bottom: 1px solid var(--border-card); }
+.cr-looks-label { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); margin-right: 4px; }
+.cr-look { height: 22px; padding: 0 9px; border-radius: 11px; border: 1px solid var(--border-card); background: transparent; color: var(--text-muted); font: inherit; font-size: 10px; cursor: pointer; white-space: nowrap; }
+.cr-look:hover { border-color: var(--border-strong); color: var(--text-main); background: var(--hover-overlay); }
+.cr-look.on { border-color: #64748B; background: rgba(100,116,139,0.2); color: var(--text-main); font-weight: 700; }
 .cr-btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border-card); background: transparent; color: var(--text-main); font: inherit; font-size: 9px;
   font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
 .cr-btn:hover:not(:disabled) { border-color: var(--border-strong); background: var(--hover-overlay); }

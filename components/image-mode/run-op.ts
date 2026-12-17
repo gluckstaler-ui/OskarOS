@@ -167,6 +167,10 @@ function buildPayload(input: RunOpInput): { operation: string; params: any } | {
     case 'upscale':
       return { operation: 'upscale', params: { size: state.upscaleSize } }
 
+    case 'match':
+      if (!state.matchReference) return { error: 'pick the photo whose colour to take' }
+      return { operation: 'match-color', params: { reference: state.matchReference, strength: state.matchStrength / 100 } }
+
     case 'format-convert': {
       // Both add-ons are universally available across all output formats
       // (Ralph rev 2026-05-06). The UI surfaces them as opt-in toggles;

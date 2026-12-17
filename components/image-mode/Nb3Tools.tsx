@@ -10,6 +10,7 @@
  *   shown here before the click and enforced by the server.
  */
 
+import { useEffect, useState } from 'react'
 import type { SourceImage } from '@/lib/types'
 import type { ImageOpsState } from './types'
 import { computeProposedFilename } from './proposed-filename'
@@ -128,4 +129,49 @@ const noteStyle: React.CSSProperties = { fontSize: 9, color: 'var(--text-dim)', 
 const readoutStyle: React.CSSProperties = { fontSize: 11, color: 'var(--text-main)', fontFamily: 'JetBrains Mono, var(--font-mono), monospace', marginTop: 'auto' }
 const fileStyle: React.CSSProperties = {
   fontSize: 9, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, var(--font-mono), monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+}
+
+export const MATCH_ACCENT = '#64748B' // slate, Camera Raw's: a colour correction, no model
+
+/** MATCH (H, 17 Dec 2026): this photo takes the colour of another (a page's hero) — lib/craft/match-color.ts. */
+export function MatchBody({ state, patch, natural, sourceFilename, image, sessionId }: BodyProps & { sessionId: string }) {
+  const preview = computeProposedFilename(sourceFilename, state)
+  const [pictures, setPictures] = useState<string[]>([])
+  useEffect(() => {
+    let gone = false
+    fetch(`/api/sessions/${encodeURIComponent(sessionId)}/images`).then((r) => r.json()).then((j) => {
+      if (!gone) setPictures((j.images || []).map((i: { filename: string }) => i.filename).filter((f: string) => f !== image.filename && !/\.svg$/i.test(f)))
+    }).catch(() => {})
+    return () => { gone = true }
+  }, [sessionId, image.filename])
+  return (
+    <>
+      <div style={leftCol}>
+        <label style={labelStyle} htmlFor="match-reference">Take the colour of</label>
+        <select id="match-reference" value={state.matchReference} onChange={(e) => patch({ matchReference: e.target.value })} style={inputStyle}>
+          <option value="">— the hero photo —</option>
+          {pictures.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+        <label style={{ ...labelStyle, marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+          Strength
+          <input type="range" min={10} max={100} value={state.matchStrength} onChange={(e) => patch({ matchStrength: Number(e.target.value) })} style={{ flex: 1, accentColor: MATCH_ACCENT }} aria-label="Strength" />
+          <span style={{ width: 34, textAlign: 'right' }}>{state.matchStrength} %</span>
+        </label>
+        <div style={readoutStyle}>
+          <span style={{ color: 'var(--text-muted)' }}>keeps its own pixels</span>{' '}
+          <strong>{natural.naturalW}×{natural.naturalH}</strong>
+        </div>
+      </div>
+      <div style={rightCol}>
+        <div style={noteStyle}>
+          One look for a page: this photo takes the colour of the hero photo — its light and colour balance, measured
+          and put on this one. Local and instant, no model: the photo stays itself, only its colour moves.
+        </div>
+        {state.matchReference && (
+          <img src={`/${sessionId}/${state.matchReference}`} alt={state.matchReference} style={{ width: 96, height: 64, objectFit: 'cover', borderRadius: 4, marginTop: 8 }} />
+        )}
+        {preview && <div style={fileStyle} title={preview.summary}>{preview.summary}</div>}
+      </div>
+    </>
+  )
 }

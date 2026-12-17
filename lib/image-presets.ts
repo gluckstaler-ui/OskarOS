@@ -303,31 +303,9 @@ const EDIT_LAYERS_PREP: PresetCategory = {
   ],
 }
 
-const EDIT_FILTERS: PresetCategory = {
-  label: 'Filters',
-  presets: [
-    {
-      kind: 'edit',
-      label: 'Vibrant',
-      editFn: (d) => `Make this image more vibrant and saturated. Increase the intensity of all colors. Brighter, more lively, punchier.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Brighten',
-      editFn: (d) => `Brighten the overall image and increase the exposure. Make shadows clearer and highlights brighter. Fix any underexposure.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Dramatic Contrast',
-      editFn: (d) => `Increase the contrast and make the lighting more dramatic. Deepen shadows, brighten highlights. Punchy, defined separation between light and dark.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Vintage Film',
-      editFn: (d) => `Apply a vintage film grain and warm sepia-amber tone. Nostalgic, historical feel. Visible grain texture, soft vignetting at edges. Kodachrome warmth.\n\n${d}`,
-    },
-  ],
-}
+// Edit › Filters (Vibrant, Brighten, Dramatic Contrast, Vintage Film) and Edit › Color Grade are Camera Raw looks
+// now (H, Nano Banana 3 plan, 17 Dec 2026, lib/craft/looks.ts): slider values on the photo's own pixels, instant and
+// free, where these sent the photo to the image model for 20 to 60 s and got a redrawn picture back.
 
 const EDIT_OBJECT: PresetCategory = {
   label: 'Object Edits',
@@ -436,11 +414,6 @@ const EDIT_ADVANCED: PresetCategory = {
       kind: 'edit',
       label: 'Aerial View',
       editFn: (d) => `Transform to dramatic aerial perspective. Reveal full spatial layout, surroundings, and scale from a drone vantage point.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Color Grade',
-      editFn: (d) => `Apply cinematic color grading. Teal shadows, warm highlights, lifted blacks, controlled contrast. The look of a high-end commercial or film still.\n\n${d}`,
     },
     {
       kind: 'edit',
@@ -909,7 +882,7 @@ ${brandDataBlock(b)}`,
 const PRESETS_BY_MODE: Record<string, PresetCategory[]> = {
   view: [],
   generate: [GENERATE_WEB_READY, GENERATE_FUNCTIONAL, GENERATE_CREATIVE],
-  edit: [EDIT_LAYERS_PREP, EDIT_FILTERS, EDIT_OBJECT, EDIT_ART_DIRECTION, EDIT_ADVANCED],
+  edit: [EDIT_LAYERS_PREP, EDIT_OBJECT, EDIT_ART_DIRECTION, EDIT_ADVANCED],
   compose: [COMPOSE_PRESETS],
   layout: [LAYOUT_PRESETS],
   brand: [BRAND_PRESETS],

@@ -24,6 +24,8 @@ import { defringeImage, packLayersToPsd } from './craft/psd-pack'
 import { cutOut, enlargePlainly, pickMask, upscaleWithModel } from './nb3-actions'
 import { runLayersAction, type LayersAction, type LayersResult } from './layers'
 import { fromJson, nonDefaults } from './craft/camera-raw'
+import { LOOKS, lookByName } from './craft/looks'
+import { matchColor } from './craft/match-color'
 import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 
 /**
@@ -99,13 +101,19 @@ export type ImageOp =
    * (`-cr-2`, … when taken), never over it; `replace` names an earlier Camera Raw save of this photo to
    * render again (a re-edit), which keeps its name and its lineage record.
    */
-  | { operation: 'camera-raw'; params: { settings: object; replace?: string } }
+  | { operation: 'camera-raw'; params: { settings?: object; look?: string; replace?: string } }
   /**
    * layers (G, 17 Dec 2026): the Layers subtab's actions on a layered picture (lib/layers.ts) — state, set (names,
    * order, eye, move, fade), merge, duplicate, extract (save as picture), flatten, psd (written now), web (WebP per
    * layer + its place), name (the text model), edit (the picked layers, by Nano Banana 3), add (a new thing as a layer).
    */
   | { operation: 'layers'; params: LayersAction }
+  /**
+   * match-color (H, 17 Dec 2026): one look for a set — the photo (and `targets`, the rest of a page's photos) takes
+   * the colour of `reference` (a hero photo): Lab statistics transfer at `strength` (0–1, default 0.8), the photos'
+   * own pixels. Writes `<stem>-matched.<ext>` beside each.
+   */
+  | { operation: 'match-color'; params: { reference: string; strength?: number; targets?: string[]; outputName?: string } }
   /**
    * pack-psd (Nano Banana 3 + PhotoCraft craft-psd): pack one or more session images/layers
    * (bottom-to-top) into a Photoshop `.psd` with RLE compression, Unicode layer names, and a real
@@ -669,7 +677,10 @@ export async function runImageOp(
 
       case 'camera-raw': {
         const sessionId = basename(sessionDir)
-        const settings = fromJson(op.params?.settings)
+        // a look (H, lib/craft/looks.ts) is a set of slider values; `settings` given with it win over the look's
+        const look = op.params?.look ? lookByName(String(op.params.look)) : undefined
+        if (op.params?.look && !look) return { ok: false, error: `no look "${op.params.look}" (looks: ${LOOKS.map((l) => l.name).join(', ')})`, outputs: [] }
+        const settings = fromJson({ ...(look?.settings || {}), ...((op.params?.settings as object) || {}) })
         const replace = op.params?.replace ? String(op.params.replace) : undefined
         const lineage = await readLineage(sessionId)
         const earlier = replace ? lineage.find((r) => r.mode === 'camera-raw' && r.resultImage === replace) : undefined
@@ -769,6 +780,29 @@ export async function runImageOp(
           origin: originFrom(await readLineage(sessionId), [filename]), // the original's pixels: its origin
         }))
         return { ok: true, outputs: [out] }
+      }
+
+      case 'match-color': {
+        const sessionId = basename(sessionDir)
+        const refPath = op.params?.reference ? at(op.params.reference) : null
+        if (!refPath || !existsSync(refPath)) return { ok: false, error: `reference not found: ${op.params?.reference}`, outputs: [] }
+        const files = [filename, ...(op.params?.targets || []).filter((t) => t && t !== filename)]
+        const outs: string[] = []
+        for (const f of files) {
+          const src = at(f)
+          if (!existsSync(src)) return { ok: false, error: `not found: ${f}`, outputs: outs }
+          const out = f === filename && op.params?.outputName ? op.params.outputName : resolveOutputName(f, 'matched', {})
+          await matchColor(src, refPath, at(out), op.params?.strength ?? 0.8)
+          await appendImagesMdEntry(sessionDir, out, `colour of ${op.params.reference} put on ${f} (strength ${op.params?.strength ?? 0.8})`, 'match-color', tag)
+          await withSessionLock(sessionId, async () => appendLineageLocked(sessionId, {
+            id: newGenerationId(), parentImage: f, sourceImages: [f, op.params.reference], preset: 'Match Color',
+            userPrompt: `match ${op.params.reference}`, actualPromptSent: '', resultImage: out,
+            timestamp: new Date().toISOString(), mode: 'edit',
+            origin: originFrom(await readLineage(sessionId), [f]), // the photo's own pixels, only their colour moved
+          }))
+          outs.push(out)
+        }
+        return { ok: true, outputs: outs }
       }
 
       case 'layers': {

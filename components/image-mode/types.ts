@@ -7,7 +7,7 @@
  * by both surfaces — no two-way relay, no eventual-consistency drift.
  */
 
-export type ImageOpsTool = 'crop' | 'slice' | 'resize' | 'rotate-mirror' | 'format-convert' | 'cutout' | 'upscale'
+export type ImageOpsTool = 'crop' | 'slice' | 'resize' | 'rotate-mirror' | 'format-convert' | 'cutout' | 'upscale' | 'match'
 
 /**
  * The five transform choices of the ROTATE tool (Ralph 2026-07-16).
@@ -130,6 +130,10 @@ export interface ImageOpsState {
   /** What to keep; empty = the main subject. */
   cutoutSubject: string
   upscaleSize: '2K' | '4K' | '8K'
+  // ── MATCH (H, 17 Dec 2026: lib/craft/match-color.ts) — the colour of a hero photo onto this one ─────────
+  matchReference: string
+  /** 0–100. */
+  matchStrength: number
 
   // ── FOOTER ──────────────────────────────────────────────────────────────
   tagChip: ImageOpsTagChip
@@ -173,6 +177,8 @@ export function makeInitialImageOpsState(): ImageOpsState {
     // demote to TRASH from the chip row.
     cutoutSubject: '',
     upscaleSize: '4K',
+    matchReference: '',
+    matchStrength: 80,
     tagChip: 'B-ROLL',
   }
 }

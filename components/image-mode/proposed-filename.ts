@@ -141,6 +141,11 @@ export function computeProposedFilename(
       return { summary: `→ ${bareName}`, bareName }
     }
 
+    case 'match': {
+      const bareName = resolveSingle(source, 'matched', {})
+      return { summary: `→ ${bareName}`, bareName }
+    }
+
     case 'upscale': {
       // a generated picture comes back in the model's format (usually JPEG); the name's stem is what counts
       const bareName = resolveSingle(source, `up-${state.upscaleSize.toLowerCase()}`, {})

@@ -331,7 +331,8 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'pick-mask ({subject} or {from: a cut-out/layer file}, grow? — writes masks/<picture>-<subject>.png: white where the thing is; pass it as generate_image\'s mask to edit only there. The result is a STATE of the picture), ' +
             'layers ({action, …} on a layered picture — filename is its flat picture: "state" lists the layers (name, file, eye, move, fade); "set" {layers} writes names, order, hidden, dx/dy, opacity and rewrites the flat picture; ' +
             '"merge" {indices}; "duplicate" {index}; "extract" {indices} saves the pick as its own picture; "flatten"; "psd" writes the Photoshop file now; "web" writes a WebP per layer cut to what it holds + its x/y/w/h in the frame (a scroll page moves them); ' +
-            '"name" lets the text model name them; "edit" {indices, prompt} changes ONLY the picked layers with Nano Banana 3, the rest untouched; "add" {prompt} adds a new thing as its own layer. Split a picture first with generate_image task "layer-decomposition"). ' +
+            '"name" lets the text model name them; "edit" {indices, prompt} changes ONLY the picked layers with Nano Banana 3, the rest untouched; "add" {prompt} adds a new thing as its own layer. Split a picture first with generate_image task "layer-decomposition"), ' +
+            'match-color ({reference: the hero photo, targets?: [the page\'s other photos], strength? 0–1 = 0.8} — one look for a set: each photo takes the reference\'s colour, its own pixels, no model; writes <stem>-matched.<ext>). ' +
             'New files are appended to IMAGES.md as B-ROLL for your evaluation. ' +
             'CAUTION rotate/mirror: overwrite DEFAULTS TO TRUE; pass overwrite:false or outputName to fork.',
         inputSchema: {
@@ -343,7 +344,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                 },
                 operation: {
                     type: 'string',
-                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale', 'pick-mask', 'layers'],
+                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale', 'pick-mask', 'layers', 'match-color'],
                 },
                 params: {
                     type: 'object',
@@ -381,15 +382,18 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'gradeHighlights/gradeGlobal ({hue 0–360, sat 0–100, lum −100…100}), gradeBlending, gradeBalance; ' +
             'sharpenAmount (0–150), sharpenRadius (0.5–3), noiseLuminance, noiseColor; vignetteAmount (−100…100), ' +
             'grainAmount; shadowTint, calibrationHue/calibrationSat ([r,g,b]). Read image_inspect first; ' +
-            'pass `replace` (a -cr file of this photo) to render that one again with new settings.',
+            'pass `replace` (a -cr file of this photo) to render that one again with new settings. ' +
+            '`look` applies a saved look by name — Vibrant, Brighten, Dramatic Contrast, Vintage Film, Golden Hour Warmth, Color Grade ' +
+            '(lib/craft/looks.ts: the tone presets, local, the photo\'s own pixels); `settings` given with it win over the look\'s.',
         inputSchema: {
             type: 'object',
             properties: {
                 filename: { type: 'string', description: 'The original photo in the session folder (for a re-grade: the photo the -cr file was made from).' },
                 settings: { type: 'object', description: "craft-develop's Camera Raw settings (camelCase), only the controls you change." },
+                look: { type: 'string', description: 'A saved look by name: Vibrant, Brighten, Dramatic Contrast, Vintage Film, Golden Hour Warmth, Color Grade.' },
                 replace: { type: 'string', description: 'Optional: an earlier Camera Raw save of this photo to update instead of writing a new file.' },
             },
-            required: ['filename', 'settings'],
+            required: ['filename'],
         },
     },
     // ── Tier B: vibe_diff ────────────────────────────────────────────────
@@ -635,10 +639,10 @@ export async function callCapabilityTool(name, args, ctx) {
         }
         case 'image_camera_raw': {
             const filename = String(args.filename || '').trim();
-            if (!filename || !args.settings || typeof args.settings !== 'object') {
-                return { text: 'Error: filename + settings required', isError: true };
+            if (!filename || ((!args.settings || typeof args.settings !== 'object') && !args.look)) {
+                return { text: 'Error: filename + settings (or a look) required', isError: true };
             }
-            const r = await postJson('/api/mcp/image-ops', { sessionId, filename, operation: 'camera-raw', params: { settings: args.settings, replace: args.replace } });
+            const r = await postJson('/api/mcp/image-ops', { sessionId, filename, operation: 'camera-raw', params: { settings: args.settings, look: args.look, replace: args.replace } });
             if (!r.ok)
                 return { text: `image_camera_raw failed: ${r.error}`, isError: true };
             if (!r.body?.ok)
