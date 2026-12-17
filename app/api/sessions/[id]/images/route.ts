@@ -11,7 +11,8 @@ import path from 'path'
  * Sorted newest-first by mtime.
  */
 
-const IMAGE_EXT = /\.(jpg|jpeg|png|webp|gif)$/i
+// .svg too: a logo is picked for its slot as the vector file (F, 17 Dec 2026)
+const IMAGE_EXT = /\.(jpg|jpeg|png|webp|gif|svg)$/i
 
 export async function GET(
   _req: NextRequest,

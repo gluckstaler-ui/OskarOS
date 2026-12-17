@@ -10,8 +10,10 @@
 //   design_audit    FigCraft's design audit of the copy
 //   canvas_open     the user's open canvas loads a page (or the design system) in place
 // ============================================================================
-import { existsSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { svgFontFaces } from '../svg-fonts'
 import { resolveInside, resolveSessionDir, resolveSessionFile } from '../session-paths'
 import { publish } from '../event-bus'
 import { openWorkingCopy, runWorker, workingCopyPath } from './open'
@@ -139,6 +141,16 @@ export async function canvasPlaceImage(
   const cleanImg = String(opts.imageFile || '').trim().replace(/^\/+/, '')
   const imagePath = resolveInside(dir, cleanImg)
   if (!imagePath || !existsSync(imagePath)) throw new Error(`Session image not found: ${opts.imageFile}`)
+  // an SVG comes in as vector layers (craft/design place_image); the fonts written into it (lib/svg-fonts.ts) go to
+  // figma/fonts/ first, so its text is set in its own face on the canvas — the worker loads that folder (F, 17 Dec 2026)
+  if (/\.svg$/i.test(imagePath)) {
+    const fontDir = join(dirname(copy), 'fonts')
+    for (const f of svgFontFaces(readFileSync(imagePath, 'utf8'))) {
+      if (f.ext !== 'ttf' && f.ext !== 'otf') continue
+      const name = `${f.family.replace(/[^A-Za-z0-9]+/g, '-')}-${createHash('sha256').update(f.bytes).digest('hex').slice(0, 12)}.${f.ext}`
+      if (!existsSync(join(fontDir, name))) { mkdirSync(fontDir, { recursive: true }); writeFileSync(join(fontDir, name), f.bytes) }
+    }
+  }
   const res = await runWorker<Record<string, unknown>>({
     mode: 'place_image',
     copy,

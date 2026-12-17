@@ -4,6 +4,7 @@
  *   • Editable Layered SVG (`SVG_LAYERING`): saves `<base>.svg` + `<base>.png` preview
  *   • Raster Layer Decomposition: saves `<base>-layer-1..N.png` + composited `<base>.png` + PhotoCraft `<base>.psd`
  */
+import { inlineSvgFonts } from './svg-fonts'
 import { access, writeFile } from 'fs/promises'
 import path from 'path'
 import sharp from 'sharp'
@@ -88,7 +89,10 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
   // ── Case 1: Editable Layered SVG (`SVG_LAYERING`) ─────────────────────────
   if (svgPart) {
     const { stem, filename: svgName } = await uniqueStem(outputDir, baseName, 'svg')
-    const svgBuf = decodeDataUrl(svgPart.dataUrl)
+    // its web fonts written into the file: an SVG shown as <img> loads nothing external (lib/svg-fonts.ts)
+    const { svg: selfContained, inlined } = await inlineSvgFonts(decodeDataUrl(svgPart.dataUrl).toString('utf8'))
+    if (inlined.length) console.log(`[nb3] ${svgName}: fonts written in from ${inlined.join(', ')}`)
+    const svgBuf = Buffer.from(selfContained, 'utf8')
     await writeFile(path.join(outputDir, svgName), svgBuf)
     createdFiles.push(rel(svgName))
 

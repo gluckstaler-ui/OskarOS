@@ -161,7 +161,12 @@ own tests and Google's pages say otherwise. The Five Commandments above still ho
 9. **Painted area (mask):** say what goes INTO the white and that the rest stays: "In the painted area on the counter,
    replace the papers with a ceramic pour-over dripper. Match the window light. Change nothing else." The picture goes at
    most 2048 px a side; Oskar lays it back into the full photo.
-10. **Vector only for graphic things.** Logos, line icons, badges, flat illustrations. Never for photos.
+10. **Vector only for graphic things.** Logos, line icons, badges, flat illustrations. Never for photos. End the prompt
+    with "Vectors only: no embedded raster picture, no background layer — the background stays transparent": asked for a
+    "plain background", it drew one as a 1.7 MB JPEG inside the SVG (17 Dec 2026). Oskar writes the logo's web font into
+    the file (an SVG shown as `<img>` loads nothing external). On a page the logo goes in as the **`.svg`** (the result's
+    `svgFile`): name that file in the IMAGES.md entry for the slot. `canvas_place_image` with the `.svg` puts it on the
+    canvas as vector layers, its wordmark as live text in its own font.
 11. **What it cannot do well:** a real object turned 180°, micro-text documents, CAD drawings, ten subjects in one call
     (stage 2–3 at a time).
 

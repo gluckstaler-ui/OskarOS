@@ -365,6 +365,22 @@ pub fn place_image(handle: u32, bytes: &[u8], name: &str, options_json: &str) ->
     } else {
         serde_json::from_str(options_json).map_err(err)?
     };
+    // An SVG (a logo, F of the Nano Banana 3 plan, 17 Dec 2026) comes in as vector layers through FigCraft's SVG
+    // reader — the same one a page's inline SVGs go through — into the target frame, or onto the page, at x/y.
+    if name.to_ascii_lowercase().ends_with(".svg") {
+        let x = opts.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let y = opts.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let target = opts.get("target").and_then(|v| v.as_u64());
+        return with(handle, |s| {
+            let parent = match target {
+                Some(t) => NodeId(t),
+                None => s.page().map_err(err)?,
+            };
+            let doc = s.doc_mut().map_err(err)?;
+            let im = figcraft_svg::import_svg_with_notes(doc, bytes, parent, x, y, name).map_err(err)?;
+            Ok(json!({"action": "svg.import", "parent": parent.0, "frame": im.frame.0, "notes": im.notes}).to_string())
+        });
+    }
     let data = b64(bytes);
     with(handle, |s| {
         if let Some(target) = opts.get("target").and_then(|v| v.as_u64()) {

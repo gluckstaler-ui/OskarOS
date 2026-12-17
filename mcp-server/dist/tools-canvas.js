@@ -90,7 +90,8 @@ export const CANVAS_TOOL_DEFINITIONS = [
     {
         name: 'canvas_place_image',
         description: 'Place or swap a session image (e.g. "hero-night.jpg", "dallah.jpg") directly onto a FigCraft canvas layer — by node `target` ID, CSS `selector`, ' +
-            'or centered on the page — save atomically, and live-reload Ralph\'s open canvas. Replaces existing image fill cleanly when targeting an image layer.',
+            'or centered on the page — save atomically, and live-reload Ralph\'s open canvas. Replaces existing image fill cleanly when targeting an image layer. ' +
+            'An .svg (a logo\'s svgFile) comes in as vector layers instead — named groups, paths, its wordmark as live text in the font written into the file — into the target frame or onto the page at x/y.',
         inputSchema: {
             type: 'object',
             properties: {

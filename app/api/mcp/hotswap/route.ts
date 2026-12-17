@@ -42,7 +42,8 @@ function resolveSlotImage(imagesMd: string, slot: string): string | null {
     if (!filenameMatch) continue
     const filename = filenameMatch[1].trim()
     // Skip prompt-ID headers (img-NNN); only consider real image filenames.
-    if (!/\.(jpg|jpeg|png|webp|gif|avif)$/i.test(filename)) continue
+    // .svg too: a logo goes into its slot as the vector file (F, 17 Dec 2026)
+    if (!/\.(jpg|jpeg|png|webp|gif|avif|svg)$/i.test(filename)) continue
     const blockSlot = block.match(slotRe)?.[1]?.trim().toLowerCase()
     if (!blockSlot || !blockSlot.includes(slot.toLowerCase())) continue
     const blockStatus = (block.match(statusRe)?.[1] || '').toLowerCase()

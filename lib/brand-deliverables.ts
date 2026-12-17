@@ -99,6 +99,11 @@ Each quadrant labeled in small ${b.fontBody || '(secondary font)'} caps beneath.
 - No Lorem Ipsum. No invented taglines. Only the business name appears in the wordmark.
 - Pure background (white or the declared secondary color), no photo textures.
 
+# THE SVG
+- Vectors only: every mark, letter and rule as paths or live <text>; no embedded raster picture anywhere in the file.
+- Each quadrant its own named group: <g id="primary">, <g id="monochrome">, <g id="icon">, <g id="wordmark">.
+- The background one plain <rect>, in its own group <g id="background">, so it can be switched off.
+
 ${imageReferenceBlock(imageRef)}`,
     ]),
 }

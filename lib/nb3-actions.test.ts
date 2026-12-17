@@ -55,3 +55,18 @@ describe('membraneCorrection (J: laying an edit back seamlessly)', () => {
       expect(corr[(y * box.width + x) * 3 + c]).toBeCloseTo(-20, 0)
   })
 })
+
+describe('svgFontFaces (F: the fonts written into a logo)', () => {
+  it('reads family, weight and the font bytes out of each @font-face with a data: source', async () => {
+    const { svgFontFaces } = await import('./svg-fonts')
+    const ttf = Buffer.from('true type bytes')
+    const svg = `<svg><defs><style>/* latin */
+@font-face { font-family: 'Jost'; font-style: normal; font-weight: 600; src: url(data:font/ttf;base64,${ttf.toString('base64')}) format('truetype'); }
+@font-face { font-family: 'Other'; src: url(https://example.com/x.ttf); }
+</style></defs></svg>`
+    const faces = svgFontFaces(svg)
+    expect(faces).toHaveLength(1)
+    expect(faces[0]).toMatchObject({ family: 'Jost', weight: '600', style: 'normal', ext: 'ttf' })
+    expect(faces[0].bytes.equals(ttf)).toBe(true)
+  })
+})
