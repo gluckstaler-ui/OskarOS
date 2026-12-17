@@ -164,6 +164,11 @@ const addPrompt = (instruction: string) =>
 
 export async function runLayersAction(sessionDir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
   const sessionId = basename(sessionDir)
+  if (a.action === 'state') {
+    // a flat picture is a normal answer: no layers (the Layers subtab offers to split it)
+    const has = (await readLineage(sessionId)).some((r) => r.resultImage === picture && (r.nb3?.layerState?.length || r.nb3?.layers?.length))
+    if (!has) { const m = await sharp(join(sessionDir, picture)).metadata(); return { layers: [], files: [], width: m.width || 0, height: m.height || 0 } }
+  }
   const prev = await layeredRecord(sessionId, picture)
   let layers = stateOf(prev)
   const meta = await sharp(join(sessionDir, layers[0].file)).metadata()

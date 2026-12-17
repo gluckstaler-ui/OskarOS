@@ -15,8 +15,8 @@
  * - Upload tile + drop zone at the top.
  */
 
-import { memo, useRef, useState, useMemo } from 'react'
-import { SourceImage } from '@/lib/types'
+import { Fragment, memo, useRef, useState, useMemo } from 'react'
+import type { LayerState, SourceImage } from '@/lib/types'
 import { PdfTilePreview } from '@/components/PdfTilePreview'
 
 type CurationFilter = 'STAR' | 'B-ROLL' | 'TRASH' | 'HERO' | 'USED'
@@ -39,6 +39,8 @@ export interface AssetGridProps {
 
 function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap = {}, onDelete, onReplaceAll, onUpload }: AssetGridProps) {
   const cleanName = (filename: string) => filename.replace(/^\d+-/, '')
+  // a layered picture's flat file is rewritten in place when a layer changes: its tile asks again when the state changes
+  const layerStamp = (ls: LayerState[]) => { let h = 5381; for (const c of JSON.stringify(ls)) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return h.toString(36) }
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Curation-tag filter (Ralph 2026-05-05). Each chip is a toggle; multiple
@@ -46,6 +48,8 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
   // (default) = show everything EXCEPT TRASH (trashed assets hidden by
   // default — flip the TRASH chip on to see them).
   const [activeFilters, setActiveFilters] = useState<Set<CurationFilter>>(() => new Set())
+  // G (17 Dec 2026): layered pictures whose layers are open under their tile
+  const [openLayers, setOpenLayers] = useState<Set<string>>(() => new Set())
 
   const toggleFilter = (f: CurationFilter) => {
     setActiveFilters((prev) => {
@@ -389,12 +393,11 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
           const isSvg = /\.svg($|\?)/i.test(img.path || img.filename || '')
           const hasAlphaBg = isSvg || img.nb3?.background === 'transparent'
           const nb3Badges: Array<{ label: string; color: string }> = []
-          if (img.nb3?.psdFile) {
-            nb3Badges.push({
-              label: img.nb3.layers?.length ? `PSD·${img.nb3.layers.length}L` : 'PSD',
-              color: '#0EA5E9',
-            })
-          }
+          // a layered picture shows its count (a button, below), no PSD badge: the Photoshop file is written on Download
+          const tileLayers: LayerState[] = img.nb3?.layerState?.length
+            ? img.nb3.layerState
+            : (img.nb3?.layers || []).map((file, i) => ({ file, name: i === 0 ? 'Background' : `Layer ${i + 1}` }))
+          const layersOpen = openLayers.has(img.id)
           if (img.nb3?.svgFile || isSvg) {
             nb3Badges.push({ label: 'SVG', color: '#8B5CF6' })
           }
@@ -408,8 +411,8 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
           const isVideo = /\.(mp4|webm|mov)($|\?)/i.test(img.path || img.filename || '')
 
           return (
+            <Fragment key={img.id}>
             <div
-              key={img.id}
               onClick={() => onSelect(img)}
               style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 2 }}
             >
@@ -483,7 +486,7 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
                   </>
                 )}
                 {!isPdf && !isVideo && <img
-                  src={img.path}
+                  src={tileLayers.length ? `${img.path}${img.path.includes('?') ? '&' : '?'}v=${layerStamp(tileLayers)}` : img.path}
                   alt={img.filename}
                   loading="lazy"
                   decoding="async"
@@ -655,6 +658,26 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
                     ))}
                   </div>
                 )}
+                {/* G: the layer count — a click opens the named layers under the tile */}
+                {tileLayers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setOpenLayers((o) => { const n = new Set(o); if (n.has(img.id)) n.delete(img.id); else n.add(img.id); return n })
+                    }}
+                    title={layersOpen ? 'Close the layers' : `${tileLayers.length} layers: open them here`}
+                    aria-label={`${tileLayers.length} layers`}
+                    style={{
+                      position: 'absolute', top: 3, left: 3, height: 16, padding: '0 5px', borderRadius: 4,
+                      border: 'none', background: layersOpen ? '#F97316' : 'rgba(0,0,0,0.65)', color: '#fff',
+                      fontSize: 9, fontWeight: 700, fontFamily: 'var(--font-mono, monospace)', cursor: 'pointer',
+                      display: 'inline-flex', alignItems: 'center', gap: 2, lineHeight: 1,
+                    }}
+                  >
+                    {tileLayers.length} {layersOpen ? '▾' : '▸'}
+                  </button>
+                )}
                 {/* WP-11A: Delete button — visible on hover via CSS class */}
                 {onDelete && (
                   <button
@@ -740,6 +763,30 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
                 {cleanName(img.filename)}
               </div>
             </div>
+            {layersOpen && (
+              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', minHeight: 92, padding: '4px 2px 6px', borderLeft: '2px solid #F97316', paddingLeft: 8 }}>{/* a scrolling grid cell takes no height of its own: minHeight */}
+                {[...tileLayers.keys()].reverse().map((i) => {
+                  const l = tileLayers[i]
+                  const dir = img.path.slice(0, img.path.lastIndexOf('/') + 1)
+                  const layerImg: SourceImage = {
+                    id: `${img.id}::${l.file}`, filename: l.file, path: `${dir}${l.file.split('/').pop()}`,
+                    uploadedAt: img.uploadedAt, origin: img.origin, parentImage: img.filename, isGenerated: img.isGenerated,
+                    nb3: { background: i === 0 ? undefined : 'transparent' },
+                  }
+                  const sel = layerImg.id === selectedImageId
+                  return (
+                    <div key={layerImg.id} onClick={() => onSelect(layerImg)} title={`${l.name} — a layer of ${img.filename}: click to use it like any picture`}
+                      style={{ width: 64, flexShrink: 0, cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <div style={{ width: 64, height: 64, borderRadius: 8, overflow: 'hidden', border: `2px solid ${sel ? '#10B981' : 'transparent'}`, backgroundColor: '#e5e7eb', backgroundImage: 'linear-gradient(45deg, rgba(15,23,42,0.14) 25%, transparent 25%),linear-gradient(-45deg, rgba(15,23,42,0.14) 25%, transparent 25%),linear-gradient(45deg, transparent 75%, rgba(15,23,42,0.14) 75%),linear-gradient(-45deg, transparent 75%, rgba(15,23,42,0.14) 75%)', backgroundSize: '8px 8px', backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0px' }}>
+                        <img src={layerImg.path} alt={l.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: i === 0 ? 'cover' : 'contain', display: 'block', opacity: l.hidden ? 0.4 : 1 }} />
+                      </div>
+                      <span style={{ fontSize: 8, color: sel ? '#10B981' : 'var(--text-dim)', textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.name}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            </Fragment>
           )
         })}
       </div>

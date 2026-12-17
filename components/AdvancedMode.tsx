@@ -53,6 +53,8 @@ import { PreviewSplitView } from './image-mode/PreviewSplitView'
 import { type ImageOpsState, makeInitialImageOpsState } from './image-mode/types'
 import type { ConversationMessage } from '@/lib/types'
 import { findPreset as findPresetByLabel } from '@/lib/image-presets'
+import { useLayers } from './image-mode/layers/useLayers'
+import { LayerCanvas, LayerPrompt, LayerStack, LAYERS_ACCENT } from './image-mode/layers/LayersPanels'
 import type { Preset, ComposeData, LayoutData } from '@/lib/image-presets'
 import { brandDataFromVibe, type BrandData } from '@/lib/brand-data'
 import { resolvePrompt, type PromptSource } from '@/lib/image-prompt-resolver'
@@ -71,7 +73,7 @@ import {
 // Types
 // ============================================================================
 
-export type AdvancedTab = 'view' | 'generate' | 'edit' | 'camera-raw' | 'compose' | 'layout' | 'brand' | 'image-ops' | 'video' | 'vid2vid'
+export type AdvancedTab = 'view' | 'generate' | 'edit' | 'layers' | 'camera-raw' | 'compose' | 'layout' | 'brand' | 'image-ops' | 'video' | 'vid2vid'
 
 /** Compose staging: scene image + ordered subject images. */
 export interface ComposeStaging {
@@ -171,6 +173,9 @@ const TABS: { id: AdvancedTab; label: string }[] = [
   { id: 'view', label: 'View' },
   { id: 'generate', label: 'Generate' },
   { id: 'edit', label: 'Edit' },
+  // G (Nano Banana 3, 17 Dec 2026): a picture as layers — pick, move, switch off, change only the pick
+  // (image-mode/layers/, lib/layers.ts), as Ralph's study prototype of 10 Dec lays it out.
+  { id: 'layers', label: 'Layers' },
   // Ralph 2026-12-01: Camera Raw is its own tab in IMAGE, like Generate or Edit. A click on a photo in the
   // library opens PhotoCraft's Camera Raw filter over the whole window (image-mode/CameraRawTool.tsx).
   { id: 'camera-raw', label: 'Camera Raw' },
@@ -190,6 +195,7 @@ const TAB_COLORS: Record<AdvancedTab, string> = {
   view: 'var(--text-dim)',
   generate: '#F59E0B',
   edit: '#3B82F6',
+  layers: LAYERS_ACCENT,
   'camera-raw': '#64748B', // slate — a photographer's neutral, no other tab uses it
   compose: '#8B5CF6',
   layout: '#10B981',
@@ -203,6 +209,7 @@ const TAB_HELP: Record<AdvancedTab, string> = {
   view: 'Full-size preview. Click any image in the library on the left to view it.',
   generate: 'Create images from scratch using presets. No source image needed — describe what you want and Nano Banana generates it.',
   edit: 'Select an image from the library, then choose a preset to transform it. The image description is automatically included in your prompt.',
+  layers: 'Split a picture into layers, or open a layered one. Pick layers on the left; move them here; change only what is picked.',
   'camera-raw': 'Click a photo in the library to open it in Camera Raw. Save writes a new photo next to the original (name-cr) and keeps the settings, so you can open it again and change them.',
   compose: 'Pick a scene image, then add subjects to place into it. Choose a preset to define the composition style. The prompt updates live as you select.',
   layout: 'Arrange multiple images into a grid layout. Pick a preset, then click images to fill the grid slots. The bento preview updates in real-time.',
@@ -430,6 +437,7 @@ export function AdvancedMode({
       view: makeInitialTabState(),
       generate: makeInitialTabState(),
       edit: makeInitialTabState(),
+      layers: makeInitialTabState(),
       'camera-raw': makeInitialTabState(),
       compose: makeInitialTabState(),
       layout: makeInitialTabState(),
@@ -485,6 +493,18 @@ export function AdvancedMode({
 
   // Camera Raw tab (Ralph 2026-12-01): the photo open in the full-window filter, or null.
   const isCameraRawMode = activeTab === 'camera-raw'
+  // G: the Layers subtab — its stack, picture and prompt replace Presets, the preview and the prompt editor
+  const isLayersMode = activeTab === 'layers'
+  const [layerPrompt, setLayerPrompt] = useState('')
+  const [selectWhenListed, setSelectWhenListed] = useState<string | null>(null)
+  const refreshLibrary = useCallback(() => { void onSourceImagesRefresh?.() }, [onSourceImagesRefresh])
+  const layersApi = useLayers(sessionId, isLayersMode ? perTabState.layers.selectedImage : null, refreshLibrary)
+  // a picture the Layers tab just made (a split, a layered scene, Save as picture): selected once the library lists it
+  useEffect(() => {
+    if (!selectWhenListed) return
+    const img = sourceImages.find((x) => x.filename === selectWhenListed)
+    if (img) { setPerTabState((prev) => ({ ...prev, layers: { ...prev.layers, selectedImage: img } })); setSelectWhenListed(null) }
+  }, [selectWhenListed, sourceImages])
   const [cameraRawFile, setCameraRawFile] = useState<string | null>(null)
 
   // ── VIDEO tabs (2026-10-23) ──────────────────────────────────────────────
@@ -2057,7 +2077,7 @@ export function AdvancedMode({
                     }}
                     onImageNaturalSize={(isImageOpsMode && !wantSplit) || (activeTab === 'edit' && maskMode) ? setImageNaturalSize : undefined}
                     imageOpsOverlay={!wantSplit ? overlayNode : null}
-                    imageOpsSplitView={splitNode}
+                    imageOpsSplitView={isLayersMode && !layersApi.flat && sessionId ? <LayerCanvas api={layersApi} sessionId={sessionId} /> : splitNode}
                     onArtifactUpdated={() => {
                       void onSourceImagesRefresh?.()
                     }}
@@ -2072,7 +2092,20 @@ export function AdvancedMode({
           Width: 2 cols, always. Starts at col 5 (collapsed) or col 3 (expanded).
           WP-IMG-1: hidden in image-ops mode (Workshop replaces both Z3 + Z4),
           and on the video tabs (VideoWorkshop replaces both). */}
-      {!fillsCanvas && !isImageOpsMode && !isVideoMode && (
+      {isLayersMode && sessionId && (
+        <>
+          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '3 / span 2' : '5 / span 2', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0 }}>
+            <LayerStack api={layersApi} sessionId={sessionId} thumb={perTabState.layers.selectedImage?.path || null}
+              onNameToPrompt={(name) => setLayerPrompt((p) => (p.trim() ? `${p.trimEnd()} ${name}` : name))}
+              onPictureMade={(f) => setSelectWhenListed(f)} />
+          </div>
+          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '5 / span 2' : '7 / span 4', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0 }}>
+            <LayerPrompt api={layersApi} prompt={layerPrompt} setPrompt={setLayerPrompt} onMade={(f) => setSelectWhenListed(f)} />
+          </div>
+        </>
+      )}
+
+      {!fillsCanvas && !isImageOpsMode && !isVideoMode && !isLayersMode && (
         <div
           className="bento-card"
           style={{
@@ -2110,7 +2143,7 @@ export function AdvancedMode({
 
       {/* ZONE 4 BENTO CARD: Prompt editor.
           Hidden in View mode, image-ops mode and the video tabs (their workshops replace it). */}
-      {!fillsCanvas && !isImageOpsMode && !isVideoMode && (
+      {!fillsCanvas && !isImageOpsMode && !isVideoMode && !isLayersMode && (
         <div
           className="bento-card"
           style={{

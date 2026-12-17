@@ -47,6 +47,7 @@ const MODE_COLORS: Record<AdvancedTab, string> = {
   view: 'var(--text-dim)',
   generate: '#F59E0B',
   edit: '#3B82F6',
+  layers: '#F97316', // never renders here (Layers has its own panels, image-mode/layers/)
   'camera-raw': '#64748B', // never renders here (the Camera Raw tab has no presets) but required by the exhaustive Record
   compose: '#8B5CF6',
   layout: '#10B981',

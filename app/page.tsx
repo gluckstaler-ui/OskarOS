@@ -772,6 +772,11 @@ export default function Home() {
           }
           // every picture's origin: the client's or generated (L) — Upscale and the tile mark read it
           for (const img of updatedImages) img.origin = originIn(records, img.filename)
+          // a layered picture is ONE tile (G, 17 Dec 2026): its layer files — of every state it had — open under it
+          // from the count on the tile (AssetGrid), not as tiles of their own
+          const layerFiles = new Set<string>()
+          for (const rec of records) for (const f of [...(rec.nb3?.layers || []), ...(rec.nb3?.layerState || []).map((l: { file: string }) => l.file)]) layerFiles.add(f)
+          for (let k = updatedImages.length - 1; k >= 0; k--) if (layerFiles.has(updatedImages[k].filename)) updatedImages.splice(k, 1)
           if (records.length > 0) {
             console.log(`📸 Hydrated ${records.length} lineage records`)
           }
