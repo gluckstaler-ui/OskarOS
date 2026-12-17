@@ -1,74 +1,86 @@
-# WP — Nano Banana 3 in Oskar's IMAGE tab: implementation plan
+# WP — Nano Banana 3 in Oskar: implementation plan
 
-Written 17 Dec 2026 (Opus 5.5) on Ralph's question "have you made an implementation plan on how to implement nano banana 3?"
-— there was none. This plan turns the study of 10 Dec into work packages. Estimates are agent hours including tests and fixes.
+17 Dec 2026 (Opus 5.5). Ralph: "Do A, B, C, E, F, G, H, J, K and L" — the work packages of the study's section 06
+(`public/proposals/nano-banana-3/page.js:268`), not D (presets 87 → 29) and not I (remove and fill). Plus: a prompting guide for
+the Creative Director that stresses **layers as website material**, informed by three videos he sent (below); scroll-craft
+(github.com/nateherkai/scroll-craft) brought in as a skill CD knows exists, after research, because it predates Nano Banana 3;
+the nightly run told what it now has to keep current; everything tested. Estimates are agent hours with tests and fixes.
 
-## Sources (read these, not this summary, before building)
-- **The target screen:** `public/proposals/nano-banana-3/prototype.html` — the whole IMAGE tab, clickable, 11 subtabs incl. the new
-  **Layers**, real model answers per preset (fictional winery). Data: `proto-data.js` (subtabs, presets, old → new per preset).
-- **The study:** `public/proposals/nano-banana-3/index.html` — rules for layers (section 01), presets (05), prompting (06).
-  Section 07 ("already live", "822/822 tests") was written by another agent about code that was never committed or deployed — ignore it.
-- **The prompting guide:** `public/proposals/nano-banana-3/prompting-guide-nb3.md`.
-- **What Vertex really does** (measured 10 Dec): memory `oskar-nano-banana-3.md` and RESURRECTION 10 Dec, three passes.
-  Working fields: `imageConfig.background: 'TRANSPARENT'`, `imageConfig.task: 'UPSCALE' | 'SVG_LAYERING'`, `imageConfig.imageSize`,
-  `imageOutputOptions.mimeType`, `thinkingConfig.thinkingLevel`, mask edit with `imageMetadata.referenceType BASE_IMAGE | MASK`.
-  More than 2 image calls at once → 429 (52 × "busy" around 21 successes). Mask base ≤ 2048 px a side. Upscale INVENTS (changed a
-  real portrait's eye colour; further from the photo than a plain enlargement, 0.653 vs 0.809). Splitting a photo: 113 s, $0.23, no
-  names, order not kept, `imageSize` must be named or layers come at 1K. Two layers + the whole photo in → two layers out in place.
+## Sources
+- The study: `public/proposals/nano-banana-3/index.html` (rules for layers, section 01), `prototype.html` (the IMAGE tab
+  clickable), `prompting-guide-nb3.md`. Measured Vertex facts: memory `oskar-nano-banana-3.md`, RESURRECTION 10 Dec.
+  The study's section 07 ("already live", "822/822 tests") describes code that was never committed — ignore it.
+- What runs: ~1,700 lines of NB3 code uncommitted since 10 Dec (`lib/gemini.ts`, `lib/nb3-artifacts.ts`, `lib/craft/psd-pack.ts`,
+  `craft/image/src/psd.rs`, `components/image-mode/{MaskOverlay,Nb3ArtifactBar}.tsx`, the image routes, `PromptEditor`,
+  `BrandingPanel`, `lib/types.ts` `Nb3Lineage`). The Mac's dev server runs it. `tsc` clean, `lib/craft` 13/13.
+- The record of every picture is `public/<session>/LINEAGE.json` (append-only, `lib/lineage-store.ts`); NB3 data goes there
+  (`Nb3Lineage`), no new store. IMAGES.md stays CD's text view.
 
-## Where we stand (17 Dec, measured)
-About 1,700 lines of NB3 code have been in the working tree **uncommitted since 10 Dec 16:54–17:17** (another agent, written
-before the study's second and third pass, i.e. before the prototype and the preset lists existed). The Mac's dev server runs it:
-Oskar on the Mac already calls `gemini-nano-banana-3` (`lib/gemini.ts:8`, `IMAGE_MODEL`). Not in git, not on the hub.
-`tsc` passes with it; `lib/craft` 13/13 tests pass.
+## What the three videos say (Ralph, 17 Dec) — and what follows for Oskar
+1. **Google's launch reel.** Sketch → product render → part sheets; blocks → building in 24 styles, placed into a site photo,
+   relit day → night, built floor by floor, *split into layers selectable by object or by depth*; an interior tool that
+   separates a room's objects into layers to recolour and move each "while maintaining consistency elsewhere".
+2. **Websites with layers (Claude + Higgsfield).** Clouds and stones moving in front of a hero, scroll scenes "vielschichtig";
+   what makes it work: NB3 *moves an object* without touching the rest, *splits into layers from background to each object*,
+   and *fills what was hidden* ("the grid goes on behind my face"); a face stays the same through edits. Warnings from the
+   same video: an interior "without a reference is invented" (looks right, is not the real building); low-res screenshots
+   show when blown up; check every picture of a real product before it sells.
+3. **Scroll-film shop sites with a skill ("wowsites").** Bee → hive → honey → jar scrubbed by scroll (video); *the jar stays
+   pixel-identical while its contents change per variety*; summer ↔ winter on press; a lens that looks inside through the
+   layers; gin bottle and branches reused exactly between sections; watch movement and chocolate decomposed. Image-only pages
+   cost ~10× less than video pages and work "komplett ohne Videomodell, weil Nano Banana die Segmentierung so gut hinbekommt".
+   Brief needs: what is sold, the one action, real facts (prices, hours), the client's own photos and logo in a folder, the
+   look, the language, film or pictures; desktop 16:9 and phone 9:16 versions; label AI pictures of real-looking people.
 
-| Part | Files | Matches the prototype? |
-|---|---|---|
-| NB3 client: transparent, SVG_LAYERING, UPSCALE (image-only, MINIMAL thinking), masks, thinking level | `lib/gemini.ts` | yes, the base |
-| Saving multi-part answers: raster, layered SVG + preview, layers `-layer-N.png` + composite + **PSD on arrival** | `lib/nb3-artifacts.ts` | PSD on arrival: no (16 MB each, outdated by the next layer change) |
-| PSD writer + defringe (native + WASM, 36 MP cap on the hub) | `craft/image/src/psd.rs`, `lib/craft/psd-pack.ts` (+ test) | yes |
-| Mask painting 1:1 | `components/image-mode/MaskOverlay.tsx` | yes, as "Paint area" |
-| Bar under the picture: alpha checker, PSD download, Defringe button, Layer solo L1…LN, SVG text editor | `components/image-mode/Nb3ArtifactBar.tsx` | no: the prototype has named layer tiles, multi-pick, a Layers subtab, Download › three files, defringe always |
-| Switches Out: Raster·PSD·SVG·Upscale, BG: Auto·Opaque·Alpha, Think: Fast·Std·Deep | `components/advanced/PromptEditor.tsx` | no: Result Picture·Layers·Vector, Background Solid·Clear, no Think switch |
-| Preset badges, Brand SVG/PSD defaults | `lib/image-presets.ts`, `lib/brand-deliverables.ts`, `BrandingPanel.tsx` | partly; presets not yet cut to the prototype's lists |
-| Routes | `app/api/generate-image`, `edit-image`, `mcp/generate-image`, `brand/generate` | yes, the base |
+**Consequences for the packages below:**
+- **G** makes layers *web material*, not just a PSD: full-frame aligned PNGs, plus a web export per layer (WebP with alpha,
+  trimmed box + its offset, so CSS can place it) and names a page can use (`hero-layer-sky.webp`).
+- **E** and G's pick edits produce **states**: same picture, one thing changed, pixel-aligned with the original. LINEAGE
+  records `variantOf` so CD/WebDev know which files are states of one scene (cross-fade, scroll swap, hover).
+- **L**'s guide teaches CD the website uses: hero planes, states, moves, exploded products, vectors for logos, desktop +
+  phone crops, and the honesty rules (client photos stay real; reference photos for real places; label generated people).
+- **scroll-craft** supplies the *page craft* (engine, devices, taste, feel, verification); Oskar supplies the *pictures*
+  through Nano Banana 3 instead of scroll-craft's kie.ai (Seedream 5 + Kling 2.1) and its by-hand plates and cutouts.
 
-The same working tree also holds OTHER sessions' uncommitted work (canvas: `CanvasHost.tsx`, `lib/canvas/*`, `scripts/*-worker*`;
-`agents/CD-MEMORY.md`, `docs/INSTITUTIONAL-MEMORY.md`, `craft/image-gpu/`, `scripts/deck-sheet.cjs`). P0 commits only the NB3 files.
+## scroll-craft, researched (v0.3.1, 30 Sep 2026 — before Nano Banana 3, 8 Dec)
+MIT. A Claude skill: interview → journey → grammar (8) → fingerprint gate → feeling curve with one peak → device score
+(`scrub`, `pin`, `reveal`, `parallax`, `count`, …) → assets → one real HTML page on its engine (`scrollcraft.js` 1,283 lines,
+`scrollcraft.css`, driven by `data-sc-*`) → verified by scrolling (`shoot.mjs`, Playwright, contact sheet). Its standing rule:
+*dimensional layering is the baseline of a premium hero* — background, subject, foreground, atmosphere as separate planes.
+What is pre-NB3 and what Oskar does instead:
+| scroll-craft | Oskar with Nano Banana 3 |
+|---|---|
+| Stills: Seedream 5 Pro via kie.ai (`scripts/kie.mjs`, `KIE_AI_API_KEY`) | Oskar's image tools (Vertex `gemini-nano-banana-3`) |
+| Plates and cutouts made one by one; "separately generated layers often need measured alignment"; "a generated checkerboard is not transparency" | **Split layers** from ONE picture: aligned by construction, hidden areas filled, real alpha; **clear background** natively |
+| Product drifts between shots → pass `--ref` every time | Edit the same picture: the product stays pixel-identical (states) |
+| Clips: Kling 2.1 via kie.ai, 5 s | Oskar's video: Gemini Omni Flash (3–10 s, first/last frame, extend to 40 s) — `CD-VIDEO-PROMPTING.md` |
+| Text never baked into a picture | Stays: real markup. NB3 text edits are for logos and mockups, not page copy |
+Kept as is: the engine, devices, taste, feel, uniqueness, verify, hero-depth's choreography and mobile art direction.
+In Oskar: `skills/scroll-craft/` (upstream, untouched, pinned) + `skills/references/scroll-craft-oskar.md` (the overlay:
+read first; replaces the asset pipeline, keeps everything else). CD and WebDev get one entry each in their SKILLS LIBRARY.
 
-## Decisions that are Ralph's (needed before P3)
-- **D1 — the target screen:** `prototype.html` as it stands (Layers subtab, stack lower left, named tiles, click / ⌘-click picks,
-  eye, Sends / Comes back line), or what changes.
-- **D2 — the presets:** the prototype's lists — Generate 6, Edit 7, Layers 3, Compose 3, Brand 7 + Branded Mockup, Camera Raw
-  6 looks, Layout 5 grids; Upscale and vector editing in View; Home Staging word for word.
-- **D3 — PSD only at Download** (not written on arrival, as the uncommitted code does).
-- **D4 — where a picture comes from:** every picture marked client or generated; the model may redraw its own pictures, never a
-  client's (Upscale only on generated; a client photo gets a plain enlargement and edits only inside a painted area).
-- **D5 — the prompting guide into `agents/CD-PROMPTING.md`**, and the "Nano outputs JPG only" rule
-  (`agents/creative-director-agent.md:709`) rewritten.
-- **D6 — 429s:** for a plain picture fall back to `gemini-nano-banana-2.1` after sustained "busy"; NB3-only tasks (clear
-  background, layers, vector, mask) wait and say so.
+## The packages (Ralph's selection), with what already exists
+| # | Package | Exists (uncommitted, 10 Dec) | To do | h |
+|---|---|---|---|---|
+| A | **Switch, safely**: model name, longer wait with fallback to the old model, file type from the answer, the ratio bug | model name, file type | at most 2 image calls in flight (queue); 429 backoff ~90 s jittered; plain pictures fall back to `gemini-nano-banana-2.1` after sustained 429s (NB3-only tasks wait and say so); the `** 16:9` ratio records (`chat-stream/route.ts:93`) | 2 |
+| B | **Options through the whole path**: background, size, thinking, task, mask from workshop and agent tool to the request; every picture of an answer kept and recorded | client + routes mostly | MCP `generate_image`/`edit` tools take the options; every output part recorded in LINEAGE; `imageSize` always named for splits | 5 |
+| C | **Cut out and Upscale** in IMAGE, with lineage; 8K to disk as it arrives | upscale task in client | two actions in the workshop; Upscale only on *generated* pictures (client photos: plain enlargement — L's mark); streaming write | 4 |
+| E | **Edit inside a mask**: paint or pick; the model's cut-out as mask | MaskOverlay (paint) | "pick": mask from words / from a layer's alpha; base ≤ 2048 px a side; result recorded as a state (`variantOf`) | 6 |
+| F | **Vector logo**: SVG stored, previewed, placed; Brand tab's Logo System uses it | SVG_LAYERING, preview, text editor | library tile + preview for .svg; Brand Logo System takes the SVG; place into canvas/pages | 3 |
+| G | **Layers** as in section 01 + web export | split, storing, PSD writer, L1…LN solo bar | one tile + count; named tiles row; pick several; eye; edits on the pick; naming by the text model; a layer into any slot; Download › picture · PSD (written then) · layers; web export per layer; layers onto the canvas as a group | 10 |
+| H | **Tone presets as Camera Raw recipes; one look for a set** | Camera Raw tool | the tone presets as recipes; Match Color across a page's photos | 5 |
+| J | **Lay a model edit back into a large photo** (needs E) | — | crop around the mask → edit at ≤ 2048 → membrane (Laplace) blend back into the full photo (craft/image, PhotoCraft's inpaint idea) | 5 |
+| K | **Sharpen, denoise, straighten, scans** — no model call | PhotoCraft develop has denoise + sharpen; crop-geom homography | four actions in the workshop through craft-image | 6 |
+| L | **The prompting guide for CD** + website layers + scroll-craft reference; presets and looks callable by the agent; every picture marked client or generated | — | `CD-PROMPTING.md` image part replaced; new section "Layers are website material"; CD/WebDev skill entries; `creative-director-agent.md:709` ("Nano outputs JPG only") rewritten; `origin: client | generated` in LINEAGE | 5 |
+| N | **Nightly run** | — | `agents/CONSULAR-NIGHTLY-AUDIT.md`: scroll-craft upstream vs its pin; the image model ids answer; after a PhotoCraft update the K/J/H actions still run | 1 |
+| | | | | **≈ 52** |
 
-## Work packages
-| # | What | Done when | Agent h |
-|---|---|---|---|
-| P0 | **Secure what runs.** Review the NB3 diff, split it from the other sessions' work, smoke-test on Vertex (generate, clear background, vector, layers, mask edit, upscale), commit + push the NB3 files only. | the code the Mac runs is in git; each smoke call's result saved | 1.5 |
-| P1 | **Reliability.** At most 2 image calls in flight (a queue, all routes and the MCP tool); jittered backoff ~90 s; D6 fallback; mask base scaled to ≤ 2048 px and the patch set back into the full photo (PhotoCraft); the `** 16:9` ratio records (`chat-stream/route.ts:93`); thinking level set by the preset. | 6 calls at once finish without a failed card; a 24 MP mask edit returns at 24 MP | 3 |
-| P2 | **Client or generated** (D4). A mark per picture in the session's image record (the existing manifest, no new store); tile corner shows it; Upscale offered only on generated; enlargement for client photos. | a client photo never goes to `UPSCALE`; test on both kinds | 2 |
-| P3 | **A layered picture** (D3). One record entry: names, order, switched-off; one PNG per layer at full frame; the flat picture recomposited locally on any change; layers named by the text model (≥ 2,000 output tokens, ~13 s); `imageSize` always named; PSD written at Download only (`craft-image pack-psd`, 38 ms); delete removes the whole bundle. | split → named layers on disk + one record entry; switching a layer off rewrites the flat PNG without a model call | 4 |
-| P4 | **The Layers subtab** (D1), as in the prototype: stack lower left, click / ⌘-click / Shift-click picks, dim / hide / show the rest, eye, drag + arrow-nudge, fade, merge, duplicate, delete, save as picture — all local; recolour / replace / add go to the model with the "Sends … Comes back …" line (replace sends the whole picture along); Camera Raw shows the same stack; a layer fills Compose / Layout / Video slots; library: one tile + count. | every action of the prototype's Layers subtab works on a real split photo, local ones without a call | 8 |
-| P5 | **Plain switches.** Result Picture·Layers·Vector, Background Solid·Clear, Paint area; Think switch removed; defringe after every clear result; Download › picture · Photoshop file · layers; the L1…LN bar replaced by P4's tiles. | the IMAGE tab's controls read as the prototype's | 1.5 |
-| P6 | **Presets** (D2). Cut `lib/image-presets.ts` to the prototype's lists with its texts (`proto-data.js`); the six tone presets become Camera Raw looks (slider settings); grids in Layout; Branded Mockup new; Home Staging unchanged. | each preset of the prototype produces its kind of answer on Vertex once | 4 |
-| P7 | **View.** A vector logo shows its words, colours and groups as fields (retype a word without the model — the uncommitted SVG text editor moves here); Upscale to 4K for generated pictures only. | retype a word in a logo SVG, saved, no call | 3 |
-| P8 | **The Creative Director** (D5). Guide into `CD-PROMPTING.md`; `creative-director-agent.md:709` rewritten (clear background and vector are native now, no slice-key-crop chains); CD names the things to split. | a CD turn asks for a transparent logo and gets one in one call | 1.5 |
-| P9 | **Proof and ship.** Run Ralph's real top jobs (study section "Your Use") end to end; screenshot every subtab in real Chrome against the prototype; hub: PSD WASM cap, 8K written to disk in a stream; deploy when the hub is free to deploy to. | screenshots side by side; hub serves it | 3 |
-| | | | **≈ 31.5** |
-
-Order: P0 → P1 → P2 now (no decision needed beyond D4/D6, and P0 makes what already runs safe); P3 → P7 after D1–D3;
-P8 after D5; P9 last.
+Order: A → B → L (the guide and the mark, so CD can use what lands) → C → E → J → F → G → H → K → N. Commit after each,
+only own files by name (other sessions' work sits in the same tree). Every package: `tsc`, vitest, a real Vertex call where
+the model is involved, the screen in real Chrome where the UI changes.
 
 ## Risks
-- Google's launch-week 429s may last; P1 is what makes NB3 usable at all.
-- Splitting is slow (113 s per photo) and costs $0.23: the Layers subtab must show progress and never split without being asked.
-- Upscale and whole-picture edits redraw: D4 is the guard for client photos.
-- The hub has 2 GB: PSD packing stays capped (36 MP on WASM), 8K answers (~60 MB JSON) go to disk without copies in memory.
+- Google's 429s (52 busy around 21 successes on 10 Dec): A first, or nothing else is testable.
+- Splitting costs 113 s and $0.23: never automatic; progress shown.
+- Upscale and whole-picture edits redraw: client photos are protected by the mark (L) and C's rule.
+- Hub 2 GB: PSD WASM cap 36 MP, 8K streamed to disk.
