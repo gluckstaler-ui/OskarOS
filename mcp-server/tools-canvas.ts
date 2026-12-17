@@ -107,6 +107,7 @@ export const CANVAS_TOOL_DEFINITIONS = [
       properties: {
         page: PAGE,
         imageFile: { type: 'string', description: 'Filename inside the session folder (e.g. "hero-night.jpg").' },
+        layers: { type: 'boolean', description: 'A layered picture (split into layers): true places it as ONE group of its layers — each that is on, cut to what it holds, at its place (scaled to width when given) — so they can be moved apart on the canvas.' },
         target: { type: 'number', description: 'Optional FigCraft node ID to fill/replace.' },
         selector: { type: 'string', description: 'Optional DOM selector (oskar.selector) to resolve the target layer.' },
         mode: { type: 'string', enum: ['fill', 'fit', 'crop', 'tile'], description: 'Image scale mode (default "fill").' },

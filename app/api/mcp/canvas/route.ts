@@ -8,6 +8,7 @@ import {
   canvasLibrarySync,
   canvasOpen,
   canvasPlaceImage,
+  canvasPlaceLayers,
   designAudit,
   designChanges,
   designCompare,
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
       width?: number
       height?: number
       replace?: boolean
+      layers?: boolean
       libraryAction?: 'publish' | 'link' | 'update'
       libraryFile?: string
     }
@@ -77,6 +79,8 @@ export async function POST(req: NextRequest) {
           }),
         })
       case 'place_image':
+        // a layered picture as a group of its layers (G): `layers: true`
+        if (b.layers) return NextResponse.json({ ok: true, result: await canvasPlaceLayers(b.sessionId, page, b.imageFile || '', { x: b.x, y: b.y, width: b.width, reload: b.reload }) })
         return NextResponse.json({
           ok: true,
           result: await canvasPlaceImage(b.sessionId, page, {

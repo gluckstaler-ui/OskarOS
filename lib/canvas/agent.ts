@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { svgFontFaces } from '../svg-fonts'
+import { runLayersAction } from '../layers'
 import { resolveInside, resolveSessionDir, resolveSessionFile } from '../session-paths'
 import { publish } from '../event-bus'
 import { openWorkingCopy, runWorker, workingCopyPath } from './open'
@@ -169,6 +170,31 @@ export async function canvasPlaceImage(
     publish(sessionId, { type: 'canvas_reload', page: normalizedPage })
   }
   return { ...res, page: normalizedPage }
+}
+
+/**
+ * A layered picture onto the canvas as ONE group of its layers (G, Nano Banana 3 plan, 17 Dec 2026): each layer that
+ * is on, cut to what it holds (its web export, lib/layers.ts), at its place in the picture — scaled to `width` when
+ * given — then grouped and named after the picture, so the layers can be moved apart on the canvas.
+ */
+export async function canvasPlaceLayers(sessionId: string, page: string, picture: string, opts: { x?: number; y?: number; width?: number; reload?: boolean } = {}) {
+  const dir = resolveSessionDir(sessionId)
+  if (!dir || !existsSync(dir)) throw new Error('no such session')
+  const made = await runLayersAction(dir, picture, { action: 'web' }, async () => {})
+  const k = opts.width ? opts.width / made.width : 1
+  const ox = opts.x ?? 0, oy = opts.y ?? 0
+  const shown = made.layers.filter((l) => !l.hidden && l.web)
+  if (!shown.length) throw new Error(`${picture} has no layer that is on`)
+  const placed = await canvasEdit(sessionId, page, shown.map((l) => ({
+    command: 'image.place',
+    params: { imageFile: l.web!.file, name: l.name, x: ox + l.web!.x * k, y: oy + l.web!.y * k, width: l.web!.w * k, height: l.web!.h * k },
+  })), { reload: false })
+  const ids = ((placed as { results?: Array<{ result?: { id?: number } }> }).results || []).map((r) => r.result?.id).filter((id): id is number => typeof id === 'number')
+  if (ids.length !== shown.length) throw new Error(`placed ${ids.length} of ${shown.length} layers`)
+  const name = basename(picture).replace(/\.[^.]+$/, '')
+  const grouped = await canvasEdit(sessionId, page, [{ command: 'object.group', params: { ids, name } }], { reload: opts.reload })
+  const group = (grouped as { results?: Array<{ result?: { id?: number } }> }).results?.[0]?.result?.id
+  return { group, layers: ids.map((id, i) => ({ id, name: shown[i].name })), page: (grouped as { page?: string }).page }
 }
 
 /** Publish the session Design System as a FigCraft Library (+ tokens.css & DESIGN-SYSTEM.md), or link/accept updates on a vibe page. */

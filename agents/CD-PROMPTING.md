@@ -215,6 +215,14 @@ states when you plan a hero or a scroll scene, then ask for the pictures that wa
 **Naming:** ask for layers by what they are; Oskar names the files (`hero-layer-sky.png` …). Tell WebDev which files are
 planes of one scene and which are states of one picture (the record says `variantOf`).
 
+**After a split** (`generate_image` task `layer-decomposition`), the picture is one layered picture; work on it with
+`image_ops` operation `layers` (filename = its flat picture): `state` lists the layers with their names (Oskar's text
+model names them); `edit` {indices, prompt} changes ONLY those layers, the rest stays pixel-identical; `add` {prompt}
+puts a new thing in as its own layer; `set` moves, fades, switches off, renames, reorders; `web` writes each layer as a
+WebP cut to what it holds with its x/y/w/h in the frame — hand those files and places to WebDev for a depth hero or a
+scroll scene. `canvas_place_image` with `layers: true` puts the picture on the canvas as one group of its layers.
+Ralph does the same by hand in IMAGE › Layers.
+
 **The page craft is a skill:** `skills/scroll-craft/` (+ read first: `skills/references/scroll-craft-oskar.md`). It plans
 the journey, the one peak, the devices (scrub, pin, reveal, parallax, count), and verifies by scrolling. It was written
 before Nano Banana 3: its own picture pipeline (kie.ai, Seedream, Kling) is replaced by the table above and Oskar's tools.
