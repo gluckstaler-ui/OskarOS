@@ -6,7 +6,24 @@ the Creative Director that stresses **layers as website material**, informed by 
 (github.com/nateherkai/scroll-craft) brought in as a skill CD knows exists, after research, because it predates Nano Banana 3;
 the nightly run told what it now has to keep current; everything tested. Estimates are agent hours with tests and fixes.
 
-## Status — all done, 17 Dec 2026 (each commit says how it was tested, with real Vertex calls where the model is in it)
+## Audit against the vision, 18 Dec 2026 — NOT done (Ralph: "check if all of the vision was implemented")
+Read from his full message of 17 Dec (48,661 characters, three video transcripts), not from this plan. The packages below
+landed as tools; what they are for did not:
+1. **No website was ever built with it.** The videos: one sentence to the agent → a finished scroll page of layers, states
+   and film. In Oskar: text in three agent files, zero pages, zero layered pictures outside the test session `canvas-e2e`.
+2. **The effects the videos are about have no code:** press and hold → the whole picture changes state, let go → back; a lens
+   that shows the other state or layer under the cursor; a magnifier. `scrollcraft.js` has scrub, pin, pan, reveal,
+   parallax, count, tilt, magnet, spotlight — none of these three.
+3. **WebDev cannot get at the layers:** no `image_ops`; `list_assets`/`find_assets` say nothing of layers, names, places.
+4. **PSD in:** no upload takes a `.psd`. PhotoCraft's `craft-psd` reads them (`PsdFile::from_bytes`); Oskar only writes.
+5. **Layers, missing:** Split further, Cut one more out, Light & colour on the pick (Camera Raw with the stack), split by
+   depth (Google's reel: "by object or by depth"), the count and named layers in BRIEF and STUDIO, no button to the canvas.
+6. **Two layer surfaces:** the preview's old L1…LN bar beside IMAGE › Layers. Deleting a layered picture leaves its layer
+   files on disk, hidden from the library.
+7. **PSD out** was broken by G and repaired 18 Dec: "Decompose to PSD", the PSD output and "Layered PSD" wrote none; the
+   preview's "Save PSD" wrote "Layer 1…N" without eye and moves over the good file.
+
+## Packages landed, 17 Dec 2026 (each commit says how it was tested, with real Vertex calls where the model is in it)
 | # | Commit | What landed |
 |---|---|---|
 | A | 16c21ef | two image calls at once, 90 s jittered wait on 429s, plain pictures fall back to 2.1 with a notice; the `** 16:9` ratio fixed |

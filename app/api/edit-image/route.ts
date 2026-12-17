@@ -320,7 +320,7 @@ export async function POST(req: NextRequest) {
       task: resolvedTask,
       background: background as ImageBackground | undefined,
       thinkingLevel: thinkingLevel as ThinkingLevel | undefined,
-      packPsd: typeof packPsd === 'boolean' ? packPsd : resolvedTask === 'layer-decomposition',
+      packPsd: packPsd === true,
       defringe: Boolean(defringe),
       maskUsed: Boolean(maskImage),
       model: madeWith,

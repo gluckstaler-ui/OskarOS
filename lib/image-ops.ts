@@ -736,20 +736,16 @@ export async function runImageOp(
       }
 
       case 'pack-psd': {
-        const sessionId = basename(sessionDir)
         let layerSpecs = op.params?.layers
         if (!layerSpecs || layerSpecs.length === 0) {
-          // If the target image has NB3 decomposed layers in LINEAGE.json, pack all of them automatically.
-          const lineage = await readLineage(sessionId)
-          const rec = [...lineage].reverse().find((r) => r.resultImage === filename && r.nb3?.layers?.length)
-          if (rec?.nb3?.layers?.length) {
-            layerSpecs = rec.nb3.layers.map((file, i) => ({
-              file,
-              name: i === 0 ? 'Layer 1 · Background Plate' : `Layer ${i + 1}`,
-            }))
-          } else {
-            layerSpecs = [{ file: filename, name: filename.replace(/\.[^.]+$/, '') }]
+          // A layered picture has ONE Photoshop file, written by lib/layers.ts with its names, eye, positions and opacity.
+          // This op used to write its own, "Layer 1…N" as first split, over the same file name (18 Dec 2026).
+          const lineage = await readLineage(basename(sessionDir))
+          if (lineage.some((r) => r.resultImage === filename && (r.nb3?.layerState?.length || r.nb3?.layers?.length))) {
+            const r = await runLayersAction(sessionDir, filename, { action: 'psd' }, async () => {})
+            return { ok: true, outputs: r.files, layers: r }
           }
+          layerSpecs = [{ file: filename, name: filename.replace(/\.[^.]+$/, '') }]
         }
         const inputs = layerSpecs.map((l, i) => {
           const p = at(l.file)

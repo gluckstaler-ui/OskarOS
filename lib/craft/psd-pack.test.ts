@@ -161,7 +161,7 @@ describe('PhotoCraft PSD / Defringe / Mask + Nano Banana 3 Pipeline', () => {
     expect((await stat(path.join(dir, 'badge.png'))).size).toBeGreaterThan(100)
   })
 
-  it('persists a split into PNGs + composite + named layers; the Photoshop file only when asked (G, 17 Dec 2026)', async () => {
+  it.each([true, undefined])('persists a split into PNGs + composite + named layers; the Photoshop file when asked (packPsd: %s)', async (packPsd) => {
     const l1 = await makeRgbaPng(48, 36, () => [20, 30, 50, 255])
     const l2 = await makeRgbaPng(48, 36, (x, y) => (x > 12 && x < 36 && y > 8 && y < 28 ? [245, 158, 11, 255] : [0, 0, 0, 0]))
 
@@ -170,7 +170,7 @@ describe('PhotoCraft PSD / Defringe / Mask + Nano Banana 3 Pipeline', () => {
       baseName: 'hero-cliff',
       task: 'layer-decomposition',
       thinkingLevel: 'HIGH',
-      packPsd: true,
+      packPsd,
       outputs: [
         { role: 'layer', mimeType: 'image/png', ext: 'png', dataUrl: `data:image/png;base64,${l1.toString('base64')}` },
         { role: 'layer', mimeType: 'image/png', ext: 'png', dataUrl: `data:image/png;base64,${l2.toString('base64')}` },
@@ -179,10 +179,18 @@ describe('PhotoCraft PSD / Defringe / Mask + Nano Banana 3 Pipeline', () => {
 
     expect(res.filename).toBe('hero-cliff.png')
     expect(res.nb3.layers).toEqual(['hero-cliff-layer-1.png', 'hero-cliff-layer-2.png'])
-    // named by the text model (mocked here), no PSD on arrival — Layers › Download › Photoshop writes it (lib/layers.ts)
+    // named by the text model (mocked here)
     expect(res.nb3.layerState).toEqual([{ file: 'hero-cliff-layer-1.png', name: 'Sky' }, { file: 'hero-cliff-layer-2.png', name: 'Sun' }])
-    expect(res.nb3.psdFile).toBeUndefined()
-    await expect(readFile(path.join(dir, 'hero-cliff.psd'))).rejects.toThrow()
+    if (!packPsd) {
+      expect(res.nb3.psdFile).toBeUndefined()
+      await expect(readFile(path.join(dir, 'hero-cliff.psd'))).rejects.toThrow()
+      return
+    }
+    expect(res.nb3.psdFile).toBe('hero-cliff.psd')
+    const psd = await readFile(path.join(dir, 'hero-cliff.psd'))
+    expect(psd.subarray(0, 4).toString('ascii')).toBe('8BPS')
+    // named as in the Layers tab, not "Layer 1…N"
+    for (const name of ['Sky', 'Sun']) expect(psd.includes(Buffer.from(name, 'utf16le').swap16())).toBe(true)
   })
 
   it('keeps every picture of an ordinary answer as its own file, never as layers (B, 17 Dec 2026)', async () => {

@@ -1219,7 +1219,7 @@ Ralph rejected the second pass twice. (1) "I asked for mockups and they are not 
 
 **Nothing in Oskar's code, presets file or agent files was changed.**
 
-## 2026-12-17 — Nano Banana 3 implemented: all ten packages + N done (Opus 5.5)
+## 2026-12-17 — Nano Banana 3 implemented: the tools landed, the vision did not — read the audit of 18 Dec in docs/WP-NANO-BANANA-3.md first (Opus 5.5)
 
 Ralph: "Do A, B, C, E, F, G, H, J, K and L" = the study's packages (`public/proposals/nano-banana-3/page.js:268`), not D (presets 87→29) and not I. Plus a CD guide that stresses **layers as website material** (his three videos: Google's launch reel, two German creators building scroll sites with NB3 + Claude), scroll-craft (github.com/nateherkai/scroll-craft) as a skill CD knows exists, the nightly run, and "test everything so it works and doesn't break anything". Plan: `docs/WP-NANO-BANANA-3.md` (order A → B → L → C → E → J → F → G → H → K → N).
 

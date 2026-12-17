@@ -173,9 +173,6 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
     }
     createdFiles.unshift(rel(compName))
 
-    // No Photoshop file on arrival (G, 17 Dec 2026): one changed layer made it out of date, and it was 16 MB a picture.
-    // It is written when it is asked for (Layers › Download › Photoshop, lib/layers.ts `psd`). `packPsd` is ignored.
-    void packPsd
     // Names, not numbers: the model sends none, so Oskar's text model looks at the layers and names them (~13 s).
     let layerState = layerFiles.map((file, i) => ({ file, name: i === 0 ? 'Background' : `Layer ${i + 1}` }))
     try {
@@ -184,6 +181,15 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
       layerState = layerState.map((l, i) => ({ ...l, name: names[i] || l.name }))
     } catch (err) {
       console.warn('[nb3] naming the layers failed; they keep plain names:', err)
+    }
+    // The Photoshop file when it was asked for ("Decompose to PSD", the PSD output, Layered PSD): with the layers' names.
+    // A plain split (Layers › Decompose Scene) writes none; Download writes it from the layers as they are then.
+    let psdFile: string | undefined
+    if (packPsd === true && layerAbsPaths.length > 0) {
+      const psdName = `${stem}.psd`
+      await packLayersToPsd(layerAbsPaths.map((p, i) => ({ path: p, name: layerState[i].name })), path.join(outputDir, psdName))
+      psdFile = rel(psdName)
+      createdFiles.push(psdFile)
     }
 
     return {
@@ -196,6 +202,7 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
         thinkingLevel,
         layers: layerFiles,
         layerState,
+        psdFile,
         maskUsed: maskUsed || undefined,
         defringed: Boolean(defringe && rasterParts.length > 1) || undefined,
       },
