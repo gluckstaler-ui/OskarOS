@@ -141,6 +141,12 @@ export function computeProposedFilename(
       return { summary: `→ ${bareName}`, bareName }
     }
 
+    case 'straighten':
+    case 'scan': {
+      const bareName = resolveSingle(source, state.tool === 'scan' ? 'scan' : 'straight', {})
+      return { summary: `→ ${bareName}`, bareName }
+    }
+
     case 'match': {
       const bareName = resolveSingle(source, 'matched', {})
       return { summary: `→ ${bareName}`, bareName }

@@ -332,7 +332,10 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'layers ({action, …} on a layered picture — filename is its flat picture: "state" lists the layers (name, file, eye, move, fade); "set" {layers} writes names, order, hidden, dx/dy, opacity and rewrites the flat picture; ' +
             '"merge" {indices}; "duplicate" {index}; "extract" {indices} saves the pick as its own picture; "flatten"; "psd" writes the Photoshop file now; "web" writes a WebP per layer cut to what it holds + its x/y/w/h in the frame (a scroll page moves them); ' +
             '"name" lets the text model name them; "edit" {indices, prompt} changes ONLY the picked layers with Nano Banana 3, the rest untouched; "add" {prompt} adds a new thing as its own layer. Split a picture first with generate_image task "layer-decomposition"), ' +
-            'match-color ({reference: the hero photo, targets?: [the page\'s other photos], strength? 0–1 = 0.8} — one look for a set: each photo takes the reference\'s colour, its own pixels, no model; writes <stem>-matched.<ext>). ' +
+            'match-color ({reference: the hero photo, targets?: [the page\'s other photos], strength? 0–1 = 0.8} — one look for a set: each photo takes the reference\'s colour, its own pixels, no model; writes <stem>-matched.<ext>), ' +
+            'straighten ({angle: degrees, + clockwise} — a tilted horizon or wall levelled, cut to the largest rectangle of the same proportions; <stem>-straight.<ext>), ' +
+            'scan ({corners: [[x,y] top-left, top-right, bottom-right, bottom-left] in the photo\'s pixels, paper?: true makes the paper white} — a page, print or menu photographed at a slant comes back flat; <stem>-scan.<ext>). ' +
+            'Sharpen and denoise: image_camera_raw (sharpenAmount…, noiseLuminance, noiseColor). ' +
             'New files are appended to IMAGES.md as B-ROLL for your evaluation. ' +
             'CAUTION rotate/mirror: overwrite DEFAULTS TO TRUE; pass overwrite:false or outputName to fork.',
         inputSchema: {
@@ -344,7 +347,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                 },
                 operation: {
                     type: 'string',
-                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale', 'pick-mask', 'layers', 'match-color'],
+                    enum: ['crop', 'slice', 'resize', 'rotate', 'mirror', 'chroma-key', 'format-convert', 'composite', 'pack-psd', 'defringe', 'svg-edit-text', 'cutout', 'upscale', 'pick-mask', 'layers', 'match-color', 'straighten', 'scan'],
                 },
                 params: {
                     type: 'object',

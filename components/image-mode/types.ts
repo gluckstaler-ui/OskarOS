@@ -7,7 +7,7 @@
  * by both surfaces — no two-way relay, no eventual-consistency drift.
  */
 
-export type ImageOpsTool = 'crop' | 'slice' | 'resize' | 'rotate-mirror' | 'format-convert' | 'cutout' | 'upscale' | 'match'
+export type ImageOpsTool = 'crop' | 'slice' | 'resize' | 'rotate-mirror' | 'format-convert' | 'cutout' | 'upscale' | 'match' | 'straighten' | 'scan'
 
 /**
  * The five transform choices of the ROTATE tool (Ralph 2026-07-16).
@@ -134,6 +134,13 @@ export interface ImageOpsState {
   matchReference: string
   /** 0–100. */
   matchStrength: number
+  // ── STRAIGHTEN / SCAN (K, 17 Dec 2026: FinishTools.tsx, lib/craft/finish.ts). Sharpen and denoise are
+  //    Camera Raw's Detail section (and image_camera_raw for the agents), not tools here twice ──────────────
+  /** Degrees, + clockwise. */
+  straightenAngle: number
+  /** Top-left, top-right, bottom-right, bottom-left in the photo's pixels; null = the frame, 6 % in. */
+  scanCorners: [number, number][] | null
+  scanPaper: boolean
 
   // ── FOOTER ──────────────────────────────────────────────────────────────
   tagChip: ImageOpsTagChip
@@ -179,6 +186,9 @@ export function makeInitialImageOpsState(): ImageOpsState {
     upscaleSize: '4K',
     matchReference: '',
     matchStrength: 80,
+    straightenAngle: 0,
+    scanCorners: null,
+    scanPaper: false,
     tagChip: 'B-ROLL',
   }
 }

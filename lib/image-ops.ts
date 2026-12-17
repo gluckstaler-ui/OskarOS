@@ -26,6 +26,7 @@ import { runLayersAction, type LayersAction, type LayersResult } from './layers'
 import { fromJson, nonDefaults } from './craft/camera-raw'
 import { LOOKS, lookByName } from './craft/looks'
 import { matchColor } from './craft/match-color'
+import { flattenScan, straighten } from './craft/finish'
 import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 
 /**
@@ -114,6 +115,12 @@ export type ImageOp =
    * own pixels. Writes `<stem>-matched.<ext>` beside each.
    */
   | { operation: 'match-color'; params: { reference: string; strength?: number; targets?: string[]; outputName?: string } }
+  /** straighten (K, 17 Dec 2026): a small angle in degrees (+ clockwise), cropped to the largest rectangle of the same
+   *  proportions inside — lib/craft/finish.ts. Writes `<stem>-straight.<ext>`. */
+  | { operation: 'straighten'; params: { angle: number; outputName?: string } }
+  /** scan (K): a photographed page, print or photo flattened — four corners [x, y] in the photo's pixels (top-left,
+   *  top-right, bottom-right, bottom-left) → a rectangle; `paper` makes the paper white. Writes `<stem>-scan.<ext>`. */
+  | { operation: 'scan'; params: { corners: [number, number][]; paper?: boolean; outputName?: string } }
   /**
    * pack-psd (Nano Banana 3 + PhotoCraft craft-psd): pack one or more session images/layers
    * (bottom-to-top) into a Photoshop `.psd` with RLE compression, Unicode layer names, and a real
@@ -778,6 +785,29 @@ export async function runImageOp(
           timestamp: new Date().toISOString(), mode: 'edit',
           nb3: { model: made.model, background: 'transparent', defringed: true },
           origin: originFrom(await readLineage(sessionId), [filename]), // the original's pixels: its origin
+        }))
+        return { ok: true, outputs: [out] }
+      }
+
+      case 'straighten':
+      case 'scan': {
+        const sessionId = basename(sessionDir)
+        const out = resolveOutputName(filename, op.operation === 'scan' ? 'scan' : 'straight', { outputName: op.params?.outputName })
+        let note: string
+        if (op.operation === 'straighten') {
+          const angle = Number(op.params?.angle)
+          if (!Number.isFinite(angle) || Math.abs(angle) > 45) return { ok: false, error: 'angle: degrees between -45 and 45', outputs: [] }
+          await straighten(srcPath, at(out), angle)
+          note = `straightened ${angle > 0 ? '+' : ''}${angle}° from ${filename}`
+        } else {
+          await flattenScan(srcPath, at(out), op.params?.corners as [number, number][], !!op.params?.paper)
+          note = `flattened scan of ${filename}${op.params?.paper ? ', white paper' : ''}`
+        }
+        await appendImagesMdEntry(sessionDir, out, note, op.operation, tag)
+        await withSessionLock(sessionId, async () => appendLineageLocked(sessionId, {
+          id: newGenerationId(), parentImage: filename, sourceImages: [filename], preset: op.operation === 'scan' ? 'Scan' : 'Straighten',
+          userPrompt: note, actualPromptSent: '', resultImage: out, timestamp: new Date().toISOString(), mode: 'edit',
+          origin: originFrom(await readLineage(sessionId), [filename]), // its own pixels, only moved
         }))
         return { ok: true, outputs: [out] }
       }

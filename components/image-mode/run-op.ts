@@ -8,6 +8,7 @@
  * on success or `{error}` (HTTP 4xx/5xx) on failure.
  */
 
+import { defaultScanCorners } from './FinishTools'
 import type { ImageOpsState } from './types'
 
 export interface OutputInfo {
@@ -166,6 +167,14 @@ function buildPayload(input: RunOpInput): { operation: string; params: any } | {
 
     case 'upscale':
       return { operation: 'upscale', params: { size: state.upscaleSize } }
+
+    case 'straighten':
+      if (!state.straightenAngle) return { error: 'turn it first: the angle is 0°' }
+      return { operation: 'straighten', params: { angle: state.straightenAngle } }
+    case 'scan': {
+      if (!imageNaturalSize) return { error: 'the picture has not loaded yet' }
+      return { operation: 'scan', params: { corners: (state.scanCorners || defaultScanCorners(imageNaturalSize)).map(([x, y]) => [Math.round(x), Math.round(y)]), paper: state.scanPaper } }
+    }
 
     case 'match':
       if (!state.matchReference) return { error: 'pick the photo whose colour to take' }

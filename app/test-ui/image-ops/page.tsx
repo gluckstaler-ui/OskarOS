@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react'
 import { ImageOpsWorkshop } from '@/components/image-mode/ImageOpsWorkshop'
 import { MaskOverlay } from '@/components/image-mode/MaskOverlay'
+import { ScanCornersOverlay, StraightenOverlay, defaultScanCorners } from '@/components/image-mode/FinishTools'
 import { makeInitialImageOpsState, type ImageOpsState, type ImageOpsTool } from '@/components/image-mode/types'
 import { originIn } from '@/lib/picture-origin'
 import type { SourceImage } from '@/lib/types'
@@ -44,6 +45,9 @@ export default function ImageOpsHarness() {
         <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={image.path} alt={q.file} style={{ maxWidth: '100%', display: 'block' }} onLoad={(e) => setNatural({ naturalW: e.currentTarget.naturalWidth, naturalH: e.currentTarget.naturalHeight })} />
+          {/* K: the Workshop's picture overlays, as the IMAGE tab mounts them */}
+          {!maskMode && natural && state.tool === 'straighten' && <StraightenOverlay imageUrl={image.path} angle={state.straightenAngle} natural={natural} />}
+          {!maskMode && natural && state.tool === 'scan' && <ScanCornersOverlay corners={state.scanCorners || defaultScanCorners(natural)} natural={natural} onChange={(c) => setState((s) => ({ ...s, scanCorners: c }))} />}
           {maskMode && natural && (
             <MaskOverlay natural={natural} onMaskChange={setMask} expandPx={exp} onExpandChange={setExp} featherPx={fth} onFeatherChange={setFth}
               onPick={async (subject) => {

@@ -45,6 +45,7 @@ import { ResizeBody, ResizeOpsBarRight } from './ResizeTool'
 import { RotateMirrorBody } from './RotateMirrorTool'
 import { FormatBody } from './FormatTool'
 import { CutoutBody, MatchBody, UpscaleBody, CUTOUT_ACCENT, MATCH_ACCENT, UPSCALE_ACCENT } from './Nb3Tools'
+import { ScanBody, StraightenBody, FINISH_ACCENT } from './FinishTools'
 import { runImageOpsCall, type RunOpResult } from './run-op'
 
 // ── Sub-tab spec ─────────────────────────────────────────────────────────────
@@ -57,6 +58,9 @@ const TOOLS: { id: ImageOpsTool; label: string; disabled?: boolean }[] = [
   { id: 'cutout', label: 'CUT OUT' }, // C, 17 Dec 2026 — Nano Banana 3 finds the outline, the pixels stay
   { id: 'upscale', label: 'UPSCALE' }, // C — generated: Nano Banana 3; a client's picture: plain enlargement
   { id: 'match', label: 'MATCH' }, // H, 17 Dec 2026 — the colour of a hero photo, local
+  // K, 17 Dec 2026 — finishing without the model (FinishTools.tsx); sharpen and denoise: Camera Raw › Detail
+  { id: 'straighten', label: 'STRAIGHTEN' },
+  { id: 'scan', label: 'SCAN' },
 ]
 
 const TOOL_COLOR: Record<ImageOpsTool, string> = {
@@ -67,6 +71,8 @@ const TOOL_COLOR: Record<ImageOpsTool, string> = {
   'format-convert': '#8B5CF6', // violet — disabled in v1; visible so layout doesn't shift
   cutout: CUTOUT_ACCENT,
   match: MATCH_ACCENT,
+  straighten: FINISH_ACCENT,
+  scan: FINISH_ACCENT,
   upscale: UPSCALE_ACCENT,
 }
 
@@ -196,6 +202,10 @@ export function ImageOpsWorkshop({
         return <CutoutBody state={state} patch={patch} natural={imageNaturalSize} sourceFilename={selectedImage.filename} image={selectedImage} />
       case 'upscale':
         return <UpscaleBody state={state} patch={patch} natural={imageNaturalSize} sourceFilename={selectedImage.filename} image={selectedImage} />
+      case 'straighten':
+        return <StraightenBody state={state} patch={patch} natural={imageNaturalSize} sourceFilename={selectedImage.filename} image={selectedImage} />
+      case 'scan':
+        return <ScanBody state={state} patch={patch} natural={imageNaturalSize} sourceFilename={selectedImage.filename} image={selectedImage} />
       case 'match':
         return sessionId ? <MatchBody state={state} patch={patch} natural={imageNaturalSize} sourceFilename={selectedImage.filename} image={selectedImage} sessionId={sessionId} /> : null
       default:
@@ -213,6 +223,8 @@ export function ImageOpsWorkshop({
       case 'rotate-mirror':
         return null
       case 'match':
+      case 'straighten':
+      case 'scan':
         return <span style={{ fontSize: 10, color: 'var(--text-dim)', fontStyle: 'italic' }}>local · no model</span>
       case 'cutout':
       case 'upscale':
@@ -244,6 +256,8 @@ export function ImageOpsWorkshop({
         //   58px  footer    (fixed)
         display: 'grid',
         gridTemplateRows: '42px 220px 1fr 58px',
+        // one column that may shrink below its content: the tool row scrolls inside it instead of widening the card
+        gridTemplateColumns: 'minmax(0, 1fr)',
         width: '100%',
         height: '100%',
         minHeight: 0,
@@ -260,9 +274,12 @@ export function ImageOpsWorkshop({
           gap: 12,
           borderBottom: '1px solid var(--border-card)',
           minHeight: 0,
+          minWidth: 0,
         }}
       >
         <div
+          // ten tools are wider than the card at Ralph's window (516 of 620 px, 17 Dec 2026): the row scrolls
+          // sideways, thin scrollbar, the picked tool brought into view
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -271,6 +288,10 @@ export function ImageOpsWorkshop({
             background: 'var(--pill-bg)',
             borderRadius: 6,
             border: '1px solid var(--pill-border)',
+            minWidth: 160,
+            flexShrink: 1,
+            overflowX: 'auto',
+            scrollbarWidth: 'thin',
           }}
         >
           {TOOLS.map((t) => {
@@ -279,9 +300,11 @@ export function ImageOpsWorkshop({
             return (
               <button
                 key={t.id}
+                ref={active ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
                 onClick={() => setTool(t.id)}
                 style={{
-                  padding: '4px 10px',
+                  flexShrink: 0,
+                  padding: '4px 8px',
                   borderRadius: 4,
                   border: 'none',
                   background: active ? color : 'transparent',
@@ -301,7 +324,8 @@ export function ImageOpsWorkshop({
           })}
         </div>
 
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+        {/* the right side keeps its width (never wrapped); the tool row scrolls for it */}
+        <div style={{ flex: '0 0 auto', marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
           {opsBarRight}
         </div>
 

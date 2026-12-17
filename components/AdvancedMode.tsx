@@ -54,6 +54,7 @@ import { type ImageOpsState, makeInitialImageOpsState } from './image-mode/types
 import type { ConversationMessage } from '@/lib/types'
 import { findPreset as findPresetByLabel } from '@/lib/image-presets'
 import { useLayers } from './image-mode/layers/useLayers'
+import { ScanCornersOverlay, StraightenOverlay, defaultScanCorners } from './image-mode/FinishTools'
 import { LayerCanvas, LayerPrompt, LayerStack, LAYERS_ACCENT } from './image-mode/layers/LayersPanels'
 import type { Preset, ComposeData, LayoutData } from '@/lib/image-presets'
 import { brandDataFromVibe, type BrandData } from '@/lib/brand-data'
@@ -1967,6 +1968,10 @@ export function AdvancedMode({
                     )
                     : imageOpsState.tool === 'slice'
                       ? <SliceGridOverlay cols={imageOpsState.sliceCols} rows={imageOpsState.sliceRows} />
+                      : imageOpsState.tool === 'straighten'
+                        ? <StraightenOverlay imageUrl={currentState.selectedImage.path} angle={imageOpsState.straightenAngle} natural={imageNaturalSize} />
+                      : imageOpsState.tool === 'scan'
+                        ? <ScanCornersOverlay corners={imageOpsState.scanCorners || defaultScanCorners(imageNaturalSize)} natural={imageNaturalSize} onChange={(c) => setImageOpsState((s) => ({ ...s, scanCorners: c }))} />
                       : imageOpsState.tool === 'format-convert'
                         ? (
                           // Eyedropper active across ALL three formats per
