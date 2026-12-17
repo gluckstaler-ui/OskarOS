@@ -21,6 +21,8 @@ import { existsSync } from 'fs'
 import path from 'path'
 import { createHash } from 'crypto'
 import { enqueueBuild } from '@/lib/build-escrow'
+import { findPreset, getFlatPresetsForMode } from '@/lib/image-presets'
+import { lookByName } from '@/lib/craft/looks'
 import { internalHeaders } from '@/lib/auth'
 import { ownUrl } from '@/lib/own-url'
 
@@ -40,6 +42,8 @@ interface GenerateImageBody {
   thinkingLevel?: 'MINIMAL' | 'MEDIUM' | 'HIGH'
   /** a black-and-white PNG in the session folder: white may change (refs[0] is the picture edited) */
   mask?: string
+  /** A preset by its label (L): Generate's without refs, Edit's with refs (lib/image-presets.ts) */
+  preset?: string
   packPsd?: boolean
   defringe?: boolean
 }
@@ -51,6 +55,25 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as GenerateImageBody | null
   if (!body?.sessionId) {
     return NextResponse.json({ error: 'sessionId required' }, { status: 400 })
+  }
+  // A preset by name (L, 17 Dec 2026), as Studio's pills do: Generate's presets without refs, Edit's with refs — the
+  // preset's text with the agent's specifics in it, its Nano Banana 3 settings unless the call sets its own
+  if (body.preset) {
+    const mode = body.refs?.length ? 'edit' : 'generate'
+    const p = findPreset(mode, body.preset)
+    const look = lookByName(body.preset)
+    if (!p && look?.name.toLowerCase() === body.preset.trim().toLowerCase()) {
+      return NextResponse.json({ error: `"${look.name}" is a Camera Raw look now (the photo's own pixels, no model): image_camera_raw with look "${look.name}"` }, { status: 400 })
+    }
+    if (!p || (p.kind !== 'generate' && p.kind !== 'edit')) {
+      return NextResponse.json({ error: `no ${mode} preset "${body.preset}" — ${mode}'s presets: ${getFlatPresetsForMode(mode).map((x) => x.label).join(', ')}` }, { status: 400 })
+    }
+    const own = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+    body.prompt = p.kind === 'generate' ? `${p.prompt}${own ? `\n\n${own}` : ''}` : p.editFn(own)
+    body.task ??= p.nb3?.task
+    body.background ??= p.nb3?.background as GenerateImageBody['background']
+    body.thinkingLevel ??= p.nb3?.thinkingLevel as GenerateImageBody['thinkingLevel']
+    body.imageSize ??= p.nb3?.defaultSize as GenerateImageBody['imageSize']
   }
   if (!body.prompt || typeof body.prompt !== 'string') {
     return NextResponse.json({ error: 'prompt required' }, { status: 400 })

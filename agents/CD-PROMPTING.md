@@ -189,6 +189,12 @@ model), and a picture made from a client photo stays **client**. The rule follow
   than a plain enlargement. A client photo gets the plain enlargement (Img Ops) or Camera Raw.
 - **Edit a client photo only inside a painted area**, never "make the whole photo nicer": a whole-picture edit redraws it.
 - **Light and colour of a client photo: Camera Raw**, not the model. Same result, no redraw, full size, free.
+  `image_camera_raw` with `look`: Vibrant, Brighten, Dramatic Contrast, Vintage Film, Golden Hour Warmth, Color Grade
+  (these were Edit presets that redrew the photo). One look for a whole page: `image_ops` `match-color` {reference:
+  the hero, targets: the page's other photos}. A tilted horizon: `straighten` {angle}. A menu, print or page shot at a
+  slant: `scan` {corners}. Sharpen and denoise: `image_camera_raw` sharpen and noise settings. None of these redraws.
+- **Studio's presets by name:** `generate_image` `preset` (Generate's without refs, Edit's with refs) — your prompt
+  then carries only the specifics; the preset brings its wording and its Nano Banana 3 settings.
 - **A real place needs a real photo as reference.** Without one the model invents a plausible interior that is not the
   building (seen on 17 Dec: a school's staircase, convincing and wrong).
 - **Generated people that look real are labelled** as AI-generated on a page (EU rules). Real products shown on a page

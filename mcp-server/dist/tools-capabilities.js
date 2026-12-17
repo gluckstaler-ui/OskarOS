@@ -35,7 +35,8 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
         inputSchema: {
             type: 'object',
             properties: {
-                prompt: { type: 'string', description: 'Nano Banana prompt.' },
+                prompt: { type: 'string', description: 'Nano Banana prompt. With a preset: only the specifics (what, where, the brand) — the preset brings its own wording.' },
+                preset: { type: 'string', description: "A preset of IMAGE by its label, as Ralph's pills: without refs one of Generate's (e.g. \"Hero Banner\"), with refs one of Edit's (e.g. \"Remove Object\", \"Golden Hour\"). Its wording takes your prompt as the specifics, and its Nano Banana 3 settings (task, background, size, thinking) apply unless you set them. An unknown label answers with the list. Tone looks are image_camera_raw `look`, not presets." },
                 ratio: {
                     type: 'string',
                     enum: ['1:1', '16:9', '9:16', '3:4', '4:3'],
@@ -434,8 +435,8 @@ export async function callCapabilityTool(name, args, ctx) {
         // the background; CD polls via job_status to get the filename.
         case 'generate_image': {
             const prompt = String(args.prompt || '').trim();
-            if (!prompt)
-                return { text: 'Error: prompt is required', isError: true };
+            if (!prompt && !args.preset)
+                return { text: 'Error: prompt (or a preset) is required', isError: true };
             const r = await postJson('/api/mcp/generate-image', {
                 sessionId,
                 prompt,
@@ -447,6 +448,7 @@ export async function callCapabilityTool(name, args, ctx) {
                 task: args.task,
                 thinkingLevel: args.thinkingLevel,
                 mask: args.mask,
+                preset: args.preset,
                 packPsd: args.packPsd,
                 defringe: args.defringe,
             });
