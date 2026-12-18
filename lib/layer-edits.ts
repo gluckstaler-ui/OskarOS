@@ -463,7 +463,7 @@ async function snap(g: Lifted, plate: Buffer, W: number): Promise<void> {
 }
 
 /** Fills the places things were taken from, with what is behind them; things near each other together. */
-async function fill(rgba: Buffer, W: number, H: number, taken: Lifted[]): Promise<void> {
+async function fill(rgba: Buffer, W: number, H: number, taken: Lifted[], ground = ''): Promise<void> {
   const groups: (typeof taken)[] = []
   for (const t of taken) {
     const near = groups.filter((g) => g.some((o) => o.at.left < t.at.left + t.at.width && t.at.left < o.at.left + o.at.width && o.at.top < t.at.top + t.at.height && t.at.top < o.at.top + o.at.height))
@@ -482,13 +482,34 @@ async function fill(rgba: Buffer, W: number, H: number, taken: Lifted[]): Promis
     for (const t of g) for (let y = 0; y < t.at.height; y++) for (let x = 0; x < t.at.width; x++) { const i = y * t.at.width + x, k = (y + t.at.top - at.top) * w + x + t.at.left - at.left; if (t.alpha[i] > 128 && t.visible[i] <= 12 && !taken[k]) hole[k] = 0 }
     const names = g.map((t) => `the ${t.thing.label.toLowerCase()}`).join(' and ')
     const before = crop(rgba, W, at)
-    const made = await remembered([before, hole, names], async () => answerAt((await editInPlace({
-      prompt: `Remove ${names} completely, with shadow and reflection. Continue what is behind: the same surfaces, pattern, light and grain. Add nothing new.`,
+    const made = await remembered([before, hole, names + ground], async () => answerAt((await editInPlace({
+      prompt: `Remove ${names} completely, with shadow and reflection. Continue what is behind: the same surfaces, pattern, light and grain. Add nothing new.${ground}`,
       sourceImages: [{ data: (await sharp(before, { raw: { width: w, height: h, channels: 4 } }).removeAlpha().png({ compressionLevel: 2 }).toBuffer()).toString('base64'), mimeType: 'image/png' }],
       maskImage: { data: (await sharp(hole, { raw: { width: w, height: h, channels: 1 } }).png().toBuffer()).toString('base64'), mimeType: 'image/png' },
     })).outputs, w, h))
     for (let y = 0; y < h; y++) made.copy(rgba, ((y + at.top) * W + at.left) * 4, y * w * 4, (y + 1) * w * 4)
   })
+}
+
+/**
+ * The same in a layer with a clear ground (the cat off the sofa's layer): the layer goes on behind the thing where it
+ * would, and stays clear elsewhere. The model sees it on a flat colour that is nowhere in it, and that colour is clear again.
+ */
+async function fillClear(rgba: Buffer, W: number, H: number, taken: Lifted[], name: string): Promise<void> {
+  const grounds: [string, number[]][] = [['green', [0, 190, 60]], ['blue', [30, 60, 230]], ['magenta', [230, 0, 200]], ['grey', [128, 128, 128]]]
+  const near = grounds.map(([, g]) => { let n = 0; for (let o = 0; o < rgba.length; o += 4 * 37) if (rgba[o + 3] > 128 && Math.hypot(rgba[o] - g[0], rgba[o + 1] - g[1], rgba[o + 2] - g[2]) < 90) n++; return n })
+  const [word, key] = grounds[near.indexOf(Math.min(...near))], on = Buffer.allocUnsafe(rgba.length), out = new Uint8Array(W * H)
+  for (let o = 0; o < rgba.length; o += 4) { const a = rgba[o + 3] / 255; for (let c = 0; c < 3; c++) on[o + c] = Math.round(rgba[o + c] * a + key[c] * (1 - a)); on[o + 3] = 255 }
+  const before = Buffer.from(on)
+  await fill(on, W, H, taken, ` The flat ${word} is empty ground: the ${name.toLowerCase()} goes on behind what is removed, with its own outline; where nothing of it would be, the ground is the same flat ${word}.`)
+  for (const g of taken) for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) if (g.visible[y * g.at.width + x] > 12) out[(y + g.at.top) * W + x + g.at.left] = 1
+  for (let k = 0, o = 0; k < out.length; k++, o += 4) {
+    if (!out[k] && on[o] === before[o] && on[o + 1] === before[o + 1] && on[o + 2] === before[o + 2]) continue
+    if (!out[k] && rgba[o + 3] < 250) continue // beside the thing the layer's own soft edge stays
+    const d = Math.hypot(on[o] - key[0], on[o + 1] - key[1], on[o + 2] - key[2]), a = Math.max(0, Math.min(1, (d - 40) / 60))
+    for (let c = 0; c < 3; c++) rgba[o + c] = a ? Math.max(0, Math.min(255, Math.round((on[o + c] - key[c] * (1 - a)) / a))) : 0
+    rgba[o + 3] = Math.round(a * 255)
+  }
 }
 
 /** Takes things out of a layer, each onto its own; what was behind them is filled in (a clear layer stays clear there). */
@@ -507,7 +528,7 @@ async function takeOut(doc: Doc, l: LayerState, p: Pixels, things: Thing[], note
     await stand(p.rgba, W, H, things.flatMap((t) => done.get(t) || []))
     left = left.filter((t) => !done.has(t))
     if (solid) { await fill(rest, W, H, good); for (const g of good) await snap(g, rest, W) }
-    else for (const g of good) for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const o = ((y + g.at.top) * W + x + g.at.left) * 4 + 3; rest[o] = Math.round(rest[o] * (1 - g.visible[y * g.at.width + x] / 255)) }
+    else await fillClear(rest, W, H, good, l.name)
   }
   // all are out: which stands before which, and then each from the front to the back, under what stands before it
   const order = await stand(p.rgba, W, H, things.flatMap((t) => done.get(t) || []))
