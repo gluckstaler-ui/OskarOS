@@ -104,7 +104,7 @@ const CD_ALLOWED = new Set([
     // Phase 2.5 escrow
     'job_status', 'cancel_job',
     // Phase 2 Tier S capabilities
-    'generate_image', 'screenshot', 'snackbar', 'modal',
+    'generate_image', 'generate_video', 'screenshot', 'snackbar', 'modal',
     // Phase 2 Tier A
     'session_meta', 'list_assets', 'find_assets', 'lint_brand_compliance', 'apply_patch',
     // Phase 2 Tier B
@@ -151,6 +151,8 @@ const WEBDEV_ALLOWED = new Set([
     'build_done', 'build_fail', 'build_progress',
     'screenshot', 'snackbar', 'modal',
     'session_meta', 'list_assets', 'lint_brand_compliance',
+    // 18 Dec 2026: a split picture's layers as page markup (image_ops › layers › web). Also in lib/mcp-config.ts.
+    'image_ops',
     'job_status',
     // Ralph 2026-05-18 — WebDev self-critiques in WF mode (Phase 2 wireframes)
     // per agents/webdev-agent.md § "Self-Critique (WF mode only)" lines 514-565.

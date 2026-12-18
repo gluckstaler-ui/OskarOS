@@ -34,8 +34,8 @@ export async function fetchRenderedHtml(rawUrl: string): Promise<string | null> 
 }
 
 /** The agents' screenshot tool: one of Oskar's own pages, full page, PNG to `out`. Answers the HTTP status. */
-export async function shootOwnPage(url: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>, scroll?: number[]): Promise<{ status: number; shots?: string[] }> {
-  return runJob<{ status: number; shots?: string[] }>({ shot: { url, out, viewport, headers, scroll } }, 90_000 + (scroll?.length || 0) * 3_000)
+export async function shootOwnPage(url: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>, scroll?: number[], pointer?: { x: number; y: number; press?: boolean }): Promise<{ status: number; shots?: string[] }> {
+  return runJob<{ status: number; shots?: string[] }>({ shot: { url, out, viewport, headers, scroll, pointer } }, 90_000 + (scroll?.length || 0) * (pointer ? 5_000 : 3_000))
 }
 
 // every job starts Chrome: one at a time on the machine (lib/chrome-lock.ts)

@@ -163,6 +163,7 @@ export const CD_ALLOWED_TOOLS = [
   `mcp__${MCP_SERVER_NAME}__cancel_job`,
   // Capability tools (Phase 2 — Tier S)
   `mcp__${MCP_SERVER_NAME}__generate_image`,
+  `mcp__${MCP_SERVER_NAME}__generate_video`, // also in mcp-server/tools.ts
   `mcp__${MCP_SERVER_NAME}__screenshot`,
   `mcp__${MCP_SERVER_NAME}__snackbar`,
   `mcp__${MCP_SERVER_NAME}__modal`,
@@ -283,6 +284,8 @@ export const WEBDEV_ALLOWED_TOOLS = [
   // Tier A: WebDev can read session state + assets + lint its own output
   `mcp__${MCP_SERVER_NAME}__session_meta`,
   `mcp__${MCP_SERVER_NAME}__list_assets`,
+  // 18 Dec 2026: WebDev takes a split picture's layers as page markup (image_ops › layers › web). Also in mcp-server/tools.ts.
+  `mcp__${MCP_SERVER_NAME}__image_ops`,
   `mcp__${MCP_SERVER_NAME}__lint_brand_compliance`,
   // Ralph 2026-05-18 — WF-mode self-critique. Mirrors mcp-server/tools.ts
   // WEBDEV_ALLOWED. Add to BOTH files in the same commit; the advertise

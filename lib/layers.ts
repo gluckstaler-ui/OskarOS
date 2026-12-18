@@ -39,6 +39,8 @@ export interface LayersResult {
   files: string[]
   width: number
   height: number
+  /** `web`: the picture as page markup — the frame with every layer at its place (skills/scroll-layers). */
+  markup?: string
 }
 
 type ImagesMdEntry = (filename: string, note: string, operation: string) => Promise<void>
@@ -96,6 +98,26 @@ async function composite(sessionDir: string, layers: LayerState[], W: number, H:
 }
 
 const png = (raw: Buffer, W: number, H: number) => sharp(raw, { raw: { width: W, height: H, channels: 4 } }).png()
+
+const pct = (n: number, of: number) => `${+((n / of) * 100).toFixed(3)}%`
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
+/**
+ * The layers as a page shows them (skills/scroll-layers): one frame in the picture's proportions, each layer at its
+ * place in percent, the depth evenly from back to front (the page's author tunes it). Switched-off layers stay out.
+ */
+export function layersMarkup(picture: string, layers: LayerState[], W: number, H: number): string {
+  const shown = layers.filter((l) => l.web && !l.hidden)
+  const stem = slug(stemOf(picture))
+  return [
+    `<div class="ol-frame" style="--ol-w:${W};--ol-h:${H}">`,
+    ...shown.map((l, i) => {
+      const w = l.web!, depth = i === 0 ? 0 : +(0.15 + 0.85 * (i / (shown.length - 1))).toFixed(2)
+      return `  <img src="${attr(w.file)}" alt="" width="${w.w}" height="${w.h}" style="left:${pct(w.x, W)};top:${pct(w.y, H)};width:${pct(w.w, W)}" data-ol-depth="${depth}" data-slot="${stem}-${slug(l.name)}" data-usage="${i === 0 ? 'background' : 'layer'}"> <!-- ${l.name.replace(/--/g, '-')} -->`
+    }),
+    '</div>',
+  ].join('\n')
+}
 
 /** A free name beside the picture: `<stem>-<what>.png`, `-2`, … */
 function freeName(sessionDir: string, picture: string, what: string, ext = 'png'): string {
@@ -265,7 +287,7 @@ export async function runLayersAction(sessionDir: string, picture: string, a: La
         files.push(file)
       }
       await save(sessionId, sessionDir, picture, prev, layers, W, H)
-      return done()
+      return { ...done(), markup: layersMarkup(picture, layers, W, H) }
     }
 
     case 'name': {

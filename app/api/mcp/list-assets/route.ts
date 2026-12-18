@@ -41,6 +41,8 @@ import { readdir, readFile, stat } from 'fs/promises'
 import { existsSync } from 'fs'
 import sharp from 'sharp'
 import { parseImagesMd } from '@/lib/session'
+import { readLineage } from '@/lib/lineage-store'
+import { stateOf } from '@/lib/layers'
 
 const IMAGE_EXTS = /\.(jpg|jpeg|png|webp|gif|avif)$/i
 const VIBE_HTML = /^vibe-.*\.html$/i
@@ -62,6 +64,10 @@ interface AssetRow {
   mtime: string
   vibeUsage: string[]
   cdNote: string
+  /** A split picture: its layers' names, back to front. */
+  layers?: string[]
+  /** A state of another picture: same frame, one thing changed. */
+  variantOf?: string
 }
 
 function gcd(a: number, b: number): number {
@@ -156,7 +162,16 @@ export async function POST(request: Request) {
   }
 
   const entries = await readdir(sessionDir)
-  const imageFiles = entries.filter((f) => IMAGE_EXTS.test(f))
+  // Nano Banana 3: the last record of a picture says whether it is split and whose state it is. A layered picture is one
+  // row, as in the library; its layer files are its parts, not assets.
+  const layersOf = new Map<string, string[]>(), variantOf = new Map<string, string>(), parts = new Set<string>()
+  for (const rec of await readLineage(sessionId)) {
+    if (rec.variantOf) variantOf.set(rec.resultImage, rec.variantOf)
+    const st = stateOf(rec)
+    for (const l of st) parts.add(l.file)
+    if (st.length) layersOf.set(rec.resultImage, st.map((l) => l.name))
+  }
+  const imageFiles = entries.filter((f) => IMAGE_EXTS.test(f) && !parts.has(f))
 
   // IMAGES.md metadata
   let parsed: Awaited<ReturnType<typeof parseImagesMd>>
@@ -213,6 +228,8 @@ export async function POST(request: Request) {
       mtime: mtimeIso,
       vibeUsage: usage.get(filename) || [],
       cdNote: oneLineCdNote(meta?.cdAnalysis),
+      ...(layersOf.has(filename) ? { layers: layersOf.get(filename) } : {}),
+      ...(variantOf.has(filename) ? { variantOf: variantOf.get(filename) } : {}),
     })
   }
 

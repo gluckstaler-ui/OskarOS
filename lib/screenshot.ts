@@ -497,8 +497,10 @@ export async function fetchRenderedHtml(rawUrl: string, hardTimeoutMs = 20_000):
  */
 /** `scroll`: positions 0…1 of the scrollable height — a scroll page has no single state, so each position is its own
  *  picture of the window (not the full page), taken once the page's scroll-driven motion has settled; written beside
- *  `out` as `<out>-at-<percent>.png`. Without it: one full-page picture at `out`. */
-export async function shootOwnPage(pageUrl: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>, scroll?: number[]): Promise<{ status: number; shots?: string[] }> {
+ *  `out` as `<out>-at-<percent>.png`. Without it: one full-page picture at `out`.
+ *  `pointer`: the cursor in the window at each position (0…1 of it), with `press` the button held down — a lens, a
+ *  magnifier, press and hold (skills/scroll-layers); those files end in `-hover` / `-press`. */
+export async function shootOwnPage(pageUrl: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>, scroll?: number[], pointer?: { x: number; y: number; press?: boolean }): Promise<{ status: number; shots?: string[] }> {
   let browser: Browser | null = null
   try {
     browser = await spawnBrowser()
@@ -520,9 +522,17 @@ export async function shootOwnPage(pageUrl: string, out: string, viewport: { wid
       await page.evaluate((f) => window.scrollTo(0, f * Math.max(0, document.documentElement.scrollHeight - window.innerHeight)), at)
       // scroll handlers, rAF loops and eased layers settle (scroll-craft lerps toward the target)
       await new Promise((r) => setTimeout(r, 900))
+      if (pointer) {
+        const x = Math.round(Math.min(1, Math.max(0, pointer.x)) * (viewport.width - 1)), y = Math.round(Math.min(1, Math.max(0, pointer.y)) * (viewport.height - 1))
+        await page.mouse.move(Math.max(0, x - 40), y)
+        await page.mouse.move(x, y, { steps: 6 })
+        if (pointer.press) await page.mouse.down()
+        await new Promise((r) => setTimeout(r, 1400))
+      }
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-      const shot = out.replace(/\.png$/, '') + `-at-${Math.round(at * 100)}.png`
+      const shot = out.replace(/\.png$/, '') + `-at-${Math.round(at * 100)}${pointer ? (pointer.press ? '-press' : '-hover') : ''}.png`
       await page.screenshot({ path: shot as `${string}.png`, type: 'png', fullPage: false })
+      if (pointer?.press) await page.mouse.up()
       shots.push(shot)
     }
     return { status, shots }

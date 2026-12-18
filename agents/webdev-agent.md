@@ -147,7 +147,12 @@ Files are tiered by reading discipline:
 
 ### TIER 2 — ALWAYS-READ if trigger matches (e.g. animation, slide deck, etc.)
 
-- `skills/scroll-craft/` — the scroll-page craft (journey, devices `scrub` / `pin` / `reveal` / `parallax` / `count`, the `data-sc-*` engine, verification by scrolling). **WHEN:** CD's brief names a scroll experience, a depth hero, scroll scenes, or a layered/states image set. **HOW:** read `skills/references/scroll-craft-oskar.md` first (what changes in Oskar), then the skill's `SKILL.md` and `references/devices.md`. In a vibe the engine is INLINED (`engine/scrollcraft.css` into `<style>`, `engine/scrollcraft.js` into `<script>`): the one-file rule stands. Every plane and state is an `<img>` with `data-slot` + `data-usage` like any image (hot-swap and the inline editor depend on it), inside the engine's layer elements — never a CSS background.
+- `skills/scroll-craft/` + `skills/scroll-layers/` — the scroll page: scroll acts, film, cues (scroll-craft) and Nano Banana 3's layers and states — depth, press and hold, the lens, the magnifier, states over the scroll, parts that fly together (scroll-layers, Oskar's own). **WHEN:** CD's spec names a scroll experience, a depth hero, scroll scenes, layers, states or a film. **HOW:**
+  1. Read `skills/references/scroll-craft-oskar.md` (§ Scenes and what they are made of), the header of `skills/scroll-layers/layers.js` (every attribute) and `skills/scroll-craft/references/devices.md`.
+  2. `list_assets` shows which pictures are split (`layers`) and which are states of another (`variantOf`). For each split picture: `image_ops({ filename, operation: "layers", params: { action: "web" } })` — the answer is the finished frame markup, every layer at its place. Set the depths by what you see: the background 0, what stands in front near 1.
+  3. Engines go in by script: the empty `<style data-engine="…">` / `<script data-engine="…">` tags, then `node skills/scroll-layers/inline.mjs public/<session>/<page>.html` (run it again after every rewrite of the file). Typing an engine out costs 20,000 tokens and breaks it.
+  4. Text never stands on a moving picture unread: a scrim or a calm area under it, in every state of the picture.
+  5. Verify by scrolling: `screenshot` with `scroll` on desktop and mobile, then every scene that answers to the cursor with `pointer` and `pointer.press`. Look at each file.
 
 
 #### Typography MUST-READ - always-read on: ANY build that names a font

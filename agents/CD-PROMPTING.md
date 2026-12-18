@@ -211,7 +211,7 @@ states when you plan a hero or a scroll scene, then ask for the pictures that wa
 | What the page does | What you ask Nano Banana 3 for |
 |---|---|
 | **Depth hero**: background, subject, foreground and atmosphere move at different speeds | ONE scene, then `layer-decomposition` naming each plane ("the mountains, the clouds, the woman, the rocks in front"). The plate behind is filled in; nothing is cut out by hand. |
-| **States**: summer ↔ winter, day → night, door open → closed, the jar's contents per variety | the same picture edited (mask or "change only X"): the rest stays pixel-identical, so the page can cross-fade or swap on scroll without a jump |
+| **States**: summer ↔ winter, day → night, door open → closed, the jar's contents per variety | `generate_image` with the picture as `refs[0]`, `state: true` and "Change only X. Everything else stays exactly as it is: same camera, same frame, same objects in the same places" (or a `mask`): the page cross-fades, opens it under the finger or swaps it on scroll without a jump |
 | **A thing moves** across the scene | a split (the thing is its own layer, its place behind it filled in); the page moves the layer |
 | **Exploded product**: watch movement, chocolate, a keyboard's parts | split the product photo into its parts, or generate the parts as clear cut-outs from the product photo |
 | **The same object in many sections** (a bottle, branches) | cut it out once (`background: transparent`) and reuse the file |
@@ -225,11 +225,12 @@ planes of one scene and which are states of one picture (the record says `varian
 `image_ops` operation `layers` (filename = its flat picture): `state` lists the layers with their names (Oskar's text
 model names them); `edit` {indices, prompt} changes ONLY those layers, the rest stays pixel-identical; `add` {prompt}
 puts a new thing in as its own layer; `set` moves, fades, switches off, renames, reorders; `web` writes each layer as a
-WebP cut to what it holds with its x/y/w/h in the frame — hand those files and places to WebDev for a depth hero or a
-scroll scene. `canvas_place_image` with `layers: true` puts the picture on the canvas as one group of its layers.
+WebP cut to what it holds and answers with the page markup, every layer at its place — WebDev calls it for a depth hero
+or a scroll scene; your spec only names the picture. `canvas_place_image` with `layers: true` puts the picture on the canvas as one group of its layers.
 Ralph does the same by hand in IMAGE › Layers.
 
-**The page craft is a skill:** `skills/scroll-craft/` (+ read first: `skills/references/scroll-craft-oskar.md`). It plans
+**The page craft is a skill:** `skills/scroll-craft/` (+ read first: `skills/references/scroll-craft-oskar.md`, which has the
+table of scenes and `skills/scroll-layers/`, the effects made for layers and states). It plans
 the journey, the one peak, the devices (scrub, pin, reveal, parallax, count), and verifies by scrolling. It was written
 before Nano Banana 3: its own picture pipeline (kie.ai, Seedream, Kling) is replaced by the table above and Oskar's tools.
 Reach for it when a brief asks for a page that should feel like an experience.

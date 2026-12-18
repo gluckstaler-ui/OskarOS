@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { mkdir } from 'fs/promises'
 import path from 'path'
 import crypto from 'crypto'
+import sharp from 'sharp'
 import { generateImage, AspectRatio, ImageSize, ImageBackground, ImageTask, ThinkingLevel } from '@/lib/gemini'
 import { persistNb3Outputs } from '@/lib/nb3-artifacts'
 import { publish } from '@/lib/event-bus'
 import { upsertImageMetadata } from '@/lib/images-md-writer'
 import { appendLineage, newGenerationId, originOfNew } from '@/lib/lineage-store'
+import { resolveSessionFile } from '@/lib/session-paths'
 import type { GenerationRecord } from '@/lib/types'
 
 export const maxDuration = 300 // 5 minutes for NB3 SVG_LAYERING / multi-layer / 8K
@@ -29,6 +31,8 @@ export interface ImageGenerationPayload {
   sourceFilenames?: string[]
   packPsd?: boolean
   defringe?: boolean
+  /** The result is a state of this picture of the session: its exact size, recorded as `variantOf`. */
+  stateOf?: string
   /**
    * Optional parent prompt block id (e.g. `img-goofy-v1`). When set, the
    * generated `#### filename` IMAGES.md entry nests under that `### img-N`
@@ -83,6 +87,7 @@ export async function POST(req: NextRequest) {
       sourceFilenames,
       packPsd,
       defringe,
+      stateOf,
     } = body
 
     if (!sessionId || !vibe || !purpose || (!prompt && task !== 'upscale' && task !== 'layer-decomposition')) {
@@ -138,6 +143,15 @@ export async function POST(req: NextRequest) {
       model: genResult.model,
     })
     const filename = persisted.filename
+    // a state of another picture lies exactly on it: the same size to the pixel (18 Dec 2026)
+    if (stateOf && resolveSessionFile(sessionId, stateOf)) {
+      const base = await sharp(resolveSessionFile(sessionId, stateOf)!).metadata(), file = path.join(sessionDir, filename)
+      const made = await sharp(file).metadata()
+      if (base.width && base.height && (made.width !== base.width || made.height !== base.height)) {
+        const same = sharp(await fs.promises.readFile(file)).resize(base.width, base.height, { fit: 'fill' })
+        await (/\.jpe?g$/i.test(filename) ? same.jpeg({ quality: 95, chromaSubsampling: '4:4:4' }) : same).toFile(file)
+      }
+    }
     const publicPath = `/${sessionId}/${filename}`
     console.log(`[${requestId}] Image saved to: ${publicPath} (${persisted.createdFiles.length} file(s))`)
 
@@ -194,7 +208,7 @@ export async function POST(req: NextRequest) {
         nb3: persisted.nb3,
         // references without names can't be told apart: counted as the client's, the safe side
         origin: referenceImages?.length && sources.length < referenceImages.length ? 'client' : await originOfNew(sessionId, sources),
-        ...(maskImage && sources[0] ? { variantOf: sources[0] } : {}),
+        ...(stateOf || (maskImage && sources[0]) ? { variantOf: stateOf || sources[0] } : {}),
       }
       await appendLineage(sessionId, record)
       // the answer's other pictures: each its own record (B)

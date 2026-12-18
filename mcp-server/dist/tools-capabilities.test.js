@@ -27,6 +27,7 @@ describe('CAPABILITY_TOOL_DEFINITIONS', () => {
         expect(names).toEqual([
             // Tier S
             'generate_image',
+            'generate_video',
             'screenshot',
             'snackbar',
             'modal',

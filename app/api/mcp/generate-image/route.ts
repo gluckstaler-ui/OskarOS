@@ -20,6 +20,7 @@ import { readFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import path from 'path'
 import { createHash } from 'crypto'
+import sharp from 'sharp'
 import { enqueueBuild } from '@/lib/build-escrow'
 import { findPreset, getFlatPresetsForMode } from '@/lib/image-presets'
 import { lookByName } from '@/lib/craft/looks'
@@ -42,6 +43,8 @@ interface GenerateImageBody {
   thinkingLevel?: 'MINIMAL' | 'MEDIUM' | 'HIGH'
   /** a black-and-white PNG in the session folder: white may change (refs[0] is the picture edited) */
   mask?: string
+  /** The result is a STATE of refs[0]: its frame and size, one thing changed (18 Dec 2026) */
+  state?: boolean
   /** A preset by its label (L): Generate's without refs, Edit's with refs (lib/image-presets.ts) */
   preset?: string
   packPsd?: boolean
@@ -79,7 +82,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'prompt required' }, { status: 400 })
   }
 
-  const ratio = body.ratio && VALID_RATIOS.has(body.ratio) ? body.ratio : '16:9'
+  if (body.state && !body.refs?.length) return NextResponse.json({ error: 'state: the picture it is a state of goes in refs[0]' }, { status: 400 })
+  let ratio = body.ratio && VALID_RATIOS.has(body.ratio) ? body.ratio : '16:9'
   const imageSize = body.imageSize && VALID_SIZES.has(body.imageSize) ? body.imageSize : '2K'
   const slot = (body.slot || 'b-roll').trim()
 
@@ -115,6 +119,14 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // A state keeps the frame of the picture it belongs to: the nearest ratio to ask for, the exact size on arrival
+  if (body.state && existsSync(path.join(sessionDir, body.refs![0]))) {
+    const m = await sharp(path.join(sessionDir, body.refs![0])).metadata()
+    const own = (m.width || 16) / (m.height || 9)
+    const off = (r: string) => { const [w, h] = r.split(':').map(Number); return Math.abs(Math.log(w / h / own)) }
+    ratio = [...VALID_RATIOS].sort((a, b) => off(a) - off(b))[0]
+  }
+
   // Edit inside a mask: the mask is a file of the session like the refs; the picture it belongs to is refs[0]
   let maskImage: string | undefined
   if (body.mask) {
@@ -139,7 +151,7 @@ export async function POST(req: NextRequest) {
   const refsHash = referenceImages.length
     ? createHash('sha1').update(referenceImages.join('|')).digest('hex').slice(0, 6)
     : 'noref'
-  const dedupTarget = `${(body.slot || 'b-roll').slice(0, 24)}:${promptHash}:${refsHash}${body.mask ? `:${body.mask}` : ''}`
+  const dedupTarget = `${(body.slot || 'b-roll').slice(0, 24)}:${promptHash}:${refsHash}${body.mask ? `:${body.mask}` : ''}${body.state ? ':state' : ''}`
 
   const enqueued = enqueueBuild({
     sessionId: body.sessionId,
@@ -167,6 +179,7 @@ export async function POST(req: NextRequest) {
             sourceFilenames: Array.isArray(body.refs) ? body.refs : [],
             packPsd: body.packPsd,
             defringe: body.defringe,
+            stateOf: body.state ? body.refs![0] : undefined,
           }),
           signal, // cancel_job propagates here
         })

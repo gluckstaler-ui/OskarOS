@@ -440,7 +440,7 @@ async function fetchRenderedHtml(rawUrl, hardTimeoutMs = 2e4) {
     }
   }
 }
-async function shootOwnPage(pageUrl, out, viewport, headers, scroll) {
+async function shootOwnPage(pageUrl, out, viewport, headers, scroll, pointer) {
   let browser = null;
   try {
     browser = await spawnBrowser();
@@ -460,9 +460,17 @@ async function shootOwnPage(pageUrl, out, viewport, headers, scroll) {
     for (const at of scroll.map((f) => Math.min(1, Math.max(0, f)))) {
       await page.evaluate((f) => window.scrollTo(0, f * Math.max(0, document.documentElement.scrollHeight - window.innerHeight)), at);
       await new Promise((r) => setTimeout(r, 900));
+      if (pointer) {
+        const x = Math.round(Math.min(1, Math.max(0, pointer.x)) * (viewport.width - 1)), y = Math.round(Math.min(1, Math.max(0, pointer.y)) * (viewport.height - 1));
+        await page.mouse.move(Math.max(0, x - 40), y);
+        await page.mouse.move(x, y, { steps: 6 });
+        if (pointer.press) await page.mouse.down();
+        await new Promise((r) => setTimeout(r, 1400));
+      }
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const shot = out.replace(/\.png$/, "") + `-at-${Math.round(at * 100)}.png`;
+      const shot = out.replace(/\.png$/, "") + `-at-${Math.round(at * 100)}${pointer ? pointer.press ? "-press" : "-hover" : ""}.png`;
       await page.screenshot({ path: shot, type: "png", fullPage: false });
+      if (pointer?.press) await page.mouse.up();
       shots.push(shot);
     }
     return { status, shots };
@@ -978,7 +986,7 @@ async function main() {
   }
   const job = JSON.parse(arg);
   let result;
-  if ("shot" in job) result = await shootOwnPage(job.shot.url, job.shot.out, job.shot.viewport, job.shot.headers, job.shot.scroll);
+  if ("shot" in job) result = await shootOwnPage(job.shot.url, job.shot.out, job.shot.viewport, job.shot.headers, job.shot.scroll, job.shot.pointer);
   else if ("rendered" in job) result = { html: await fetchRenderedHtml(job.rendered) };
   else result = await captureUrl(job.rawUrl, job.ctx);
   (0, import_node_fs.writeFileSync)(job.resultPath, JSON.stringify(result));

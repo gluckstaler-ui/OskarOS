@@ -68,7 +68,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                     type: 'string',
                     enum: ['generate', 'upscale', 'layer-decomposition', 'svg-layering'],
                     description: 'NB3 task: "generate" (default), "upscale" (faithful 2K/4K/8K upsampling of refs[0]), ' +
-                        '"layer-decomposition" (3-6 aligned RGBA layers + auto PhotoCraft .psd), or ' +
+                        '"layer-decomposition" (splits refs[0] into an inpainted background + one aligned RGBA layer per thing you name), or ' +
                         '"svg-layering" (editable layered SVG with live <text> + PNG preview).',
                 },
                 thinkingLevel: {
@@ -80,14 +80,41 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                     type: 'string',
                     description: 'Edit inside a mask: filename of a black-and-white PNG in the session folder, the size of refs[0] — white may change, black stays as it is. refs[0] is the picture edited. Everything outside the white keeps its pixels.',
                 },
+                state: {
+                    type: 'boolean',
+                    description: 'true: the result is a STATE of refs[0] — the same picture with one thing changed (winter → summer, closed → open, the jar with another honey). It keeps that picture\'s frame and size and is recorded as its state, so a page can open, cross-fade or swap the two (skills/scroll-layers). Say what changes and "everything else stays exactly as it is".',
+                },
                 packPsd: {
                     type: 'boolean',
-                    description: 'Pack output layer(s) into a Photoshop .psd via PhotoCraft craft-psd (default true for layer-decomposition).',
+                    description: 'Also write the result as a Photoshop .psd (layers named). Not needed for layers: image_ops "layers" {action:"psd"} writes it any time.',
                 },
                 defringe: {
                     type: 'boolean',
                     description: 'Run PhotoCraft alpha edge color decontamination on transparent PNG output.',
                 },
+            },
+            required: ['prompt'],
+        },
+    },
+    // ── Tier S: generate_video (18 Dec 2026) ─────────────────────────────
+    {
+        name: 'generate_video',
+        description: 'Film what a page scrolls through (Gemini Omni Flash, the VIDEO tab\'s model): the bee flies into the hive, honey runs ' +
+            'into the jar. Returns a jobId; job_status has {filename, scrub, poster}: `scrub` is the film cut for scrolling ' +
+            '(dense keyframes, no sound) for <video data-sc-scrub>, `poster` its first frame. Start and end on our own pictures ' +
+            '(first, last) so the film meets the page without a jump, or show the thing it must keep (refs). About $0.10 a second ' +
+            'at 720p, $0.15 at 1080p: one film a page, none when the brief says pictures only. Prompting: agents/CD-VIDEO-PROMPTING.md.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                prompt: { type: 'string', description: 'What happens, in order, as one camera move. One continuous shot: a cut jumps under the scroll.' },
+                first: { type: 'string', description: 'First frame: a picture of the session.' },
+                last: { type: 'string', description: 'Last frame (needs first; 10 s or less).' },
+                refs: { type: 'array', items: { type: 'string' }, description: 'Pictures of what must look the same (the jar, the logo). Not together with first/last.' },
+                ratio: { type: 'string', enum: ['16:9', '9:16'], description: '16:9 for desktop, 9:16 for the phone. Default 16:9.' },
+                seconds: { type: 'number', description: '3–40, default 8. Above 10 it is made in parts.' },
+                resolution: { type: 'string', enum: ['720p', '1080p'], description: 'Default 720p.' },
+                name: { type: 'string', description: 'File name without extension, e.g. "bienenflug".' },
             },
             required: ['prompt'],
         },
@@ -123,6 +150,11 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
                     type: 'array',
                     items: { type: 'number' },
                     description: 'A scroll page has no single state: positions 0…1 of the page (e.g. [0, 0.2, 0.4, 0.6, 0.8, 1]); each becomes a picture of the window at that position once the scroll motion has settled. Without it: one full-page picture.',
+                },
+                pointer: {
+                    type: 'object',
+                    description: 'With scroll: puts the cursor into the window at every position, so what answers to it is in the picture — a lens, a magnifier, steam on hover. {x, y} are 0…1 of the window; press: true holds the button down (press and hold → the other state). Take the same position without it to compare.',
+                    properties: { x: { type: 'number' }, y: { type: 'number' }, press: { type: 'boolean' } },
                 },
             },
             required: ['target'],
@@ -209,7 +241,10 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'is multimodal; the actual file beats a 160px shrink). Per-asset shape: ' +
             'filename, status, broken, sizeKB, dimensions ("WxH"), aspectRatio ("W:H"), ' +
             'mtime, vibeUsage (["vibe-3:hero", "vibe-7:portrait"]), cdNote (one line ' +
-            '≤120 chars from IMAGES.md). Filters: tag, vibe, broken (true=isolate dead ' +
+            '≤120 chars from IMAGES.md), layers (names back to front when the picture is split: image_ops ' +
+            '"layers" {action:"web"} gives them as page markup), variantOf (it is a STATE of that picture: same ' +
+            'frame, one thing changed — a page cross-fades, opens or swaps the two). A layered picture is one row; ' +
+            'its layer files are not listed. Filters: tag, vibe, broken (true=isolate dead ' +
             'refs), usedIn (false=orphans on disk with zero HTML refs). Paginated: ' +
             'limit default 50, max 200. Response envelope: { assets, total, truncated }.',
         inputSchema: {
@@ -331,7 +366,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'upscale ({size?: "2K"|"4K"|"8K", outputName?} — a generated picture by Nano Banana 3; a client\'s picture is enlarged plainly, never redrawn), ' +
             'pick-mask ({subject} or {from: a cut-out/layer file}, grow? — writes masks/<picture>-<subject>.png: white where the thing is; pass it as generate_image\'s mask to edit only there. The result is a STATE of the picture), ' +
             'layers ({action, …} on a layered picture — filename is its flat picture: "state" lists the layers (name, file, eye, move, fade); "set" {layers} writes names, order, hidden, dx/dy, opacity and rewrites the flat picture; ' +
-            '"merge" {indices}; "duplicate" {index}; "extract" {indices} saves the pick as its own picture; "flatten"; "psd" writes the Photoshop file now; "web" writes a WebP per layer cut to what it holds + its x/y/w/h in the frame (a scroll page moves them); ' +
+            '"merge" {indices}; "duplicate" {index}; "extract" {indices} saves the pick as its own picture; "flatten"; "psd" writes the Photoshop file now; "web" writes a WebP per layer cut to what it holds and answers with the finished page markup, every layer at its place (skills/scroll-layers moves them); ' +
             '"name" lets the text model name them; "edit" {indices, prompt} changes ONLY the picked layers with Nano Banana 3, the rest untouched; "add" {prompt} adds a new thing as its own layer. Split a picture first with generate_image task "layer-decomposition"), ' +
             'match-color ({reference: the hero photo, targets?: [the page\'s other photos], strength? 0–1 = 0.8} — one look for a set: each photo takes the reference\'s colour, its own pixels, no model; writes <stem>-matched.<ext>), ' +
             'straighten ({angle: degrees, + clockwise} — a tilted horizon or wall levelled, cut to the largest rectangle of the same proportions; <stem>-straight.<ext>), ' +
@@ -448,6 +483,7 @@ export async function callCapabilityTool(name, args, ctx) {
                 task: args.task,
                 thinkingLevel: args.thinkingLevel,
                 mask: args.mask,
+                state: args.state === true,
                 preset: args.preset,
                 packPsd: args.packPsd,
                 defringe: args.defringe,
@@ -467,6 +503,15 @@ export async function callCapabilityTool(name, args, ctx) {
             }
             return { text: `generate_image error: ${r.body?.error || 'unknown'}`, isError: true };
         }
+        case 'generate_video': {
+            const prompt = String(args.prompt || '').trim();
+            if (!prompt)
+                return { text: 'Error: prompt is required', isError: true };
+            const r = await postJson('/api/mcp/generate-video', { ...args, sessionId, prompt });
+            if (!r.ok || !r.body?.jobId)
+                return { text: `generate_video failed: ${r.error || r.body?.error || 'unknown'}`, isError: true };
+            return { text: `generate_video enqueued: jobId=${r.body.jobId}${r.body.deduped ? ' (already running)' : ''}. One to four minutes; poll via job_status.`, isError: false };
+        }
         case 'screenshot': {
             const target = String(args.target || '').trim();
             if (!target)
@@ -476,6 +521,7 @@ export async function callCapabilityTool(name, args, ctx) {
                 target,
                 frame: args.frame || 'desktop',
                 ...(Array.isArray(args.scroll) ? { scroll: args.scroll } : {}),
+                ...(args.pointer ? { pointer: args.pointer } : {}),
             });
             if (!r.ok)
                 return { text: `screenshot failed: ${r.error}`, isError: true };
@@ -615,8 +661,14 @@ export async function callCapabilityTool(name, args, ctx) {
             const summary = (r.body.outputs || [])
                 .map((o) => `${o.filename} (${o.dimensions || '?'}, ${o.sizeKB}KB)`)
                 .join(', ');
+            // The layers themselves: without them nobody but Studio's Layers tab knew a layer's name, index or place
+            // (until 18 Dec 2026 the answer named the written files only, and no page was ever built with layers).
+            const L = r.body.layers;
+            const list = L?.layers.length
+                ? `\n${L.layers.length} layers of ${filename} (${L.width}x${L.height}), back to front:\n` + L.layers.map((l, i) => `${i}: ${l.name} — ${l.file}${l.hidden ? ' · off' : ''}${l.dx || l.dy ? ` · moved ${l.dx || 0},${l.dy || 0}` : ''}${l.opacity != null && l.opacity < 1 ? ` · opacity ${l.opacity}` : ''}${l.web ? ` · web ${l.web.file} x${l.web.x} y${l.web.y} w${l.web.w} h${l.web.h}` : ''}`).join('\n')
+                : L ? `\n${filename} has no layers (split it: generate_image task "layer-decomposition").` : '';
             return {
-                text: `image_ops ${operation} → ${summary}`,
+                text: `image_ops ${operation} → ${summary}${list}${L?.markup ? `\n\nOn the page (skills/scroll-layers/layers.js; inside a .ol-scene):\n${L.markup}` : ''}`,
                 isError: false,
             };
         }

@@ -203,6 +203,8 @@ export interface GenerationRecord {
    *  (supplied, or itself made from the client's), else 'generated'. The model may redraw its own pictures, never a
    *  client's: Upscale only on generated ones (lib/lineage-store.ts originIn). Older records lack it. */
   origin?: 'client' | 'generated'
+  /** A STATE of this picture: the same frame, one thing changed (a masked edit, or generate_image `state`). */
+  variantOf?: string
   /** Video records only (Image mode → VIDEO / VID → VID). userPrompt and
    *  actualPromptSent hold the tab's whole prompt (with its ✂ cuts). */
   video?: VideoLineage

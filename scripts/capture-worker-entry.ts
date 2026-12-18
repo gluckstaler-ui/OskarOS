@@ -21,14 +21,14 @@ import { captureUrl, fetchRenderedHtml, shootOwnPage, type ScoutCaptureCtx } fro
 type Job =
   | { rawUrl: string; ctx: ScoutCaptureCtx; resultPath: string }
   | { rendered: string; resultPath: string }
-  | { shot: { url: string; out: string; viewport: { width: number; height: number }; headers: Record<string, string>; scroll?: number[] }; resultPath: string }
+  | { shot: { url: string; out: string; viewport: { width: number; height: number }; headers: Record<string, string>; scroll?: number[]; pointer?: { x: number; y: number; press?: boolean } }; resultPath: string }
 
 async function main() {
   const arg = process.argv[2]
   if (!arg) { process.stderr.write('capture-worker: missing payload arg\n'); process.exit(2) }
   const job = JSON.parse(arg) as Job
   let result: unknown
-  if ('shot' in job) result = await shootOwnPage(job.shot.url, job.shot.out, job.shot.viewport, job.shot.headers, job.shot.scroll)
+  if ('shot' in job) result = await shootOwnPage(job.shot.url, job.shot.out, job.shot.viewport, job.shot.headers, job.shot.scroll, job.shot.pointer)
   else if ('rendered' in job) result = { html: await fetchRenderedHtml(job.rendered) }
   else result = await captureUrl(job.rawUrl, job.ctx)
   writeFileSync(job.resultPath, JSON.stringify(result))
