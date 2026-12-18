@@ -8,6 +8,7 @@
  * Splitting and cutting out take only WHERE a thing is from the model: the pixels are the photo's own, the model's
  * only where something in front hid them.
  */
+import { createHash } from 'crypto'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import sharp from 'sharp'
@@ -273,6 +274,21 @@ async function locate(p: Pixels, wanted?: string): Promise<Thing[]> {
   })
 }
 
+/** The model's answers of this hour, so a step that stopped half way (Google full) goes on where it was, unpaid. */
+const answers: Map<string, { at: number; value: Promise<any> }> = ((globalThis as any).__oskarLayerAnswers ??= new Map())
+function remembered<T>(parts: (Buffer | string)[], ask: () => Promise<T>): Promise<T> {
+  const h = createHash('sha1')
+  for (const p of parts) h.update(p)
+  const key = h.digest('hex'), known = answers.get(key)
+  if (known) { known.at = Date.now(); return known.value }
+  for (const [k, a] of answers) if (Date.now() - a.at > 3_600_000) answers.delete(k)
+  while (answers.size > 23) answers.delete([...answers].sort((a, b) => a[1].at - b[1].at)[0][0])
+  const value = ask()
+  answers.set(key, { at: Date.now(), value })
+  value.catch(() => answers.delete(key))
+  return value
+}
+
 /** Runs jobs side by side, `n` at a time (more at once only makes Google answer "busy"). */
 async function sideBySide<A, B>(items: A[], n: number, job: (a: A) => Promise<B>): Promise<B[]> {
   const out: B[] = [], left = items.map((a, i) => ({ a, i }))
@@ -287,13 +303,34 @@ const around = (b: Box, by: number, W: number, H: number): R => {
   return { left, top, width: Math.min(W, Math.ceil(b[2] * W + m)) - left, height: Math.min(H, Math.ceil(b[3] * H + m)) - top }
 }
 
-interface Lifted { thing: Thing; at: R; own: Buffer; tuned: Buffer; hid: Buffer; alpha: Buffer; match: number; rgba: Buffer; visible: Buffer }
+export interface Lifted { thing: Thing; at: R; own: Buffer; tuned: Buffer; hid: Buffer; alpha: Buffer; match: number; rgba: Buffer; visible: Buffer }
 
 /** A thing found in the picture: its outline, and the model's drawing of it where something stands in front of it. */
-async function lift(rgba: Buffer, W: number, H: number, t: Thing): Promise<Lifted> {
+export async function lift(rgba: Buffer, W: number, H: number, t: Thing): Promise<Lifted> {
   const at = around(t.box, 0.1, W, H), { width: w, height: h } = at, own = crop(rgba, W, at), N = w * h
-  const found = await findAlpha(await sharp(own, { raw: { width: w, height: h, channels: 4 } }).flatten({ background: '#808080' }).png({ compressionLevel: 2 }).toBuffer(), `the ${t.label.toLowerCase()}`)
+  const name = `the ${t.label.toLowerCase()}`
+  const packed = await remembered([own, name], async () => {
+    const f = await findAlpha(await sharp(own, { raw: { width: w, height: h, channels: 4 } }).flatten({ background: '#808080' }).png({ compressionLevel: 2 }).toBuffer(), name)
+    return { match: f.match, png: await sharp(f.answer, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 2 }).toBuffer(), alpha: await sharp(f.alpha, { raw: { width: w, height: h, channels: 1 } }).png().toBuffer() }
+  })
+  const found = { match: packed.match, answer: await sharp(packed.png).ensureAlpha().raw().toBuffer(), alpha: await sharp(packed.alpha).extractChannel(0).raw().toBuffer() }
   const { answer, alpha } = found
+  // a thing cut by the picture's edge goes to the edge: the model likes to stop a few pixels short of it
+  const reach = Math.max(4, Math.round(Math.max(w, h) * 0.018))
+  const toEdge = (n: number, depth: number, at: (a: number, d: number) => number) => {
+    const gap = new Int32Array(n), count = new Int32Array(depth + 1)
+    for (let a = 0; a < n; a++) { let d = 0; while (d < depth && alpha[at(a, d)] < 200) d++; gap[a] = d; count[d]++ }
+    // stopped short: the same few pixels missing along a good part of the edge, as if cut with a ruler
+    let best = 0, sum = 0
+    for (let d = 1; d < depth; d++) { const c = count[d] + (d > 1 ? count[d - 1] : 0) + count[d + 1] * (d + 1 < depth ? 1 : 0); if (c > sum) { sum = c; best = d } }
+    if (sum < n * 0.2) return
+    for (let a = 0; a < n; a++) if (gap[a] && gap[a] <= best + 2) for (let k = 0; k < gap[a]; k++) alpha[at(a, k)] = 255
+  }
+  const short = new Uint8Array(alpha)
+  if (at.top + h >= H) toEdge(w, reach, (x, d) => (h - 1 - d) * w + x)
+  if (at.top === 0) toEdge(w, reach, (x, d) => d * w + x)
+  if (at.left === 0) toEdge(h, reach, (y, d) => y * w + d)
+  if (at.left + w >= W) toEdge(h, reach, (y, d) => y * w + w - 1 - d)
   // the model's tone to the photo's, where both show the thing
   const fit = [0, 1, 2].map((c) => {
     let n = 0, a = 0, b = 0, aa = 0, ab = 0
@@ -307,7 +344,7 @@ async function lift(rgba: Buffer, W: number, H: number, t: Thing): Promise<Lifte
     for (let c = 0; c < 3; c++) tuned[o + c] = Math.max(0, Math.min(255, Math.round(answer[o + c] * fit[c].k + fit[c].d)))
     tuned[o + 3] = solid[o + 3] = other[o + 3] = 255
     // outside the thing both are the same: only a difference inside it counts as hidden
-    if (alpha[i] > 200) tuned.copy(other, o, o, o + 3)
+    if (short[i] > 200) tuned.copy(other, o, o, o + 3)
   }
   return { thing: t, at, own, tuned, hid: await changed(solid, other, w, h, 34), alpha, match: found.match, rgba: own, visible: alpha }
 }
@@ -318,43 +355,115 @@ async function lift(rgba: Buffer, W: number, H: number, t: Thing): Promise<Lifte
  * sofa), one that reaches beyond it (a man sitting there) stays where it was, and this layer is open there. So the
  * layers on top of each other are the picture as it was, and nothing in it is lost.
  */
-async function settle(g: Lifted, above: Buffer, W: number): Promise<void> {
+export async function settle(g: Lifted, above: Buffer, W: number): Promise<void> {
   const { width: w, height: h } = g.at, N = w * h, over = Buffer.allocUnsafe(N)
   for (let y = 0; y < h; y++) above.copy(over, y * w, (y + g.at.top) * W + g.at.left, (y + g.at.top) * W + g.at.left + w)
   const near = await sharp(over, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(1, Math.min(w, h) * 0.002)).extractChannel(0).raw().toBuffer()
+  // the map of differences is soft by some pixels: beside what stands before it, it says nothing
+  const beside = await sharp(over, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(3, Math.max(w, h) * 0.009)).extractChannel(0).raw().toBuffer()
   // the hidden places nothing of ours stands before, in coarse cells: which of them reach the thing's edge
   const s = Math.max(1, Math.ceil(Math.max(w, h) / 400)), gw = Math.ceil(w / s), gh = Math.ceil(h / s), inside = new Float32Array(gw * gh), odd = new Float32Array(gw * gh), cells = new Float32Array(gw * gh)
-  for (let i = 0; i < N; i++) { const c = (((i / w) | 0) / s | 0) * gw + ((i % w) / s | 0); cells[c]++; if (g.alpha[i] > 128) { inside[c]++; if (g.hid[i] > 128 && near[i] < 40) odd[c]++ } }
+  for (let i = 0; i < N; i++) { const c = (((i / w) | 0) / s | 0) * gw + ((i % w) / s | 0); cells[c]++; if (g.alpha[i] > 128) { inside[c]++; if (g.hid[i] > 128 && beside[i] < 8) odd[c]++ } }
   const is = (a: Float32Array, c: number) => a[c] > cells[c] * 0.5, seen = new Uint8Array(gw * gh), out = new Uint8Array(gw * gh)
-  let some = false
+  // the photo in the same cells, to see whether it has an edge where the thing's outline runs
+  const tone = new Float32Array(gw * gh * 3)
+  for (let i = 0; i < N; i++) { const c = (((i / w) | 0) / s | 0) * gw + ((i % w) / s | 0), o = i * 4; for (let q = 0; q < 3; q++) tone[c * 3 + q] += g.own[o + q] / cells[c] }
+  for (let c = 0; c < cells.length; c++) if (!cells[c]) cells[c] = 1
+  const step = (a: number, b: number) => Math.hypot(tone[a * 3] - tone[b * 3], tone[a * 3 + 1] - tone[b * 3 + 1], tone[a * 3 + 2] - tone[b * 3 + 2])
+  let some = false, size = 0
+  for (let c = 0; c < inside.length; c++) if (is(inside, c)) size++
   for (let c0 = 0; c0 < odd.length; c0++) {
     if (seen[c0] || !is(odd, c0)) continue
     const part = [c0]; seen[c0] = 1
-    let rim = 0, open = 0
+    let rim = 0, open = 0, across = 0, along = 0
     for (let k = 0; k < part.length; k++) {
       const c = part[k], x = c % gw, y = (c / gw) | 0
       for (const [u, v] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
         if (u < 0 || v < 0 || u >= gw || v >= gh) continue
         const n = v * gw + u
-        if (is(odd, n)) { if (!seen[n]) { seen[n] = 1; part.push(n) } } else { rim++; if (!is(inside, n)) open++ }
+        if (is(odd, n)) { if (!seen[n]) { seen[n] = 1; part.push(n) } } else {
+          rim++
+          if (is(inside, n)) continue
+          open++
+          // three cells across the outline, against three cells further on either side
+          const dx = u - x, dy = v - y, to = (k: number) => { const a = x + dx * k, b = y + dy * k; return a < 0 || b < 0 || a >= gw || b >= gh ? -1 : b * gw + a }
+          const in4 = to(-4), in1 = to(-1), out2 = to(2), out5 = to(5)
+          if (in1 < 0 || out2 < 0 || (in4 < 0 && out5 < 0)) continue
+          across += step(in1, out2); along += in4 < 0 ? step(out2, out5) : out5 < 0 ? step(in4, in1) : (step(out2, out5) + step(in4, in1)) / 2
+        }
       }
     }
-    if (part.length > 6 && open > rim * 0.12) { some = true; for (const c of part) out[c] = 255 }
+    // a thing has a body: a thin line along the outline is the model's drawing being a pixel off, not a thing
+    const mine = new Set(part), body = part.filter((c) => [c - 2, c + 2, c - 2 * gw, c + 2 * gw].every((n) => mine.has(n))).length
+    if (part.length > Math.max(20, size * 0.008) && body > part.length * 0.2 && open > rim * 0.12 && across < along * 1.3) { some = true; for (const c of part) out[c] = 255 }
+  }
+  if (some) {
+    // of the thing beside such a place only the outline may be left, a thin line: it goes too
+    const rest = new Uint8Array(gw * gh), thick = new Uint8Array(gw * gh)
+    for (let c = 0; c < rest.length; c++) rest[c] = is(inside, c) && !out[c] ? 1 : 0
+    const all = (c: number, r: number, test: (n: number) => boolean) => { const x = c % gw, y = (c / gw) | 0; for (let v = y - r; v <= y + r; v++) for (let u = x - r; u <= x + r; u++) if (u >= 0 && v >= 0 && u < gw && v < gh && !test(v * gw + u)) return false; return true }
+    for (let c = 0; c < rest.length; c++) if (rest[c] && all(c, 1, (n) => !!rest[n])) thick[c] = 1
+    const near3 = (c: number, m: Uint8Array) => !all(c, 2, (n) => !m[n]), add: number[] = []
+    for (let c = 0; c < rest.length; c++) if (!out[c] && inside[c] > 0 && !near3(c, thick) && near3(c, out)) add.push(c)
+    for (const c of add) out[c] = 255
   }
   const leave = some ? await sharp(Buffer.from(out), { raw: { width: gw, height: gh, channels: 1 } }).resize(w, h, { fit: 'fill', kernel: 'cubic' }).extractChannel(0).raw().toBuffer() : null
   const rgba = Buffer.allocUnsafe(N * 4), visible = Buffer.allocUnsafe(N)
   for (let i = 0; i < N; i++) {
     const o = i * 4, m = (g.hid[i] / 255) * Math.min(1, near[i] / 64)
     for (let c = 0; c < 3; c++) rgba[o + c] = Math.round(g.own[o + c] * (1 - m) + g.tuned[o + c] * m)
-    const a = (g.alpha[i] < 6 ? 0 : g.alpha[i]) * (leave ? 1 - (leave[i] / 255) * Math.min(1, g.hid[i] / 128) * (1 - Math.min(1, near[i] / 64)) : 1)
+    const a = (g.alpha[i] < 6 ? 0 : g.alpha[i]) * (leave ? 1 - Math.min(1, leave[i] / 170) * (1 - Math.min(1, near[i] / 64)) : 1)
     rgba[o + 3] = Math.round(a * Math.max(m, g.own[o + 3] / 255))
     visible[i] = Math.round(a)
   }
   g.rgba = rgba; g.visible = visible
 }
 
+/** The order the photo itself shows, the front one first: where two things overlap, it shows the one in front. */
+function inDepth(photo: Buffer, W: number, all: Lifted[]): Lifted[] {
+  const before = new Map<Lifted, Set<Lifted>>(all.map((g) => [g, new Set()]))
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], b = all[j], x0 = Math.max(a.at.left, b.at.left), y0 = Math.max(a.at.top, b.at.top), x1 = Math.min(a.at.left + a.at.width, b.at.left + b.at.width), y1 = Math.min(a.at.top + a.at.height, b.at.top + b.at.height)
+    let n = 0, da = 0, db = 0
+    for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) {
+      const p = (y - a.at.top) * a.at.width + x - a.at.left, q = (y - b.at.top) * b.at.width + x - b.at.left
+      if (a.alpha[p] < 220 || b.alpha[q] < 220) continue
+      const o = (y * W + x) * 4, off = (t: Buffer, k: number) => Math.min(60, Math.max(Math.abs(t[k * 4] - photo[o]), Math.abs(t[k * 4 + 1] - photo[o + 1]), Math.abs(t[k * 4 + 2] - photo[o + 2])))
+      n++; da += off(a.tuned, p); db += off(b.tuned, q)
+    }
+    if (n > 60 && Math.abs(da - db) > n * 2) (da < db ? before.get(b)! : before.get(a)!).add(da < db ? a : b)
+  }
+  const out: Lifted[] = [], left = [...all]
+  while (left.length) { const next = left.find((g) => ![...before.get(g)!].some((x) => left.includes(x))) || left[0]; out.push(next); left.splice(left.indexOf(next), 1) }
+  return out
+}
+
+/** Each thing settled under what stands before it, from the front to the back → that order. */
+async function stand(photo: Buffer, W: number, H: number, all: Lifted[]): Promise<Lifted[]> {
+  const order = inDepth(photo, W, all), above = Buffer.alloc(W * H)
+  for (const g of order) {
+    await settle(g, above, W)
+    for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const k = (y + g.at.top) * W + x + g.at.left, v = g.visible[y * g.at.width + x]; if (v > above[k]) above[k] = v }
+  }
+  return order
+}
+
+/** The outline against what was behind: a pixel next to it that is another one now than in the photo belonged to the thing. */
+async function snap(g: Lifted, plate: Buffer, W: number): Promise<void> {
+  const { width: w, height: h } = g.at, N = w * h, now = crop(plate, W, g.at), r = Math.max(1.2, Math.min(w, h) * 0.0022)
+  const mask = Buffer.alloc(N)
+  for (let i = 0; i < N; i++) mask[i] = g.visible[i] > 128 ? 255 : 0
+  const near = await sharp(mask, { raw: { width: w, height: h, channels: 1 } }).blur(r).extractChannel(0).raw().toBuffer()
+  for (let i = 0; i < N; i++) {
+    if (g.alpha[i] > 250 || near[i] < 14) continue
+    const o = i * 4, d = Math.max(Math.abs(g.own[o] - now[o]), Math.abs(g.own[o + 1] - now[o + 1]), Math.abs(g.own[o + 2] - now[o + 2]))
+    const a = Math.max(0, Math.min(255, Math.round(((d - 26) / 44) * 255)))
+    if (a > g.alpha[i]) { g.alpha[i] = a; g.hid[i] = 0 }
+  }
+}
+
 /** Fills the places things were taken from, with what is behind them; things near each other together. */
-async function fill(rgba: Buffer, W: number, H: number, taken: { thing: Thing; at: R; visible: Buffer }[]): Promise<void> {
+async function fill(rgba: Buffer, W: number, H: number, taken: Lifted[]): Promise<void> {
   const groups: (typeof taken)[] = []
   for (const t of taken) {
     const near = groups.filter((g) => g.some((o) => o.at.left < t.at.left + t.at.width && t.at.left < o.at.left + o.at.width && o.at.top < t.at.top + t.at.height && t.at.top < o.at.top + o.at.height))
@@ -366,15 +475,18 @@ async function fill(rgba: Buffer, W: number, H: number, taken: { thing: Thing; a
     const at = around([l / W, t0 / H, r / W, b / H], 0.35, W, H), { width: w, height: h } = at, hole = Buffer.alloc(w * h)
     for (const t of g) for (let y = 0; y < t.at.height; y++) for (let x = 0; x < t.at.width; x++) if (t.visible[y * t.at.width + x] > 12) hole[(y + t.at.top - at.top) * w + x + t.at.left - at.left] = 255
     // a rim around it: the edge's own light and the closest shadow go too
-    const soft = await sharp(hole, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(2, Math.min(r - l, b - t0) * 0.008)).extractChannel(0).raw().toBuffer()
+    const soft = await sharp(hole, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(2, Math.min(...g.map((t) => Math.min(t.at.width, t.at.height))) * 0.0045)).extractChannel(0).raw().toBuffer()
+    const taken = Buffer.from(hole)
     for (let k = 0; k < hole.length; k++) hole[k] = soft[k] >= 8 ? 255 : 0
+    // what did not go into a layer stays in the picture: never painted over, not even by the rim
+    for (const t of g) for (let y = 0; y < t.at.height; y++) for (let x = 0; x < t.at.width; x++) { const i = y * t.at.width + x, k = (y + t.at.top - at.top) * w + x + t.at.left - at.left; if (t.alpha[i] > 128 && t.visible[i] <= 12 && !taken[k]) hole[k] = 0 }
     const names = g.map((t) => `the ${t.thing.label.toLowerCase()}`).join(' and ')
-    const res = await editInPlace({
+    const before = crop(rgba, W, at)
+    const made = await remembered([before, hole, names], async () => answerAt((await editInPlace({
       prompt: `Remove ${names} completely, with shadow and reflection. Continue what is behind: the same surfaces, pattern, light and grain. Add nothing new.`,
-      sourceImages: [{ data: (await sharp(crop(rgba, W, at), { raw: { width: w, height: h, channels: 4 } }).removeAlpha().png({ compressionLevel: 2 }).toBuffer()).toString('base64'), mimeType: 'image/png' }],
+      sourceImages: [{ data: (await sharp(before, { raw: { width: w, height: h, channels: 4 } }).removeAlpha().png({ compressionLevel: 2 }).toBuffer()).toString('base64'), mimeType: 'image/png' }],
       maskImage: { data: (await sharp(hole, { raw: { width: w, height: h, channels: 1 } }).png().toBuffer()).toString('base64'), mimeType: 'image/png' },
-    })
-    const made = await answerAt(res.outputs, w, h)
+    })).outputs, w, h))
     for (let y = 0; y < h; y++) made.copy(rgba, ((y + at.top) * W + at.left) * 4, y * w * 4, (y + 1) * w * 4)
   })
 }
@@ -392,23 +504,17 @@ async function takeOut(doc: Doc, l: LayerState, p: Pixels, things: Thing[], note
     const good = got.filter((g) => g.match >= (round ? 0.6 : 0.75))
     if (!good.length) break
     for (const g of good) done.set(g.thing, g)
-    // from the front to the back, each under what stands before it
-    const above = Buffer.alloc(W * H)
-    for (const t of things) {
-      const g = done.get(t)
-      if (!g) continue
-      if (good.includes(g)) await settle(g, above, W)
-      for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const k = (y + g.at.top) * W + x + g.at.left, v = g.visible[y * g.at.width + x]; if (v > above[k]) above[k] = v }
-    }
+    await stand(p.rgba, W, H, things.flatMap((t) => done.get(t) || []))
     left = left.filter((t) => !done.has(t))
-    if (solid) await fill(rest, W, H, good)
+    if (solid) { await fill(rest, W, H, good); for (const g of good) await snap(g, rest, W) }
     else for (const g of good) for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const o = ((y + g.at.top) * W + x + g.at.left) * 4 + 3; rest[o] = Math.round(rest[o] * (1 - g.visible[y * g.at.width + x] / 255)) }
   }
+  // all are out: which stands before which, and then each from the front to the back, under what stands before it
+  const order = await stand(p.rgba, W, H, things.flatMap((t) => done.get(t) || []))
   if (!done.size) throw new Error(`Nano Banana 3 could not cut out ${things.map((t) => t.label).join(', ') || 'anything'} cleanly. Name one thing, or try again.`)
   const id = newIds(doc.layers), gid = id(), made: LayerState[] = []
-  for (const t of [...things].reverse()) {
-    const g = done.get(t)
-    if (!g) continue
+  for (const g of [...order].reverse()) {
+    const t = g.thing
     const m = await store(doc, { id: id(), name: t.label }, { rgba: g.rgba, left: p.left + g.at.left, top: p.top + g.at.top, width: g.at.width, height: g.at.height })
     // an edge pixel still carries what was behind it: lifted out
     await defringeImage(join(doc.dir, m.file), join(doc.dir, m.file), { mode: 'decontaminate', radius: 3, amount: 0.85 }).catch(() => {})
@@ -471,9 +577,16 @@ export const SHOTS: Record<string, string> = {
 export async function shot(doc: Doc, which: string): Promise<string[]> {
   const camera = SHOTS[which] || which?.trim()
   if (!camera) throw new Error(`say from where: ${Object.keys(SHOTS).join(', ')}, or in words`)
-  const { W, H } = doc, sent = await framed({ rgba: await flat(doc), width: W, height: H })
-  const ask = `The same scene at the same moment, photographed again with another camera: ${camera}. Not the same view cropped or tilted: a new photograph. ` +
-    'The people, animals, things, clothes, faces, materials, weather and light are the same ones; each is seen as it looks from there. What was not in the first picture continues the place it shows. Logos and texts that lie flat on the picture stay out.'
+  const { W, H } = doc, whole = await flat(doc), sent = await framed({ rgba: whole, width: W, height: H })
+  // what is seen from there, worked out first: asked for "from behind" alone, the image model turns the man round and
+  // leaves the camera where it was (18 Dec 2026)
+  const { view } = await askJson<{ view: string }>([
+    { text: `A photographer walks round in this scene and takes it again: ${camera}. Nobody and nothing in the scene moves or turns; only the camera does. Work out the space: where each thing stands, which way it faces, how far away it is. Then say what the new photograph shows, as instructions for an artist: which side of each person, animal and piece of furniture is now seen, what is now in front, what behind, what on the left and on the right of the frame, what is gone from the frame, and what new surroundings come into view. ` +
+      'Describe only what is in the new frame; leave out logos and texts that lie flat on the picture. 60 to 120 words, plain English. Answer with JSON: {"view": "..."}' },
+    { inlineData: { mimeType: 'image/jpeg', data: (await sharp(whole, { raw: { width: W, height: H, channels: 4 } }).flatten({ background: '#808080' }).resize(1536, 1536, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer()).toString('base64') } },
+  ])
+  const ask = `A new photograph of the scene in this image, taken at the same moment from another place: ${camera}. The new frame: ${view.trim()}\n` +
+    'It is a different composition, not this image cropped, tilted or with its people turned. The people, animals, things, clothes, faces, materials, weather and light are the same ones, each with its own shape seen from there. No logo, no text laid over the picture.'
   const r = await callGemini({ prompt: ask, sourceImages: [sent.image], aspectRatio: sent.ratio, imageSize: sent.size })
   const l = await store(doc, { id: newIds(doc.layers)(), name: 'Background' }, { rgba: await sent.back(r.outputs), left: 0, top: 0, width: W, height: H })
   await save(doc, [l], clip(`Shot: ${SHOTS[which] ? which : camera}`, 80), { sent: ask })
@@ -518,6 +631,52 @@ export async function relight(doc: Doc, light: Light, prompt?: string): Promise<
   return []
 }
 
+/**
+ * Paints an empty strip beside the picture as its continuation, into `rgba`. The model sees the strip and about as much
+ * of the picture next to it, at full size; the strip holds only a blur of the edge's colours (a mirrored start it took
+ * for the scene: a second Ferris wheel, 18 Dec 2026).
+ */
+async function goOn(rgba: Buffer, W: number, H: number, hole: R, words?: string): Promise<void> {
+  const across = hole.height >= H || hole.width < hole.height ? 'x' : 'y', depth = across === 'x' ? hole.width : hole.height, along = across === 'x' ? hole.height : hole.width
+  const first = across === 'x' ? hole.left === 0 : hole.top === 0, room = (across === 'x' ? W : H) - depth
+  // as much of the picture as makes a ratio the model draws, at least as deep as the strip
+  const ratio = (d: number) => (across === 'x' ? nearestRatio(d, along) : nearestRatio(along, d))
+  let deep = Math.min(depth + room, Math.max(depth * 2, depth + along * 0.45))
+  const want = ratio(deep).value, fitted = across === 'x' ? along * want : along / want
+  if (fitted > depth * 1.4 && fitted <= depth + room) deep = fitted
+  deep = Math.round(deep)
+  const part: R = across === 'x' ? { left: first ? 0 : W - deep, top: hole.top, width: deep, height: along } : { left: hole.left, top: first ? 0 : H - deep, width: along, height: deep }
+  const { width: w, height: h } = part, own = crop(rgba, W, part), N = w * h
+  const empty = (x: number, y: number) => { const d = across === 'x' ? x : y, n = across === 'x' ? w : h; return first ? d < depth : d >= n - depth }
+  // the edge's colours, drawn out and blurred
+  const start = Buffer.from(own)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (empty(x, y)) {
+    const u = across === 'x' ? (first ? depth : w - depth - 1) : x, v = across === 'x' ? y : first ? depth : h - depth - 1
+    own.copy(start, (y * w + x) * 4, (v * w + u) * 4, (v * w + u) * 4 + 3); start[(y * w + x) * 4 + 3] = 255
+  }
+  const soft = await sharp(start, { raw: { width: w, height: h, channels: 4 } }).blur(Math.max(12, along * 0.035)).raw().toBuffer(), region = new Uint8Array(N)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (empty(x, y)) { const i = y * w + x; region[i] = 1; soft.copy(start, i * 4, i * 4, i * 4 + 3) }
+  const k = Math.round((1000 * depth) / deep), where = across === 'x' ? (first ? `[0, 0, 1000, ${k}]` : `[0, ${1000 - k}, 1000, 1000]`) : first ? `[0, 0, ${k}, 1000]` : `[${1000 - k}, 0, 1000, 1000]`
+  const sent = await framed({ rgba: start, width: w, height: h })
+  const made = await remembered([start, words || ''], async () => sent.back((await callGemini({
+    prompt: `This photograph was cut off; the blurred strip at ${where} ([top, left, bottom, right] in thousandths) is missing. Paint it: the place goes on there as it would in reality, with new ground, landscape and sky of its own, sharp and in the same perspective, light, colours and grain; what is cut by the old edge is completed. ${words?.trim() || 'No new main subject.'} ` +
+      'Nothing of the picture is repeated or mirrored. Everything outside the strip stays exactly as it is, in the same place.',
+    sourceImages: [sent.image], aspectRatio: sent.ratio, imageSize: sent.size,
+  })).outputs))
+  const strip = (b: Buffer) => { const t = Buffer.allocUnsafe(N * 3); for (let i = 0, q = 0; i < b.length; i += 4) { t[q++] = b[i]; t[q++] = b[i + 1]; t[q++] = b[i + 2] } return t }
+  // the model's tone a shade off at the old edge is carried over, and the last pixels of the picture fade into it
+  const fix = membraneCorrection(strip(own), w, { left: 0, top: 0, width: w, height: h }, strip(made), region), fade = Math.max(2, Math.round(along * 0.004))
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * 4, d = across === 'x' ? (first ? x - depth : w - depth - 1 - x) : first ? y - depth : h - depth - 1 - y
+    if (d >= fade) continue
+    const m = d < 0 ? 1 : 1 - (d + 1) / (fade + 1), t = ((y + part.top) * W + x + part.left) * 4
+    // the correction belongs to the edge: deep in the new room the model's own tone is right
+    const near = d < 0 ? Math.max(0, 1 + d / (along * 0.35)) : 1
+    for (let c = 0; c < 3; c++) rgba[t + c] = Math.max(0, Math.min(255, Math.round((region[i] ? 0 : own[o + c] * (1 - m)) + (made[o + c] + fix[i * 3 + c] * near) * (region[i] ? 1 : m))))
+    rgba[t + 3] = 255
+  }
+}
+
 /** Another frame: inside the picture it crops (nothing is thrown away: the layers reach beyond it), outside it goes on. */
 export async function reframe(doc: Doc, f: { left: number; top: number; width: number; height: number; fill?: boolean; prompt?: string }): Promise<string[]> {
   const left = Math.round(f.left), top = Math.round(f.top), width = Math.round(f.width), height = Math.round(f.height), { W, H } = doc
@@ -528,20 +687,14 @@ export async function reframe(doc: Doc, f: { left: number; top: number; width: n
   const base = layers.find((l) => l.kind !== 'group' && !l.hidden)
   let touched: string[] = []
   if (more && f.fill !== false && base) {
-    // the lowest layer goes on: its edge mirrored as a start, the new room painted over it
-    const p = await pixelsOf(doc, base), own = Buffer.alloc(width * height * 4), hole = Buffer.alloc(width * height)
-    const mirror = (v: number, n: number) => { v = ((v % (2 * n)) + 2 * n) % (2 * n); return v < n ? v : 2 * n - 1 - v }
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const u = x - p.left, v = y - p.top, i = (mirror(v, p.height) * p.width + mirror(u, p.width)) * 4, o = (y * width + x) * 4
-      p.rgba.copy(own, o, i, i + 3); own[o + 3] = 255
-      if (u < 0 || v < 0 || u >= p.width || v >= p.height) hole[y * width + x] = 255
-    }
-    const res = await editInPlace({
-      prompt: `This photograph goes on beyond its old edges: paint the masked room as the same scene continued outwards, with the same ground, sky, things cut by the edge completed, perspective, light and grain. ${f.prompt?.trim() || 'Add no new main subject.'} No mirrored copies, no border, no frame.`,
-      sourceImages: [{ data: (await sharp(own, { raw: { width, height, channels: 4 } }).removeAlpha().png({ compressionLevel: 2 }).toBuffer()).toString('base64'), mimeType: 'image/png' }],
-      maskImage: { data: (await sharp(hole, { raw: { width, height, channels: 1 } }).png().toBuffer()).toString('base64'), mimeType: 'image/png' },
-    })
-    const made = await store(doc, { ...base, kind: undefined }, { rgba: await answerAt(res.outputs, width, height), left: 0, top: 0, width, height })
+    // the lowest layer goes on, side by side with what is there: left and right first, then above and below over the new width
+    const p = await pixelsOf(doc, base), own = Buffer.alloc(width * height * 4)
+    const x0 = Math.max(0, p.left), y0 = Math.max(0, p.top), x1 = Math.min(width, p.left + p.width), y1 = Math.min(height, p.top + p.height)
+    for (let y = y0; y < y1; y++) p.rgba.copy(own, (y * width + x0) * 4, ((y - p.top) * p.width + x0 - p.left) * 4, ((y - p.top) * p.width + x1 - p.left) * 4)
+    const go = (r: R) => goOn(own, width, height, r, f.prompt)
+    await Promise.all([x0 > 0 ? go({ left: 0, top: y0, width: x0, height: y1 - y0 }) : null, x1 < width ? go({ left: x1, top: y0, width: width - x1, height: y1 - y0 }) : null])
+    await Promise.all([y0 > 0 ? go({ left: 0, top: 0, width, height: y0 }) : null, y1 < height ? go({ left: 0, top: y1, width, height: height - y1 }) : null])
+    const made = await store(doc, { ...base, kind: undefined }, { rgba: own, left: 0, top: 0, width, height })
     layers[layers.indexOf(base)] = made
     touched = [made.id!]
   }
