@@ -29,6 +29,8 @@ export class Selector {
     if (t.none) return null
     return { x: t.x, y: t.y, w: t.w, h: t.h, lines: contour(t.small, t.sw, t.sh, 128).map((l) => l.map(([x, y]) => [t.x + x * t.w, t.y + y * t.h])) }
   }
+  /** Opens the picture ahead of the first question. */
+  open = async (url: string) => { await this.ask({ do: 'open', key: url, url }) }
   /** The thing in a box, about where `line` is; kept under `name` for `lift` and `begin`. */
   object = async (url: string, name: string, box: number[], line: [number, number][]) => this.shape(await this.ask({ do: 'object', key: url, url, name, box, line }))
   /** A selection by hand, from nothing or from a thing found before. */
@@ -36,6 +38,12 @@ export class Selector {
   brush = async (url: string, points: [number, number][], size: number, less: boolean) => this.shape(await this.ask({ do: 'brush', key: url, url, points, size, less }))
   lasso = async (url: string, points: [number, number][], less: boolean) => this.shape(await this.ask({ do: 'lasso', key: url, url, points, less }))
   lift = async (url: string, name?: string): Promise<Cutout | null> => { const t = await this.ask({ do: 'lift', key: url, url, name }); return t.none ? null : t }
+  /** A cut-out made before, known again under `name`. */
+  adopt = async (url: string, name: string, file: string, box: number[]) => !(await this.ask({ do: 'adopt', key: url, url, name, file, box })).none
+  /** Its outline at full size: a PNG whose alpha is the mask, and where it lies. */
+  mask = async (url: string, name?: string): Promise<{ box: [number, number, number, number]; png: Blob } | null> => { const t = await this.ask({ do: 'mask', key: url, url, name }); return t.none ? null : { box: [t.x, t.y, t.x + t.w, t.y + t.h], png: t.blob } }
+  /** What was probably behind a thing, to look at until the model has painted it; nothing is copied from the boxes in `not`. */
+  behind = async (url: string, name: string | undefined, not: number[][]): Promise<Cutout | null> => { const t = await this.ask({ do: 'behind', key: url, url, name, not }); return t.none ? null : t }
   /** A small picture of a thing for the list, as an address. */
   thumb = async (url: string, box: number[], name?: string): Promise<string> => URL.createObjectURL((await this.ask({ do: 'thumb', key: url, url, box, name })).blob)
   stop() { this.worker?.then((w) => w.terminate()).catch(() => {}); this.worker = null; this.waiting.clear() }

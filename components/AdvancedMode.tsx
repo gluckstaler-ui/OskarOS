@@ -54,6 +54,7 @@ import type { ConversationMessage } from '@/lib/types'
 import { findPreset as findPresetByLabel } from '@/lib/image-presets'
 import { ScanCornersOverlay, StraightenOverlay, defaultScanCorners } from './image-mode/FinishTools'
 import { PictureEditor } from './image-mode/editor/PictureEditor'
+import { lookAhead } from './image-mode/editor/usePicture'
 import type { Preset, ComposeData, LayoutData } from '@/lib/image-presets'
 import { brandDataFromVibe, type BrandData } from '@/lib/brand-data'
 import { resolvePrompt, type PromptSource } from '@/lib/image-prompt-resolver'
@@ -488,6 +489,16 @@ export function AdvancedMode({
   const [layersSlot, setLayersSlot] = useState<HTMLElement | null>(null)
   const [editList, setEditList] = useState<'layers' | 'assets'>('layers')
   const [editWide, setEditWide] = useState(false)
+  // a picture that stays picked for a moment is looked into, so that EDIT opens with everything in it already listed
+  const pickedFile = currentState.selectedImage?.filename
+  useEffect(() => {
+    if (!sessionId || !pickedFile || !/\.(jpe?g|png|webp)$/i.test(pickedFile)) return
+    const t = setTimeout(() => void lookAhead(sessionId, pickedFile), 1200)
+    return () => clearTimeout(t)
+  }, [sessionId, pickedFile])
+  // a wide window (Ralph's is 3,887 px): the list of layers takes two of the twelve columns, the picture the rest
+  const [roomy, setRoomy] = useState(false)
+  useEffect(() => { const q = window.matchMedia('(min-width: 2300px)'), on = () => setRoomy(q.matches); on(); q.addEventListener('change', on); return () => q.removeEventListener('change', on) }, [])
   useEffect(() => { setEditWide(localStorage.getItem('oskar.edit.wide') === '1') }, [])
   const [editTurn, setEditTurn] = useState(0)
   const openInEditor = useCallback((f: string) => { setEditing(f); setEditTurn((n) => n + 1); setEditList('layers') }, [])
@@ -1723,7 +1734,7 @@ export function AdvancedMode({
       <div
         className="bento-card"
         style={{
-          gridColumn: `span ${editorWide ? 3 : effectiveExpanded ? 2 : inEditor ? 3 : 4}`,
+          gridColumn: `span ${inEditor && roomy ? 2 : editorWide ? 3 : effectiveExpanded ? 2 : inEditor ? 3 : 4}`,
           gridRow: fillsCanvas ? '1' : '1 / 3',
           overflow: 'hidden',
           display: 'flex',
@@ -1752,7 +1763,7 @@ export function AdvancedMode({
       <div
         className="bento-card"
         style={{
-          gridColumn: editorWide ? '4 / span 9' : effectiveExpanded ? '3 / span 4' : inEditor ? '4 / span 7' : '5 / span 6',
+          gridColumn: editorWide ? (roomy ? '3 / span 10' : '4 / span 9') : effectiveExpanded ? '3 / span 4' : inEditor ? (roomy ? '3 / span 8' : '4 / span 7') : '5 / span 6',
           gridRow: '1',
           overflow: 'hidden',
           display: 'grid',

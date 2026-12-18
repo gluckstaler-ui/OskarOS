@@ -163,14 +163,24 @@ async function postGenerateContent(body: any, model: string = IMAGE_MODEL): Prom
   const payload = JSON.stringify(toVertexBody(body))
   const send = async () => {
     const t0 = Date.now()
-    let refusedSince = 0
+    let refusedSince = 0, lost = 0
     for (let attempt = 1; ; attempt++) {
       const priority = model === IMAGE_MODEL && refusedSince > 0 && Date.now() - refusedSince >= PRIORITY_AFTER_MS
-      const response = await fetch(`${modelsUrl}/${model}:generateContent`, {
-        method: 'POST',
-        headers: { ...(await vertexHeaders()), ...(priority ? PRIORITY_LANE : {}) },
-        body: payload,
-      })
+      const began = Date.now()
+      let response: Response
+      try {
+        response = await fetch(`${modelsUrl}/${model}:generateContent`, {
+          method: 'POST',
+          headers: { ...(await vertexHeaders()), ...(priority ? PRIORITY_LANE : {}) },
+          body: payload,
+        })
+      } catch (e) {
+        // the connection broke: asked again, twice at most, and not after a wait that was as long as a whole answer
+        if (++lost > 2 || Date.now() - began > 200_000) throw new Error(`The connection to Google broke (${(e as Error).message}). Nothing was made. Try again.`)
+        console.warn(`[gemini] ${model}: the connection broke after ${Math.round((Date.now() - began) / 1000)} s (${(e as { cause?: Error }).cause?.message || (e as Error).message}), asking again`)
+        await new Promise(r => setTimeout(r, 1500 * lost))
+        continue
+      }
       if (response.status === 429) refusedSince ||= Date.now()
       const wait = (attempt === 1 ? 2000 : 4500) * (0.7 + Math.random() * 0.6)
       if (model !== TEXT_MODEL) {

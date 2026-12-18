@@ -14,7 +14,7 @@ const hsv = (c: string): Hsv | null => {
   return [h * 60, v ? d / v : 0, v]
 }
 
-export function Colour({ first, onDone }: { first?: string; onDone: (c: string) => void }) {
+export function Colour({ first, onDone, onBack }: { first?: string; onDone: (c: string) => void; onBack?: () => void }) {
   const [c, setC] = useState<Hsv>(hsv(first || '') || [160, 0.85, 0.72]), [text, setText] = useState<string | null>(null), field = useRef<HTMLDivElement | null>(null)
   const at = (e: React.PointerEvent) => { const r = field.current!.getBoundingClientRect(), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)); setC(([h]) => [h, x, 1 - y]); setText(null) }
   const Pipette = typeof window !== 'undefined' ? (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper : undefined
@@ -27,7 +27,8 @@ export function Colour({ first, onDone }: { first?: string; onDone: (c: string) 
       <div className="pe-colourrow">
         <span className="pe-hex"><i style={{ background: hex(c) }} /><input value={text ?? hex(c).toUpperCase()} aria-label="Colour as text" onChange={(e) => { setText(e.target.value); const v = hsv(e.target.value); if (v) setC(v) }} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') onDone(hex(c)) }} /></span>
         {Pipette && <button className="pe-ic" title="Pick a colour from the screen" aria-label="Pick a colour from the screen" onClick={() => { void new Pipette().open().then((r) => { const v = hsv(r.sRGBHex); if (v) { setC(v); setText(null) } }).catch(() => {}) }}><Feather name="crosshair" size={14} /></button>}
-        <button className="pe-btn go" onClick={() => onDone(hex(c))}>Done</button>
+        <span className="pe-grow" />{onBack && <button className="pe-btn" onClick={onBack}>Back</button>}
+        <button className="pe-btn go" onClick={() => onDone(hex(c))}>Colour it</button>
       </div>
     </div>
   )

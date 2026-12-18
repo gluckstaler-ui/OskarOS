@@ -15,6 +15,8 @@
  * Every action is one image-op (`layers`), so the editor in IMAGE and the agents' image_ops do the same thing. Layers
  * are named by `id` (or by name, or by place from the bottom). What the model does to layers: lib/layer-edits.ts.
  */
+import { AsyncLocalStorage } from 'async_hooks'
+import { meet, placesOf, type Box } from './layer-places'
 import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { basename, dirname, join } from 'path'
@@ -63,6 +65,12 @@ export type LayersAction =
   | { action: 'outlines'; layer?: LayerRef; things: { label: string; box: [number, number, number, number] }[] }
   /** One layer into sublayers: the things named get their own (without a prompt: what is there), in a group. */
   | { action: 'split'; layer: LayerRef; prompt?: string; /** Exactly these, at these places (0–1 of the picture), as "objects" found them. */ things?: { label: string; box: [number, number, number, number] }[] }
+  /** Things out of a layer at once, with their own pixels: the outlines come from the browser (craft/image-select), in `pixels`
+   *  one PNG after the other, its alpha the outline. `box`: where each PNG lies, 0–1 of the layer's file; `bytes`: its length. What
+   *  is behind them is painted by `heal`. */
+  | { action: 'lift'; layer: LayerRef; at?: [number, number, number, number][]; things: { label: string; box: [number, number, number, number]; place?: [number, number, number, number]; bytes: number; graphic?: boolean }[]; pixels?: { rgba: Buffer } }
+  /** Paints what is behind things that were lifted; `at`: their places, so that steps elsewhere go on. No version of its own. */
+  | { action: 'heal'; layers: LayerRef[]; at?: [number, number, number, number][] }
   /** One thing out of a layer as its own, what was behind it filled in. */
   | { action: 'cut'; subject: string; layer?: LayerRef; box?: [number, number, number, number] }
   /** A new thing as a layer. */
@@ -97,7 +105,7 @@ export interface LayersResult {
   markup?: string
   /** What the user should know ("Photoshop's adjustment layers …"). */
   notes?: string[]
-  objects?: { label: string; box: [number, number, number, number]; kind?: 'part' | 'area'; line?: [number, number][] }[]
+  objects?: { label: string; box: [number, number, number, number]; kind?: 'part' | 'area' | 'graphic'; line?: [number, number][] }[]
   /** The layers this action made or changed, to pick them. */
   touched?: string[]
 }
@@ -171,6 +179,7 @@ async function layered(doc: Doc): Promise<Doc> {
     await mkdir(join(doc.dir, folder), { recursive: true })
     await copyFile(src, join(doc.dir, file))
     l = { id: '1', name: 'Background', file, left: 0, top: 0, width: doc.W, height: doc.H }
+    await (await import('./layer-edits')).samePicture(next, from, file).catch(() => {})
   } else {
     const { data, info } = await sharp(src).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     l = await store(next, { id: '1', name: 'Background' }, { rgba: data, left: 0, top: 0, width: info.width, height: info.height })
@@ -358,6 +367,7 @@ function queuePsd(doc: Doc, layers: LayerState[]) {
 
 /** A version: the flat picture, its small picture, its record, and the Photoshop file behind it. */
 export async function save(doc: Doc, layers: LayerState[], note: string, o: { sent?: string; version?: string } = {}): Promise<void> {
+  if (stepNow.getStore()?.stopped) throw new Error('Stopped')
   for (const l of layers) if (l.kind !== 'group' && (!resolveInside(doc.dir, l.file) || !existsSync(join(doc.dir, l.file)))) throw new Error(`no such layer file: ${l.file}`)
   const folder = storeOf(doc.picture)
   await mkdir(join(doc.dir, folder), { recursive: true })
@@ -388,7 +398,10 @@ export async function save(doc: Doc, layers: LayerState[], note: string, o: { se
 
 function versions(doc: Doc): LayersResult['versions'] {
   const current = doc.rec?.versionOf || doc.rec?.id
-  return doc.records.filter((r) => !r.versionOf).map((r) => {
+  // a version that was amended afterwards (what was behind a lifted thing is painted) shows what it became
+  const last = new Map(doc.records.filter((r) => r.versionOf).map((r) => [r.versionOf!, r]))
+  return doc.records.filter((r) => !r.versionOf).map((r0) => {
+    const r = { ...(last.get(r0.id) || r0), id: r0.id, preset: r0.preset, timestamp: r0.timestamp }
     const thumb = `${storeOf(doc.picture)}/v-${r.id}.webp`
     return { id: r.id, note: r.preset || 'Layers', at: r.timestamp, ...(existsSync(join(doc.dir, thumb)) ? { thumb } : {}), ...(r.id === current ? { current: true } : {}), ...(r.nb3?.layerState?.every((l) => l.kind === 'group' || l.width) && r.nb3.frame ? { layers: r.nb3.layerState, frame: r.nb3.frame } : {}) }
   })
@@ -542,16 +555,32 @@ export async function askJson<T>(parts: any[], quick = false, again = 2): Promis
 
 // ── the actions ─────────────────────────────────────────────────────────────
 
-const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'replace', 'upscale', 'vector', 'develop', 'mask', 'split', 'cut', 'add', 'change', 'fit', 'shot', 'light', 'frame', 'set', 'name'])
+const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'replace', 'upscale', 'vector', 'develop', 'mask', 'lift', 'heal', 'split', 'cut', 'add', 'change', 'fit', 'shot', 'light', 'frame', 'set', 'name'])
 
-/** The last step of each picture: the next one begins when it has ended, whoever asks (the editor, another tab, CD). */
-const steps: Map<string, Promise<unknown>> = ((globalThis as any).__oskarLayerSteps ??= new Map())
+/** The steps at work on each picture, whoever asks (the editor, another tab, CD). One that changes only some places (`at`)
+ *  waits for those before it that touch them; every other one waits for all. */
+const steps: Map<string, { done: Promise<unknown>; at?: Box[] }[]> = ((globalThis as any).__oskarStepsAt ??= new Map())
+/** The step this call belongs to: one that was stopped meanwhile saves nothing any more. */
+export const stepNow = new AsyncLocalStorage<{ stopped?: boolean }>()
+const saving: Map<string, Promise<unknown>> = ((globalThis as any).__oskarSaving ??= new Map())
+/** Lays a change on the picture as it is now, one after the other: another step may have changed it elsewhere meanwhile. */
+export async function onNow<T>(doc: Doc, f: (now: Doc) => Promise<T>): Promise<T> {
+  const key = join(doc.dir, doc.picture), mine = (saving.get(key) || Promise.resolve()).catch(() => {}).then(async () => {
+    if (doc.first) return f(doc)
+    const now = await openDoc(doc.dir, doc.picture, doc.entry), r = await f(now)
+    doc.layers = now.layers; doc.rec = now.rec; doc.records = now.records
+    return r
+  })
+  saving.set(key, mine)
+  try { return await mine } finally { if (saving.get(key) === mine) saving.delete(key) }
+}
 
 export async function runLayersAction(dir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
   if (['state', 'objects', 'outlines', 'psd', 'extract', 'flatten'].includes(a.action)) return step(dir, picture, a, entry)
-  const key = join(dir, picture), mine = (steps.get(key) || Promise.resolve()).catch(() => {}).then(() => step(dir, picture, a, entry))
-  steps.set(key, mine)
-  try { return await mine } finally { if (steps.get(key) === mine) steps.delete(key) }
+  const key = join(dir, picture), list = steps.get(key) || [], at = placesOf(a)
+  const me = { at, done: Promise.allSettled(list.filter((s) => !at || !s.at || meet(s.at, at)).map((s) => s.done)).then(() => step(dir, picture, a, entry)) }
+  steps.set(key, [...list, me])
+  try { return await me.done } finally { const left = (steps.get(key) || []).filter((s) => s !== me); if (left.length) steps.set(key, left); else steps.delete(key) }
 }
 
 async function step(dir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
@@ -744,17 +773,20 @@ async function step(dir: string, picture: string, a: LayersAction, entry: Images
     }
 
     case 'restore': {
-      const r = doc.records.find((x) => x.id === a.version)
-      if (!r) throw new Error('no such version')
+      const r0 = doc.records.find((x) => x.id === a.version)
+      if (!r0) throw new Error('no such version')
+      const r = [...doc.records].reverse().find((x) => x.versionOf === (r0.versionOf || r0.id)) || r0
       doc.rec = r
       if (r.nb3?.frame) [doc.W, doc.H] = r.nb3.frame
       await save(doc, await layersOf(doc.dir, r), r.preset, { sent: r.userPrompt, version: r.versionOf || r.id })
       return done()
     }
 
-    case 'split': case 'cut': case 'add': case 'change': case 'fit': case 'shot': case 'light': case 'frame': {
+    case 'lift': case 'heal': case 'split': case 'cut': case 'add': case 'change': case 'fit': case 'shot': case 'light': case 'frame': {
       const e = await import('./layer-edits')
-      touched = a.action === 'split' ? await e.split(doc, find(doc, a.layer), a.prompt, a.things)
+      touched = a.action === 'lift' ? await e.liftOut(doc, find(doc, a.layer), a.things, a.pixels?.rgba)
+        : a.action === 'heal' ? await e.heal(doc, a.layers.map((r) => find(doc, r)))
+        : a.action === 'split' ? await e.split(doc, find(doc, a.layer), a.prompt, a.things)
         : a.action === 'fit' ? await e.fit(doc, find(doc, a.layer))
         : a.action === 'cut' ? await e.cut(doc, a.layer === undefined ? doc.layers.find((l) => l.kind !== 'group')! : find(doc, a.layer), a.subject, a.box)
         : a.action === 'add' ? await e.add(doc, a.prompt)

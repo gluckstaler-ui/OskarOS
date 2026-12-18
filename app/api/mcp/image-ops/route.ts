@@ -13,6 +13,7 @@ import { existsSync } from 'fs'
 import { stat } from 'fs/promises'
 import sharp from 'sharp'
 import { runImageOp, type ImageOp } from '@/lib/image-ops'
+import { stepNow } from '@/lib/layers'
 import { inspectImage } from '@/lib/craft/camera-raw-render'
 import { readLineage } from '@/lib/lineage-store'
 
@@ -43,12 +44,12 @@ async function describe(sessionDir: string, filename: string): Promise<OutputInf
  * goes and, once it is done, gives what the request would have. Kept for ten minutes after the end. GET ?of=<session>/<file>
  * lists the steps a picture is in, so an editor that is opened again takes them up.
  */
-interface Job { at: number; of?: string; label?: string; done?: { status: number; body: unknown } }
+interface Job { at: number; of?: string; /** What was asked, to know it again. */ same?: string; /** Never mind it: it saves nothing any more (lib/layers.ts, `stepNow`). */ stopped?: boolean; label?: string; done?: { status: number; body: unknown } }
 const jobs: Map<string, Job> = ((globalThis as any).__oskarImageJobs ??= new Map())
 
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams, id = q.get('job'), of = q.get('of')
-  if (of) return NextResponse.json({ jobs: [...jobs].filter(([, j]) => !j.done && j.of === of).map(([job, j]) => ({ job, label: j.label || 'Working', at: j.at })) })
+  if (of) return NextResponse.json({ jobs: [...jobs].filter(([, j]) => !j.done && !j.stopped && j.of === of).map(([job, j]) => ({ job, label: j.label || 'Working', at: j.at, asked: j.same ? JSON.parse(j.same).params : undefined })) })
   if (!id) return NextResponse.json(imageBusy())
   const job = jobs.get(id)
   if (!job) return NextResponse.json({ error: 'This step is gone: the server was restarted. The picture is as it was before it.' }, { status: 404 })
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
     const px = form.get('pixels')
     if (px instanceof Blob && body.params?.pixels) body.params.pixels.rgba = Buffer.from(await px.arrayBuffer())
   } else body = await request.json().catch(() => ({}))
+  if (body.operation === 'stop') { const job = jobs.get(String(body.job || '')); if (job) job.stopped = true; return NextResponse.json({ ok: !!job && !job.done }) }
   const sessionId = String(body.sessionId || '').trim()
   const filename = String(body.filename || '').trim()
   const operation = String(body.operation || '').trim()
@@ -107,9 +109,12 @@ export async function POST(request: Request) {
   const op = { operation, params } as ImageOp
   if (body.job === true) {
     for (const [k, j] of jobs) if (j.done && Date.now() - j.at > 600_000) jobs.delete(k)
-    const id = crypto.randomUUID(), job: Job = { at: Date.now(), of: `${sessionId}/${filename}`, label: String(body.label || '').slice(0, 80) }
+    // the same step asked for again while it runs is that step (Ralph pressed "Out" three times, 18 Dec 2026: three runs, each over the last)
+    const of = `${sessionId}/${filename}`, same = JSON.stringify(op, (k, v) => (k === 'pixels' ? undefined : v)), twin = [...jobs].find(([, j]) => !j.done && !j.stopped && j.of === of && j.same === same)
+    if (twin) return NextResponse.json({ job: twin[0] })
+    const id = crypto.randomUUID(), job: Job = { at: Date.now(), of, same, label: String(body.label || '').slice(0, 80) }
     jobs.set(id, job)
-    void runImageOp(sessionDir, filename, op, tag)
+    void stepNow.run(job, () => runImageOp(sessionDir, filename, op, tag))
       .then((r) => { job.done = r.ok ? { status: 200, body: { ok: true, layers: r.layers, outputs: r.outputs.map((f) => ({ filename: f })) } } : { status: 400, body: { ok: false, error: r.error } } })
       .catch((e) => { job.done = { status: 500, body: { ok: false, error: e instanceof Error ? e.message : String(e) } } })
       .finally(() => { job.at = Date.now() })

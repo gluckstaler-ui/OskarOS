@@ -102,6 +102,86 @@ impl Photo {
         finish_region(self, window, step, &low, lw, lh, Some((&fg, &bg)))
     }
 
+    /// What was probably behind a thing (its box and one byte per pixel of it): PhotoCraft's Content-Aware Fill on a
+    /// smaller copy, about `work` pixels for the hole. Only to look at while the model paints the real one.
+    /// `not`: boxes (x0, y0, x1, y1, …) nothing is copied from, or a falcon would stand there twice.
+    /// Back: the box it covers and RGBA for it, `step` picture pixels to a pixel, clear where nothing was taken out.
+    pub fn behind(&self, at: Rect, mask: &[u8], work: usize, not: &[f32]) -> Option<(Rect, usize, usize, Vec<u8>)> {
+        let canvas = self.canvas();
+        let (mw, mh) = (at.width() as i32, at.height() as i32);
+        if mw < 2 || mh < 2 || mask.len() != (mw * mh) as usize {
+            return None;
+        }
+        let grow = ((mw.max(mh) as f32 * 0.018).ceil() as i32).max(3);
+        let hole = at.inflate(grow * 2).intersect(&canvas);
+        let step = (((hole.width() as f64 * hole.height() as f64) / work as f64).sqrt().ceil() as i32).max(1);
+        // three times the hole around its middle is enough to copy from
+        let around = (hole.width().max(hole.height()) as i32 / 2).max(40 * step);
+        let window = hole.inflate(around).intersect(&canvas);
+        let (w, h) = ((window.width() as i32 / step).max(1) as usize, (window.height() as i32 / step).max(1) as usize);
+        let mut img = vec![0f32; w * h * 3];
+        let mut gone = vec![false; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let (px, py) = (window.x0 + x as i32 * step, window.y0 + y as i32 * step);
+                let (mut sum, mut n, mut m) = ([0u32; 3], 0u32, 0u8);
+                let stride = (step / 3).max(1) as usize;
+                for j in (0..step).step_by(stride) {
+                    for i in (0..step).step_by(stride) {
+                        let (qx, qy) = (px + i, py + j);
+                        if qx >= canvas.x1 || qy >= canvas.y1 {
+                            continue;
+                        }
+                        let o = (qy as usize * self.w + qx as usize) * 4;
+                        for c in 0..3 {
+                            sum[c] += u32::from(self.rgba[o + c]);
+                        }
+                        n += 1;
+                        if at.contains(qx, qy) {
+                            m = m.max(mask[((qy - at.y0) * mw + qx - at.x0) as usize]);
+                        }
+                    }
+                }
+                for c in 0..3 {
+                    img[(y * w + x) * 3 + c] = sum[c] as f32 / (n.max(1) as f32 * 255.0);
+                }
+                gone[y * w + x] = m > 24;
+            }
+        }
+        let hidden = photocraft_algo::content_aware::grow_mask(&gone, w, h, (grow / step).max(1));
+        let mut source: Vec<bool> = hidden.iter().map(|v| !v).collect();
+        let all = source.clone();
+        for b in not.chunks_exact(4) {
+            let on = |v: f32, o: i32, n: usize| (((v as i32 - o) / step).max(0) as usize).min(n);
+            let (x0, x1) = (on(b[0], window.x0, w), on(b[2], window.x0, w));
+            for y in on(b[1], window.y0, h)..on(b[3], window.y0, h) {
+                source[y * w + x0..y * w + x1].fill(false);
+            }
+        }
+        if source.iter().filter(|v| **v).count() * 4 < all.iter().filter(|v| **v).count() {
+            source = all;
+        }
+        if !source.iter().any(|v| *v) {
+            return None;
+        }
+        let done = photocraft_algo::content_aware::fill(w, h, 3, &img, &hidden, &source, &photocraft_algo::content_aware::FillOptions::default());
+        // only the hole's own box goes back
+        let (x0, y0) = (((hole.x0 - window.x0) / step) as usize, ((hole.y0 - window.y0) / step) as usize);
+        let (bw, bh) = (((hole.width() as i32 / step).max(1) as usize).min(w - x0), ((hole.height() as i32 / step).max(1) as usize).min(h - y0));
+        let mut out = vec![0u8; bw * bh * 4];
+        for y in 0..bh {
+            for x in 0..bw {
+                let k = (y + y0) * w + x + x0;
+                for c in 0..3 {
+                    out[(y * bw + x) * 4 + c] = (done[k * 3 + c].clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+                out[(y * bw + x) * 4 + 3] = if hidden[k] { 255 } else { 0 };
+            }
+        }
+        let r = Rect::new(window.x0 + x0 as i32 * step, window.y0 + y0 as i32 * step, window.x0 + (x0 + bw) as i32 * step, window.y0 + (y0 + bh) as i32 * step);
+        Some((r, bw, bh, out))
+    }
+
     /// Photoshop's Quick Selection: what a brush stroke means.
     pub fn brush(&self, points: &[(f32, f32)], size: f32) -> Option<Region> {
         quick::quick_select(self, self.canvas(), points, size)
@@ -135,6 +215,25 @@ impl From<Region> for Found {
     }
 }
 
+/// What was probably behind a thing: where it lies in the picture, and its RGBA pixels (fewer than the picture's).
+#[wasm_bindgen]
+pub struct Behind {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub pw: u32,
+    pub ph: u32,
+    rgba: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl Behind {
+    pub fn rgba(&self) -> Vec<u8> {
+        self.rgba.clone()
+    }
+}
+
 #[wasm_bindgen]
 pub struct Picture(Photo);
 
@@ -158,5 +257,9 @@ impl Picture {
     /// What a stroke of the selection brush (x, y, x, y, …; its diameter) means.
     pub fn brush(&self, points: &[f32], size: f32) -> Option<Found> {
         self.0.brush(&pairs(points), size).map(Found::from)
+    }
+    /// What was probably behind a selection (its box and mask).
+    pub fn behind(&self, x: i32, y: i32, w: i32, h: i32, mask: &[u8], work: usize, not: &[f32]) -> Option<Behind> {
+        self.0.behind(Rect::new(x, y, x + w, y + h), mask, work, not).map(|(r, pw, ph, rgba)| Behind { x: r.x0, y: r.y0, w: r.width() as u32, h: r.height() as u32, pw: pw as u32, ph: ph as u32, rgba })
     }
 }

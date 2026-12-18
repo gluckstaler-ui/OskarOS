@@ -39,6 +39,12 @@ export interface LayerState {
   mask?: string
   /** Its edge fades out over this many pixels of the picture, inwards. */
   feather?: number
+  /** Lifted out of the photo at once, with its own pixels: what is behind it is not painted yet. The layer it came from (`in`),
+   *  and its first cut-out at its place there. Gone when it is painted (the action `heal`). */
+  hole?: { in: string; file: string; left: number; top: number; width: number; height: number }
+  /** Lies flat on the picture (a logo, lettering) and not in the scene: a move never seats it there, and another camera,
+   *  light or look leaves it as it is. */
+  graphic?: boolean
   /** The group it lies in. */
   parent?: string
   svg?: string

@@ -135,10 +135,42 @@ async function answer(m) {
       if (!r) return { id: m.id, none: true }
       return { id: m.id, x: r.x / p.w, y: r.y / p.h, w: r.w / p.w, h: r.h / p.h, bmp: await createImageBitmap(cutOut(p, r)) }
     }
+    // a cut-out that was made before (its file, where it lies 0-1): known again under `name`
+    case 'adopt': {
+      const res = await fetch(m.file)
+      if (!res.ok) return { id: m.id, none: true }
+      const bmp = await createImageBitmap(await res.blob()), w = Math.round((m.box[2] - m.box[0]) * p.w), h = Math.round((m.box[3] - m.box[1]) * p.h), ctx = new OffscreenCanvas(w, h).getContext('2d')
+      ctx.drawImage(bmp, 0, 0, w, h)
+      bmp.close()
+      const d = ctx.getImageData(0, 0, w, h).data, mask = new Uint8Array(w * h)
+      for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3]
+      found.set(m.name, { x: Math.round(m.box[0] * p.w), y: Math.round(m.box[1] * p.h), w, h, mask })
+      return { id: m.id }
+    }
+    // its outline at full size, as a PNG: white, its alpha the mask; `box` 0-1 of the picture
+    case 'mask': {
+      const r = m.name ? found.get(m.name) : boxed(p)
+      if (!r) return { id: m.id, none: true }
+      const px = new Uint8ClampedArray(r.w * r.h * 4).fill(255)
+      for (let i = 0; i < r.mask.length; i++) px[i * 4 + 3] = r.mask[i]
+      const c = new OffscreenCanvas(r.w, r.h)
+      c.getContext('2d').putImageData(new ImageData(px, r.w, r.h), 0, 0)
+      return { id: m.id, x: r.x / p.w, y: r.y / p.h, w: r.w / p.w, h: r.h / p.h, blob: await c.convertToBlob({ type: 'image/png' }) }
+    }
+    // what was probably behind it, to look at until the model has painted it
+    case 'behind': {
+      const r = m.name ? found.get(m.name) : boxed(p)
+      if (!r) return { id: m.id, none: true }
+      const b = p.pic.behind(r.x, r.y, r.w, r.h, r.mask, m.work || 40000, new Float32Array((m.not || []).flatMap((q) => [q[0] * p.w, q[1] * p.h, q[2] * p.w, q[3] * p.h])))
+      if (!b) return { id: m.id, none: true }
+      const bmp = await createImageBitmap(new ImageData(new Uint8ClampedArray(b.rgba()), b.pw, b.ph)), a = { id: m.id, x: b.x / p.w, y: b.y / p.h, w: b.w / p.w, h: b.h / p.h, bmp }
+      b.free()
+      return a
+    }
     // a small picture of it for the list: cut out where its outline is known, else its part of the picture
     case 'thumb': {
       const r = m.name ? found.get(m.name) : null, b = r || { x: Math.round(m.box[0] * p.w), y: Math.round(m.box[1] * p.h), w: Math.max(1, Math.round((m.box[2] - m.box[0]) * p.w)), h: Math.max(1, Math.round((m.box[3] - m.box[1]) * p.h)) }
-      const k = Math.min(1, 132 / Math.max(b.w, b.h)), c = new OffscreenCanvas(Math.max(1, Math.round(b.w * k)), Math.max(1, Math.round(b.h * k))), ctx = c.getContext('2d')
+      const k = Math.min(1, 264 / Math.max(b.w, b.h)), c = new OffscreenCanvas(Math.max(1, Math.round(b.w * k)), Math.max(1, Math.round(b.h * k))), ctx = c.getContext('2d')
       ctx.imageSmoothingQuality = 'high'
       if (r) { const bmp = await createImageBitmap(cutOut(p, r)); ctx.drawImage(bmp, 0, 0, c.width, c.height); bmp.close() } else ctx.drawImage(p.whole, b.x, b.y, b.w, b.h, 0, 0, c.width, c.height)
       return { id: m.id, blob: await c.convertToBlob({ type: 'image/webp', quality: 0.9 }) }

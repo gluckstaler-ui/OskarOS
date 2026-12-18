@@ -84,6 +84,37 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-18 (evening) — One picture desk for IMAGE: a prototype, no Oskar code changed (Fable 5.2)
+
+Ralph: the picture editor in IMAGE › Edit is a Flow clone bolted on; "familiarize yourself … combine what was previously in
+Oskar … do an interactive prototype". My first move (ten minutes in Flow, photos of empty tabs, four questions) he sent back:
+"you have not understood what those tabs do". **Put a real job through every tool before you draw or ask.**
+
+- **The prototype:** his Design artifact https://claude.ai/code/artifact/ea83a6f3-7916-4efe-9e6f-476dcfdf249b, one artboard.
+  IMAGE with four tabs (PICTURE · LAYOUT · BRAND · VIDEO); PICTURE takes in View, Generate, Edit, Camera Raw, Compose, Img Ops.
+  One bar: what is picked → verbs → changes that wait → Apply. By hand = at once; by Nano Banana = collected. Locks are kept
+  for real. Frames per page slot, Deliver from those slots, Depth view, recipes that fill the list of changes. His verdict is open.
+- **Every result in it is a real run** through `/api/mcp/image-ops` (`operation: 'layers'`, `job: true`, poll `?job=`) in my
+  scratch session `public/proto-e2e/` (700 MB, mine, can go): cut Falcon 45 s, cut Black cat 98 s, change (wings) 38 s,
+  light (blue hour) 46 s, shot back 63 s, cut Dallah 43 s, fit Dallah on a generated stage 83 s; a generated room and three
+  `change` steps on it (30 / 31 / 55 s). The camel's blue blanket and the man's fit are the other agent's runs of 18 Dec.
+- **What Flow really does** (used, not read): hover names a segment, click gives Edit / Extract / Colour / Remove and a ghost
+  box for a move; every one of these becomes a chip, "Apply N changes" runs them in one generation; history entries from such
+  changes carry no words; after each result it finds the segments again. Layers, vectors, cameras, mock-ups and room plans are
+  separate Tools (applets) with their own lists and no shared history: Image Extract (explode view), SVG Editor, Shot Explorer,
+  Mockup, Blueprint Editor (photo → floor plan with named furniture → render). That scatter is what Oskar should not copy.
+- **His own Flow history** (46 versions of the FalCaMel hero): nearly every prompt starts "Keep … exactly as they are. Change
+  only …". The keep-list is the pain; locks and "only the picked place is sent" answer it.
+- **Seen in the real runs:** clearing the room gave the desk a return it never had (a person removed in front of furniture
+  lets the model redraw that furniture); `change` without a layer wrote its result into Background, not onto a layer of its
+  own; a `change` by a name that matches a group fails ("is a group"): pass the layer's id; the session usage route counts no
+  image calls, so the cost of a run cannot be read there.
+- **Traps:** loading Studio with `?session=` fires CD's "I'm back" turn (cents each): photograph test pages, or abort
+  `POST /api/chat-stream` in puppeteer. Opening a copied session makes a "Saved in Photoshop" version from its .psd.
+  In a Design canvas Esc leaves Play; a root with padding needs `box-sizing: border-box` or the frame scrolls.
+
+---
+
 ## 2026-12-18 — Camera Raw at full size, layers as Photoshop files, the picture editor (Opus 5.5)
 
 Ralph, after a day in Google Flow: "fix first camera raw, then implement layering in the correct way, then implement what you
@@ -108,6 +139,34 @@ record with `versionOf`). `lib/layers.ts` keeps, `lib/layer-edits.ts` asks the m
 request, then `runLayersAction` directly. And always compare the flat result with the original, pixel by pixel.
 
 ---
+
+## 2026-12-18 (night) — The picture editor, third version: seen at Ralph's size, layers after his prototype (Opus 5.5)
+
+Ralph: "unusable in terms of ux. nobody can use it … you never stepped back and looked at what and how you could use it."
+
+- **His window is 3,887 × 2,518 CSS px at dpr 1.** I had built and checked at 1,071 and 1,600 px; on his screen the tools were a splinter
+  with 8 px letters. Every length of the editor is now multiplied by `--pe-u` (PictureEditor, from the card's size; `grown` in css.ts).
+  Look at it in his Chrome (claude-in-chrome, a tab of your own), never only in the pane. Above 2,300 px the list takes two of the
+  twelve columns, the picture the rest.
+- **Layers, his words:** "follow the layer handling like this [the picture desk prototype], which shows layers plus objects which maybe
+  should become layers and how to convert them", with larger pictures that have their functions on them. LAYERS on top (eye left, lock
+  right), below IN THE PHOTO · NOT ON A LAYER YET as large cards. Green and "layer", teal, dashed and "in the photo", in the picture too.
+  "Make layer" only MARKS: "it should layer things only after I told the system to do it, so it does it in one go." One button above the
+  cards makes all that are marked.
+- **A layer at once:** `lift` cuts along the outline the browser found (worker `mask`), from the photo's own pixels: four layers in 5.6 s,
+  where the model took two minutes for one. `heal` paints behind them in the background and amends the version instead of adding one;
+  until then PhotoCraft's Content-Aware Fill of the browser stands there (worker `behind`, 0.3 s).
+- **What runs, shows at its place** (pill with time and a stop that really stops: `stepNow`), and what it will look like shows before it is
+  made (ghosts). Every step runs when it is asked for, ↵ or a click; nothing is collected but layers. Steps in different places run at
+  once (`lib/layer-places.ts`, `onNow`). The same step asked for twice is one step: he had pressed "Out" three times because he could
+  not see that it ran.
+- **What is known stays known:** found things are handed on through a change (`handOn`), so the list never starts again; a picture that is
+  picked in the library for a moment is looked into ahead (`lookAhead`).
+- **The logo stays** when camera, light or style change (`printed`, LayerState.graphic).
+- **He works in the editor while I change it.** A script of mine stopped half way and broke his page: check all replacements first, then write
+  all files together.
+- **Open:** the outline of a person can miss a foot or a tuft of hair, which then stays in the photo (the brush gets it). Google was full
+  for minutes on end tonight; it also cuts connections (ENHANCE_YOUR_CALM), now asked again (lib/gemini.ts).
 
 ## 2026-12-18 (evening) — The picture editor rejected and rebuilt: OSKAR.FIRN first (Opus 5.5)
 
