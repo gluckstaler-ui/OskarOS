@@ -569,6 +569,8 @@ export async function callCapabilityTool(
         base64?: string
         error?: string
         savedPaths?: string[]
+        wider?: number
+        widest?: string
       }>('/api/mcp/screenshot', {
         sessionId,
         target,
@@ -577,11 +579,12 @@ export async function callCapabilityTool(
         ...(args.pointer ? { pointer: args.pointer } : {}),
       })
       if (!r.ok) return { text: `screenshot failed: ${r.error}`, isError: true }
-      if (r.body?.savedPaths?.length) return { text: `Screenshots saved (one per scroll position): ${r.body.savedPaths.join(', ')}`, isError: false }
+      const over = r.body?.wider ? `\nFAULT: the page is ${r.body.wider} px wider than the ${args.frame || 'desktop'} window (${r.body.widest || 'an element'} runs out at the right): it is cut off and scrolls sideways.` : ''
+      if (r.body?.savedPaths?.length) return { text: `Screenshots saved (one per scroll position): ${r.body.savedPaths.join(', ')}${over}`, isError: false }
       // Return text payload only — the image content block is opt-in (the MCP
       // SDK lets us return image content blocks but the test harness keeps
       // text-only for simplicity). The caller can inspect the saved file.
-      if (r.body?.savedPath) return { text: `Screenshot saved: ${r.body.savedPath}`, isError: false }
+      if (r.body?.savedPath) return { text: `Screenshot saved: ${r.body.savedPath}${over}`, isError: false }
       return { text: `screenshot error: ${r.body?.error || 'unknown'}`, isError: true }
     }
 

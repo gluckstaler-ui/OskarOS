@@ -500,7 +500,7 @@ export async function fetchRenderedHtml(rawUrl: string, hardTimeoutMs = 20_000):
  *  `out` as `<out>-at-<percent>.png`. Without it: one full-page picture at `out`.
  *  `pointer`: the cursor in the window at each position (0…1 of it), with `press` the button held down — a lens, a
  *  magnifier, press and hold (skills/scroll-layers); those files end in `-hover` / `-press`. */
-export async function shootOwnPage(pageUrl: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>, scroll?: number[], pointer?: { x: number; y: number; press?: boolean }): Promise<{ status: number; shots?: string[] }> {
+export async function shootOwnPage(pageUrl: string, out: string, viewport: { width: number; height: number }, headers: Record<string, string>, scroll?: number[], pointer?: { x: number; y: number; press?: boolean }): Promise<{ status: number; shots?: string[]; wider?: number; widest?: string }> {
   let browser: Browser | null = null
   try {
     browser = await spawnBrowser()
@@ -513,9 +513,21 @@ export async function shootOwnPage(pageUrl: string, out: string, viewport: { wid
     await page.waitForNetworkIdle({ idleTime: 500, concurrency: 2, timeout: 10_000 }).catch(() => { /* still talking: a live page */ })
     const status = resp ? resp.status() : 0
     if (status >= 400) return { status }
+    // what no eye catches on a small picture: the page runs out of the window at the right (a phone form did, 18 Dec 2026)
+    const { wider, widest } = await page.evaluate(() => {
+      const w = document.documentElement.clientWidth, over = document.documentElement.scrollWidth - w
+      if (over < 2) return { wider: 0, widest: '' }
+      // the outermost element that sticks out, leaving out what a parent cuts off anyway (a rail, a layered picture)
+      const el = Array.from(document.querySelectorAll('body *')).find((e) => {
+        if (e.getBoundingClientRect().right <= w + 1) return false
+        for (let p: Element | null = e; p && p !== document.body; p = p.parentElement) { const c = getComputedStyle(p); if (c.position === 'fixed' || (p !== e && /hidden|clip|auto|scroll/.test(c.overflowX))) return false }
+        return true
+      })
+      return { wider: over, widest: el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : '') : '' }
+    }).catch(() => ({ wider: 0, widest: '' }))
     if (!scroll?.length) {
       await page.screenshot({ path: out as `${string}.png`, type: 'png', fullPage: true })
-      return { status }
+      return { status, wider, widest }
     }
     const shots: string[] = []
     for (const at of scroll.map((f) => Math.min(1, Math.max(0, f)))) {
@@ -535,7 +547,7 @@ export async function shootOwnPage(pageUrl: string, out: string, viewport: { wid
       if (pointer?.press) await page.mouse.up()
       shots.push(shot)
     }
-    return { status, shots }
+    return { status, shots, wider, widest }
   } finally {
     if (browser) {
       try { await Promise.race([browser.close(), new Promise<void>((res) => setTimeout(res, 3000))]) } catch { /* dead */ }

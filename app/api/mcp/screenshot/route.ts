@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
     // a scroll page has no single state: positions 0…1, a picture of the window at each (at most 12)
     const scroll = Array.isArray(body.scroll) ? body.scroll.filter((f) => typeof f === 'number' && Number.isFinite(f)).slice(0, 12) : undefined
     const pointer = body.pointer && Number.isFinite(body.pointer.x) && Number.isFinite(body.pointer.y) ? { x: body.pointer.x!, y: body.pointer.y!, press: body.pointer.press === true } : undefined
-    const { status, shots } = await shootOwnPage(targetUrl, outputPath, dims, internalHeaders(), scroll?.length ? scroll : pointer ? [0] : undefined, pointer)
+    const { status, shots, wider, widest } = await shootOwnPage(targetUrl, outputPath, dims, internalHeaders(), scroll?.length ? scroll : pointer ? [0] : undefined, pointer)
     // a genuinely-missing target (typo'd file, dead route) by its real HTTP status — static files and Next routes alike
     if (status >= 400) {
       return NextResponse.json({ error: `Target "${body.target}" returned HTTP ${status} (${targetUrl})` }, { status: 404 })
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
       const savedPaths = shots.map((p) => `/${body.sessionId}/screenshots/${path.basename(p)}`)
       console.log(`[/api/mcp/screenshot] target=${htmlFilename} ${frame} at ${(scroll || [0]).join(', ')} ${Date.now() - t0}ms`)
       try { publish(body.sessionId, { type: 'screenshot_taken', savedPath: savedPaths[0], target: htmlFilename, frame, dims }) } catch {}
-      return NextResponse.json({ savedPath: savedPaths[0], savedPaths, frame, dims, target: htmlFilename })
+      return NextResponse.json({ savedPath: savedPaths[0], savedPaths, frame, dims, target: htmlFilename, ...(wider ? { wider, widest } : {}) })
     }
     const buffer = await readFile(outputPath)
     console.log(`[/api/mcp/screenshot] target=${htmlFilename} ${frame} ${Date.now() - t0}ms`)
@@ -161,6 +161,7 @@ export async function POST(req: NextRequest) {
       frame,
       dims,
       target: htmlFilename,
+      ...(wider ? { wider, widest } : {}),
     })
   } catch (err) {
     console.error(`[/api/mcp/screenshot] failed for ${targetUrl}:`, err)

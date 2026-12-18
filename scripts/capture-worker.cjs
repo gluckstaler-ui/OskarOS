@@ -452,9 +452,22 @@ async function shootOwnPage(pageUrl, out, viewport, headers, scroll, pointer) {
     });
     const status = resp ? resp.status() : 0;
     if (status >= 400) return { status };
+    const { wider, widest } = await page.evaluate(() => {
+      const w = document.documentElement.clientWidth, over = document.documentElement.scrollWidth - w;
+      if (over < 2) return { wider: 0, widest: "" };
+      const el = Array.from(document.querySelectorAll("body *")).find((e) => {
+        if (e.getBoundingClientRect().right <= w + 1) return false;
+        for (let p = e; p && p !== document.body; p = p.parentElement) {
+          const c = getComputedStyle(p);
+          if (c.position === "fixed" || p !== e && /hidden|clip|auto|scroll/.test(c.overflowX)) return false;
+        }
+        return true;
+      });
+      return { wider: over, widest: el ? el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).join(".") : "") : "" };
+    }).catch(() => ({ wider: 0, widest: "" }));
     if (!scroll?.length) {
       await page.screenshot({ path: out, type: "png", fullPage: true });
-      return { status };
+      return { status, wider, widest };
     }
     const shots = [];
     for (const at of scroll.map((f) => Math.min(1, Math.max(0, f)))) {
@@ -473,7 +486,7 @@ async function shootOwnPage(pageUrl, out, viewport, headers, scroll, pointer) {
       if (pointer?.press) await page.mouse.up();
       shots.push(shot);
     }
-    return { status, shots };
+    return { status, shots, wider, widest };
   } finally {
     if (browser) {
       try {
