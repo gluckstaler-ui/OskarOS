@@ -147,6 +147,8 @@ Then keep what you changed (commit, push).
 
 **On the hub a build outlives your turn.** You are the app's child, and so is every update the route starts; LiteSpeed ends the app 300 s after its last request. `craft/update.sh` keeps the app awake while it runs (since 13 Dec), so a build survives your turn, but you may not: write tonight's line before you wait for a long build, and read the result first thing the next night (`craft/.update.log`, the pin in `craft/build.sh` against `public/__figcraft__/VERSION`).
 
+**The hub's host kills any process after about 300 s of CPU** (measured 17 Dec: a CPU loop died at 310 s; `ulimit -t` is unlimited, so it is the host's own watchdog). Quiet long-lived processes live on. A FigCraft build dies 4-6 minutes in, the whole process tree with it; a long CPU-heavy test or script of yours will too.
+
 Not finished by morning? Write in tonight's line what the cause is, what you changed and where it stands. The next night starts there.
 
 ## 4. Database
