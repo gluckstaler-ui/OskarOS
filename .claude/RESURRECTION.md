@@ -113,6 +113,37 @@ Oskar … do an interactive prototype". My first move (ten minutes in Flow, phot
   `POST /api/chat-stream` in puppeteer. Opening a copied session makes a "Saved in Photoshop" version from its .psd.
   In a Design canvas Esc leaves Play; a root with padding needs `box-sizing: border-box` or the frame scrolls.
 
+### Same evening: version 1 rejected, version 2 built at his window's size
+
+Ralph on version 1: "the prototype is too small and it doesn't include the functionalities. it's a nightmare of ux and it
+all started with you designing a too small prototype." **The failure:** a fixed 1440×900 artboard, shown as a stamp in a
+window that measures 3887×2518, with functions cut to fit (Camera Raw as 7 sliders instead of its 8 sections, Img Ops as a
+checklist). **The cause:** I took the frame from an old note ("pane about 1,071 px") and never measured the window of the day.
+**The fix:** measure first (`system_profiler SPDisplaysDataType`, the window's `innerWidth/innerHeight` in his Chrome), list
+every function from the code, and let the size follow from both.
+
+- **Version 2 is in the same artifact** (live version `1797622024-6752`). It fills the window (`"expand": "fill"` on the
+  board, root `100vh`), and every panel's place is worked out from `window.innerWidth/innerHeight` in `lay()`: at
+  3887×2518 the picture is 2,891 px wide, with library, layers, history and recipes in a band under it and two columns on
+  the right (Picked + the whole Camera Raw column; On the page + Where it goes + Deliver). In a wide, low window the band
+  becomes a left column; under 2,300 px the two right columns become two tabs.
+- **Four desks in place of ten tabs:** PICTURE (View, Generate, Edit, Camera Raw, Compose, Img Ops) · SHEET (Layout, all 13
+  grids) · FILM (Video, Vid → Vid, all 40 presets) · BRAND (brand data, the 7 deliverables, the 8 brand presets). All 71
+  image presets are in it with their real texts and use counts.
+- **One bar, no floating menus:** what is picked · its verbs · one words field · settings (Result, Ratio, Size, Ground,
+  Thinking, File) · waiting changes · Apply. Tool options sit in a fixed strip under the stage header.
+- **Source, so it survives a reboot:** `docs/picture-desk-prototype/` (three logic parts, three markup parts, `build2.py`,
+  `data2.json`). `check2.mjs` runs the logic in node and checks every hole of the markup against it; `local.mjs` renders
+  the built file at any window size with puppeteer, using the type's own `artifact-type/dc-runtime.js` as `support.js`
+  (fetch it with `read_file`). That rig is how to test other window sizes: his Chrome window cannot be resized by the
+  browser tool.
+- **Traps of the canvas:** in Play the canvas lays its own 45-px header over the top of a page that fills the window:
+  keep an inset (46 px) free. The artifact's version id also changes when the type itself is updated: read the version
+  before every send, and compare file hashes before assuming he edited.
+- **Honest limits of version 2:** the Color Mixer keeps its values but draws nothing; Erase leaves no mark; a turned or
+  mirrored picture cannot be picked in; the new-camera result is one flat layer; Sheet, Film and Brand results were not
+  run (a film costs far more than a picture). His verdict on version 2 is open.
+
 ---
 
 ## 2026-12-18 — Camera Raw at full size, layers as Photoshop files, the picture editor (Opus 5.5)

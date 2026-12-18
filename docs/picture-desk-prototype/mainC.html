@@ -1,0 +1,257 @@
+
+<div class="pn" style="{{ rInsp }}">
+<sc-if value="{{ tabbed }}" hint-placeholder-val="{{ false }}"><div class="hd" style="gap: 4px"><button class="tab2 on">{{ inspTitle }}</button><button class="tab2" onClick="{{ toOut }}">Page and out</button></div></sc-if>
+<div class="scroll" style="flex: 1; min-height: 0">
+<sc-if value="{{ isPic }}" hint-placeholder-val="{{ true }}">
+
+<div class="sec">
+<button class="sh" onClick="{{ tPick }}"><svg class="ic s mu" aria-hidden="true"><use href="{{ chPick }}"></use></svg><span class="tt">Picked</span><span class="sp"></span><span class="nm" style="font-weight: 600">{{ pickName }}</span></button>
+<sc-if value="{{ oPick }}" hint-placeholder-val="{{ true }}">
+<div style="padding: 0 0 12px; display: flex; flex-direction: column; gap: 4px">
+<div class="kv"><span class="mu" style="font-size: 12px">{{ pickKind }}</span><span class="sp"></span><sc-if value="{{ notAll }}" hint-placeholder-val="{{ false }}"><button class="tq" onClick="{{ letGo }}">Let go</button></sc-if></div>
+<sc-if value="{{ isOwn }}" hint-placeholder-val="{{ false }}">
+<div class="kv"><span class="l">Place</span><span class="num"><i>X</i>{{ lx0 }}</span><span class="num"><i>Y</i>{{ ly0 }}</span></div>
+<div class="kv"><span class="l">Size</span><span class="num"><i>W</i>{{ lw }}</span><span class="num"><i>H</i>{{ lh }}</span></div>
+<div class="dr"><span class="l" style="width: 74px">Scale</span><input type="range" min="15" max="300" step="1" value="{{ lScale }}" onChange="{{ setScale }}" onPointerUp="{{ layerEnd }}" onKeyUp="{{ layerEnd }}" aria-label="Scale of the layer"><span class="v">{{ lScale }} %</span></div>
+<div class="dr"><span class="l" style="width: 74px">Turn</span><input type="range" min="-180" max="180" step="1" value="{{ lRot }}" onChange="{{ setRot }}" onPointerUp="{{ layerEnd }}" onKeyUp="{{ layerEnd }}" aria-label="Turn the layer"><span class="v">{{ lRot }}°</span></div>
+<div class="dr"><span class="l" style="width: 74px">Opacity</span><input type="range" min="0" max="100" step="1" value="{{ lOp }}" onChange="{{ setOp }}" onPointerUp="{{ layerEnd }}" onKeyUp="{{ layerEnd }}" aria-label="Opacity of the layer"><span class="v">{{ lOp }} %</span></div>
+<div class="kv"><span class="l">Blend</span><select class="tx" style="flex: 1; height: 26px" value="{{ lBlend }}" onChange="{{ blendSet }}" aria-label="How the layer mixes with what lies below"><sc-for list="{{ blends }}" as="b" hint-placeholder-count="10"><option value="{{ b.v }}">{{ b.v }}</option></sc-for></select></div>
+<div style="display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 12px 0">
+<button class="tq" onClick="{{ lFlipX }}"><svg class="ic s" aria-hidden="true"><use href="#i-flip"></use></svg>Mirror ↔</button><button class="tq" onClick="{{ lFlipY }}">Mirror ↕</button><button class="tq" onClick="{{ lFront }}">To front</button><button class="tq" onClick="{{ lBack }}">To back</button><button class="tq" onClick="{{ lDup }}">Duplicate</button><button class="tq" onClick="{{ lGroup }}">Group</button><button class="tq" onClick="{{ lReset }}">Back in its place</button><button class="tq" onClick="{{ lLib }}">To the library</button><button class="tq" style="color: #ff8a70" onClick="{{ lDel }}">Delete</button>
+</div>
+<div class="dim" style="padding: 8px 12px 0; font-size: 11.5px">All of this is at once, on the layer’s own pixels. After a move, “Fit in” lets Nano Banana seat it: contact, shadow, light.</div>
+</sc-if>
+<sc-if value="{{ notOwn }}" hint-placeholder-val="{{ false }}"><div class="mu" style="padding: 2px 12px 0; font-size: 12.5px; line-height: 1.5">{{ notOwnText }}</div></sc-if>
+<sc-if value="{{ isAll }}" hint-placeholder-val="{{ true }}">
+<div class="kv"><span class="l">Size</span><span class="num">{{ docW }} × {{ docH }}</span></div>
+<div class="kv"><span class="l">On the site</span><span style="font-size: 12.5px">{{ usedIn }}</span></div>
+<div class="kv" style="align-items: flex-start; padding-top: 4px"><span class="l" style="padding-top: 3px">Status</span><span style="display: flex; flex-wrap: wrap; gap: 4px"><sc-for list="{{ docTags }}" as="g" hint-placeholder-count="6"><button class="{{ g.cls }}" onClick="{{ g.go }}">{{ g.label }}</button></sc-for></span></div>
+<sc-if value="{{ hasDesc }}" hint-placeholder-val="{{ true }}">
+<div style="padding: 6px 12px 0"><div class="lbl" style="margin-bottom: 4px">What it shows</div><div style="font-size: 12px; color: #c4c4cc; line-height: 1.5; user-select: text">{{ desc }}</div><button class="tq" style="margin-top: 6px" onClick="{{ descCopy }}">Use as words</button></div>
+</sc-if>
+</sc-if>
+</div>
+</sc-if>
+</div>
+
+<div class="sec">
+<div class="sh" style="padding-right: 8px"><button style="display: flex; align-items: center; gap: 7px; height: 100%; flex: 1; min-width: 0" onClick="{{ tDev }}"><svg class="ic s mu" aria-hidden="true"><use href="{{ chDev }}"></use></svg><span class="tt">Develop</span><span class="mu nm" style="font-size: 12px">{{ devOn }}</span></button><button class="tq" onClick="{{ auto }}">Auto</button><button class="tq" onClick="{{ devResetAll }}">Reset</button></div>
+<sc-if value="{{ oDev }}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{ devNo }}" hint-placeholder-val="{{ false }}"><div class="mu" style="padding: 2px 12px 12px; font-size: 12.5px; line-height: 1.5">{{ devNoText }}</div></sc-if>
+<sc-if value="{{ devCan }}" hint-placeholder-val="{{ true }}">
+<div style="padding: 0 12px 8px"><svg viewBox="0 0 63 40" preserveAspectRatio="none" style="width: 100%; height: 76px; display: block; background: #141417; border-radius: 8px; border: 1px solid #2e2e33" aria-label="Histogram"><path d="{{ hR }}" fill="#ff5a4d" opacity=".55" style="mix-blend-mode: screen"></path><path d="{{ hG }}" fill="#35d07f" opacity=".55" style="mix-blend-mode: screen"></path><path d="{{ hB }}" fill="#8b8bff" opacity=".5" style="mix-blend-mode: screen"></path></svg></div>
+<div style="padding: 0 12px 8px"><div class="lbl" style="margin-bottom: 5px">Looks · set the sliders, no model</div><div style="display: flex; flex-wrap: wrap; gap: 5px"><sc-for list="{{ looks }}" as="l" hint-placeholder-count="6"><button class="fl" onClick="{{ l.go }}" aria-label="{{ l.note }}">{{ l.name }}</button></sc-for></div></div>
+<sc-for list="{{ secs }}" as="s" hint-placeholder-count="8">
+<div class="sub"><button style="display: flex; align-items: center; gap: 6px; height: 100%; flex: 1; min-width: 0" onClick="{{ s.toggle }}"><svg class="ic s mu" aria-hidden="true"><use href="{{ s.chev }}"></use></svg><b>{{ s.label }}</b><sc-if value="{{ s.edited }}" hint-placeholder-val="{{ false }}"><span class="dot"></span></sc-if></button><sc-if value="{{ s.edited }}" hint-placeholder-val="{{ false }}"><button class="tq" onClick="{{ s.reset }}">Reset</button></sc-if></div>
+<sc-if value="{{ s.open }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 4px 0 8px">
+<sc-if value="{{ s.isMixer }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 4px; padding: 2px 12px 6px"><sc-for list="{{ s.mixTabs }}" as="m" hint-placeholder-count="3"><button class="{{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div>
+<sc-for list="{{ s.bands }}" as="b" hint-placeholder-count="8"><div class="dr"><span class="l" style="display: flex; align-items: center; gap: 7px"><span style="width: 9px; height: 9px; border-radius: 50%; background: {{ b.col }}; flex: none"></span>{{ b.label }}</span><input type="range" min="-100" max="100" step="1" value="{{ b.v }}" onChange="{{ b.set }}" onPointerUp="{{ b.end }}" onKeyUp="{{ b.end }}" aria-label="{{ b.label }}"><span class="v">{{ b.show }}</span></div></sc-for>
+<div class="dim" style="padding: 4px 12px 0; font-size: 11px">The eight bands are here as in Camera Raw. This prototype keeps their values but does not draw them.</div>
+</sc-if>
+<sc-if value="{{ s.isGrading }}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{ s.wheels }}" as="w" hint-placeholder-count="4">
+<div style="display: flex; gap: 12px; padding: 5px 12px; align-items: center">
+<div class="wh"><span style="left: {{ w.dx }}; top: {{ w.dy }}; background: {{ w.dot }}"></span></div>
+<div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 12px; padding-bottom: 1px">{{ w.label }}</div>
+<div class="dr" style="padding: 0; height: 21px"><span class="l" style="width: 30px">Hue</span><input type="range" min="0" max="360" step="1" value="{{ w.hue }}" onChange="{{ w.setHue }}" onPointerUp="{{ w.end }}" onKeyUp="{{ w.end }}" aria-label="{{ w.label }} hue"><span class="v" style="width: 30px">{{ w.hue }}</span></div>
+<div class="dr" style="padding: 0; height: 21px"><span class="l" style="width: 30px">Sat</span><input type="range" min="0" max="100" step="1" value="{{ w.sat }}" onChange="{{ w.setSat }}" onPointerUp="{{ w.end }}" onKeyUp="{{ w.end }}" aria-label="{{ w.label }} saturation"><span class="v" style="width: 30px">{{ w.sat }}</span></div>
+<div class="dr" style="padding: 0; height: 21px"><span class="l" style="width: 30px">Lum</span><input type="range" min="-100" max="100" step="1" value="{{ w.lum }}" onChange="{{ w.setLum }}" onPointerUp="{{ w.end }}" onKeyUp="{{ w.end }}" aria-label="{{ w.label }} luminance"><span class="v" style="width: 30px">{{ w.lum }}</span></div>
+</div></div>
+</sc-for>
+</sc-if>
+<sc-for list="{{ s.rows }}" as="r" hint-placeholder-count="6"><div class="dr"><button class="l" onDoubleClick="{{ r.zero }}" aria-label="{{ r.label }}: double-click to set back">{{ r.label }}</button><input type="range" min="{{ r.min }}" max="{{ r.max }}" step="{{ r.step }}" value="{{ r.v }}" onChange="{{ r.set }}" onPointerUp="{{ r.end }}" onKeyUp="{{ r.end }}" aria-label="{{ r.label }}"><span class="v">{{ r.show }}</span></div></sc-for>
+</div>
+</sc-if>
+</sc-for>
+<div class="dim" style="padding: 8px 12px 12px; font-size: 11px; border-top: 1px solid #26262a">Develop is at once and never calls the model. It works on the whole picture, or on the picked layer alone; a locked layer is left out.</div>
+</sc-if>
+</sc-if>
+</div>
+
+</sc-if>
+<sc-if value="{{ isSheet }}" hint-placeholder-val="{{ false }}">
+<div class="sec" style="padding-bottom: 12px">
+<div class="sh"><span class="tt">Sheet</span><span class="sp"></span><span style="font-weight: 600">{{ sheetName }}</span></div>
+<div class="dr"><span class="l">Gap</span><input type="range" min="0" max="48" step="1" value="{{ gutter }}" onChange="{{ gutterSet }}" aria-label="Gap between the pictures"><span class="v">{{ gutter }}</span></div>
+<div class="dr"><span class="l">Corners</span><input type="range" min="0" max="48" step="1" value="{{ radius }}" onChange="{{ radiusSet }}" aria-label="Corner radius"><span class="v">{{ radius }}</span></div>
+<div class="kv"><span class="l">Ground</span><span style="width: 24px; height: 24px; border-radius: 6px; border: 1px solid #52525b; background: {{ sheetBg }}; flex: none"></span><input class="tx" type="text" value="{{ sheetBg }}" onChange="{{ sheetBgSet }}" aria-label="Ground colour of the sheet" style="flex: 1; height: 26px; font-family: 'JetBrains Mono', monospace; font-size: 12px"></div>
+<div class="mu" style="padding: 10px 12px 0; font-size: 12.5px; line-height: 1.5">Click a cell, then a picture in the library. A sheet is put together at once from the pictures’ own pixels: no model call, nothing redrawn. It lands in the library as one picture.</div>
+<div style="display: flex; gap: 6px; padding: 10px 12px 0"><button class="btn" onClick="{{ sheetClear }}">Empty the cells</button><button class="btn on" onClick="{{ sheetWrite }}">Write the sheet</button></div>
+</div>
+</sc-if>
+<sc-if value="{{ isFilm }}" hint-placeholder-val="{{ false }}">
+<div class="sec" style="padding-bottom: 12px">
+<div class="sh"><span class="tt">Film</span><span class="sp"></span><span class="mono mu">{{ fCost }}</span></div>
+<div class="kv"><span class="l">Length</span><span style="display: flex; gap: 4px; flex-wrap: wrap"><sc-for list="{{ fLens }}" as="c" hint-placeholder-count="5"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span></div>
+<sc-if value="{{ fLong }}" hint-placeholder-val="{{ false }}"><div class="dim" style="padding: 0 12px 0 94px; font-size: 11.5px">Made in {{ fParts }} parts of 10 s, each going on from the last frame of the one before.</div></sc-if>
+<div class="kv"><span class="l">Ratio</span><span style="display: flex; gap: 4px"><sc-for list="{{ fRatios }}" as="c" hint-placeholder-count="3"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span></div>
+<div class="kv"><span class="l">Thinking</span><span style="display: flex; gap: 4px"><sc-for list="{{ fThink }}" as="c" hint-placeholder-count="2"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span></div>
+<div class="kv"><span class="l">Take</span><span style="display: flex; gap: 4px"><sc-for list="{{ fTake }}" as="c" hint-placeholder-count="2"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span><span class="dim" style="font-size: 11.5px">Same = the same throw of the dice again</span></div>
+<div class="kv"><span class="l">Frames</span><button class="{{ cLoop }}" onClick="{{ fLoop }}">Loop: ends where it starts</button></div>
+<div class="kv"><span class="l">Cuts</span><button class="{{ cCuts }}" onClick="{{ fCuts }}">✂ Cut into shots</button></div>
+<div class="kv"><span class="l">File</span><input class="tx" type="text" value="{{ fFile }}" onChange="{{ fFileSet }}" aria-label="File name of the film" style="flex: 1; height: 26px"></div>
+<div class="mu" style="padding: 10px 12px 0; font-size: 12.5px; line-height: 1.5">Click library pictures to fill the first frame, the last frame and then the ingredients. A film starts from the picture as it stands on the Picture desk: its frame for the page is the film’s frame.</div>
+</div>
+</sc-if>
+<sc-if value="{{ isBrand }}" hint-placeholder-val="{{ false }}">
+<div class="sec" style="padding-bottom: 12px">
+<div class="sh"><span class="tt">Brand data</span><span class="sp"></span><span class="mu" style="font-size: 12px">every brand result reads this</span></div>
+<div class="kv"><span class="l">Business</span><input class="tx" type="text" value="{{ br.business }}" onChange="{{ bBusiness }}" aria-label="Business" style="flex: 1; height: 26px"></div>
+<div class="kv"><span class="l">First font</span><input class="tx" type="text" value="{{ br.font1 }}" onChange="{{ bFont1Set }}" aria-label="Primary font" style="flex: 1; height: 26px"></div>
+<div class="kv"><span class="l">Second font</span><input class="tx" type="text" value="{{ br.font2 }}" onChange="{{ bFont2Set }}" aria-label="Secondary font" style="flex: 1; height: 26px"></div>
+<div class="kv"><span class="l">Target</span><input class="tx" type="text" value="{{ br.target }}" onChange="{{ bTarget }}" aria-label="Target" style="flex: 1; height: 26px"></div>
+<div class="kv"><span class="l">Mood</span><input class="tx" type="text" value="{{ br.mood }}" onChange="{{ bMood }}" aria-label="Mood" style="flex: 1; height: 26px"></div>
+<div class="kv" style="align-items: flex-start; padding-top: 3px"><span class="l" style="padding-top: 4px">Colors</span><span style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px; flex: 1"><sc-for list="{{ bColors }}" as="c" hint-placeholder-count="4"><span style="display: flex; gap: 5px; align-items: center; min-width: 0"><span style="width: 24px; height: 24px; border-radius: 6px; border: 1px solid #52525b; background: {{ c.c }}; flex: none"></span><input class="tx" type="text" value="{{ c.c }}" onChange="{{ c.set }}" aria-label="{{ c.label }}" style="flex: 1; height: 26px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; padding: 0 6px"></span></sc-for></span></div>
+<div class="kv" style="align-items: flex-start; padding-top: 3px"><span class="l" style="padding-top: 4px">Voice</span><textarea class="tx" rows="2" value="{{ br.voice }}" onChange="{{ bVoice }}" aria-label="Voice sample" style="flex: 1"></textarea></div>
+<div class="kv" style="align-items: flex-start; padding-top: 6px"><span class="l" style="padding-top: 4px">To go by</span><sc-if value="{{ hasBrandRef }}" hint-placeholder-val="{{ false }}"><span class="slot has" style="width: 110px; height: 66px"><img src="{{ brandRef }}" alt=""></span></sc-if><sc-if value="{{ noBrandRef }}" hint-placeholder-val="{{ true }}"><span class="slot" style="width: 110px; height: 66px">click a library picture</span></sc-if></div>
+</div>
+</sc-if>
+</div>
+</div>
+
+<div class="pn" style="{{ rOut }}">
+<sc-if value="{{ tabbed }}" hint-placeholder-val="{{ false }}"><div class="hd" style="gap: 4px"><button class="tab2" onClick="{{ toEdit }}">{{ inspTitle }}</button><button class="tab2 on">Page and out</button></div></sc-if>
+<div class="scroll" style="flex: 1; min-height: 0">
+
+<div class="sec">
+<div class="sh"><span class="tt">On the page</span><span class="mu nm" style="font-size: 12px">{{ pageName }}</span><span class="sp"></span><button class="{{ cPDesk }}" onClick="{{ pDesk }}">Desktop</button><button class="{{ cPPhone }}" onClick="{{ pPhone }}">Phone</button></div>
+<div style="padding: 0 12px 10px; display: flex; justify-content: center">
+<div class="{{ pageCls }}" style="width: {{ pageW }}; height: {{ pageBoxH }}; background: {{ pageC2 }}; color: {{ pageC1 }}" onScroll="{{ pageScrolled }}">
+<div style="height: 32px; display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase"><span style="font-family: '{{ bFont1 }}', serif; font-weight: 700; font-size: 12px; letter-spacing: .04em">{{ bizName }}</span><span class="sp"></span><sc-if value="{{ pageDesk }}" hint-placeholder-val="{{ true }}"><span>Menu</span><span>Story</span><span>Visit</span></sc-if></div>
+<div style="position: relative; width: 100%; height: {{ pageH }}; overflow: hidden; background: #111">
+<div style="position: absolute; left: {{ pcL }}; top: {{ pcT }}; width: {{ pcW }}; height: {{ pcH }}">
+<sc-for list="{{ pimgs }}" as="m" hint-placeholder-count="8"><img src="{{ m.src }}" alt="" style="position: absolute; max-width: none; left: {{ m.left }}; top: {{ m.top }}; width: {{ m.width }}; height: {{ m.height }}; opacity: {{ m.opacity }}; filter: {{ m.filter }}; transform: {{ m.transform }}; mix-blend-mode: {{ m.blend }}"></sc-for>
+<sc-if value="{{ pageFlat }}" hint-placeholder-val="{{ false }}"><img src="{{ flatSrc }}" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%"></sc-if>
+</div>
+<sc-if value="{{ pageHero }}" hint-placeholder-val="{{ true }}"><div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 14px 12px; background: linear-gradient(transparent, rgba(20,10,6,.72)); color: #fff7ea; font-family: '{{ bFont1 }}', serif; font-size: {{ pageHead }}; font-weight: 500; line-height: 1.15">{{ voice }}</div></sc-if>
+</div>
+<div style="padding: 14px 14px 18px; font-family: '{{ bFont2 }}', sans-serif">
+<div style="font-family: '{{ bFont1 }}', serif; font-size: 15px; font-weight: 700; padding-bottom: 6px">{{ pageTitle }}</div>
+<div style="font-size: 11px; line-height: 1.55; opacity: .8">{{ pageBody }}</div>
+<div style="display: grid; grid-template-columns: {{ pageGrid }}; gap: 8px; padding-top: 12px"><img src="{{ thumbA }}" alt="" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 5px; display: block"><img src="{{ thumbB }}" alt="" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 5px; display: block"><img src="{{ thumbC }}" alt="" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 5px; display: block"></div>
+<div style="font-size: 11px; line-height: 1.55; opacity: .8; padding-top: 12px">{{ pageBody }}</div>
+<div style="margin-top: 14px; display: inline-block; padding: 7px 14px; border-radius: 999px; background: {{ pageC3 }}; color: #fff7ea; font-size: 11px; letter-spacing: .06em; text-transform: uppercase">Reserve a table</div>
+</div>
+</div>
+</div>
+<div class="dim" style="padding: 0 12px 12px; font-size: 11.5px; line-height: 1.5">{{ pageNote }}</div>
+</div>
+
+<sc-if value="{{ isPic }}" hint-placeholder-val="{{ true }}">
+<div class="sec">
+<button class="sh" onClick="{{ tFrame }}"><svg class="ic s mu" aria-hidden="true"><use href="{{ chFrame }}"></use></svg><span class="tt">Where it goes</span><span class="sp"></span><span class="mu" style="font-size: 12px">one picture, a frame per place</span></button>
+<sc-if value="{{ oFrame }}" hint-placeholder-val="{{ true }}">
+<div style="padding-bottom: 12px">
+<sc-for list="{{ slotRows }}" as="f" hint-placeholder-count="3"><button class="{{ f.cls }}" onClick="{{ f.pick }}"><span style="width: 28px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center"><span style="width: {{ f.iw }}; height: {{ f.ih }}; border: 1.5px solid #a1a1aa; border-radius: 2px"></span></span><span style="flex: 1; min-width: 0"><span style="display: block; font-weight: 600">{{ f.page }}</span><span style="display: block; font-size: 11.5px; color: #a1a1aa">{{ f.dev }} · {{ f.whole }}</span></span><span class="dm2">{{ f.out }}</span></button></sc-for>
+<div style="padding: 4px 12px 0"><button class="tq" onClick="{{ dAssign }}"><svg class="ic s" aria-hidden="true"><use href="#i-plus"></use></svg>Another place on the site</button></div>
+<div class="lbl" style="padding: 12px 12px 5px">A frame of your own</div>
+<div style="display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px"><sc-for list="{{ ratioChips }}" as="c" hint-placeholder-count="10"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div>
+<div class="dr" style="margin-top: 8px"><span class="l" style="width: 74px">Straighten</span><input type="range" min="-15" max="15" step="0.5" value="{{ straighten }}" onChange="{{ straightenSet }}" onPointerUp="{{ straightenEnd }}" onKeyUp="{{ straightenEnd }}" aria-label="Straighten"><span class="v">{{ straighten }}°</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 12px 0">
+<button class="tq" onClick="{{ dCcw }}"><svg class="ic s" style="transform: scaleX(-1)" aria-hidden="true"><use href="#i-rot"></use></svg>90°</button><button class="tq" onClick="{{ dCw }}"><svg class="ic s" aria-hidden="true"><use href="#i-rot"></use></svg>90°</button><button class="tq" onClick="{{ d180 }}">180°</button><button class="tq" onClick="{{ dFlipX }}"><svg class="ic s" aria-hidden="true"><use href="#i-flip"></use></svg>Mirror ↔</button><button class="tq" onClick="{{ dFlipY }}">Mirror ↕</button><button class="tq" onClick="{{ dScan }}">Scan: four corners</button><button class="tq" onClick="{{ dExtend }}"><svg class="ic s nb" aria-hidden="true"><use href="#i-spark"></use></svg>Go on beyond the edge</button>
+</div>
+<div class="dim" style="padding: 8px 12px 0; font-size: 11.5px; line-height: 1.5">Nothing is cropped away: a frame says which part a place shows. Drag the frame in the picture.</div>
+</div>
+</sc-if>
+</div>
+
+<div class="sec">
+<button class="sh" onClick="{{ tDeliver }}"><svg class="ic s mu" aria-hidden="true"><use href="{{ chDeliver }}"></use></svg><span class="tt">Deliver</span><span class="sp"></span><span class="mu" style="font-size: 12px">{{ nOut }} to write</span></button>
+<sc-if value="{{ oDeliver }}" hint-placeholder-val="{{ true }}">
+<div style="padding: 0 4px 12px">
+<sc-for list="{{ outRows }}" as="p" hint-placeholder-count="7"><button class="{{ p.cls }}" onClick="{{ p.tick }}"><svg class="ic" aria-hidden="true"><use href="{{ p.ic }}"></use></svg><span><span style="font-weight: 600">{{ p.t }}</span><span class="s">{{ p.s }}</span></span></button></sc-for>
+<div class="kv" style="margin-top: 6px"><span class="l">Format</span><span style="display: flex; gap: 4px"><sc-for list="{{ fmts }}" as="c" hint-placeholder-count="3"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span><sc-if value="{{ isWebp }}" hint-placeholder-val="{{ true }}"><button class="{{ cLossless }}" onClick="{{ oLossless }}">Lossless</button></sc-if></div>
+<sc-if value="{{ qOn }}" hint-placeholder-val="{{ true }}"><div class="dr"><span class="l" style="width: 74px">Quality</span><input type="range" min="30" max="100" step="1" value="{{ oq }}" onChange="{{ oqSet }}" aria-label="Quality"><span class="v">{{ oq }}</span></div></sc-if>
+<div class="dr"><span class="l" style="width: 74px">Width</span><input type="range" min="10" max="200" step="5" value="{{ ow }}" onChange="{{ owSet }}" aria-label="Width in percent of the place’s size"><span class="v">{{ ow }} %</span></div>
+<div class="kv"><span class="l">Resize by</span><span style="display: flex; gap: 4px; flex-wrap: wrap"><sc-for list="{{ kernels }}" as="c" hint-placeholder-count="4"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span></div>
+<div class="kv"><span class="l">Clear areas</span><button class="{{ cMatte }}" onClick="{{ oMatte }}">Fill with the ground</button><button class="{{ cKey }}" onClick="{{ oKey }}">Key out one colour</button></div>
+<div class="dr"><span class="l" style="width: 74px">Slice into</span><input type="range" min="1" max="6" step="1" value="{{ oCols }}" onChange="{{ oColsSet }}" aria-label="Columns"><span class="v" style="width: 52px">{{ oCols }} cols</span></div>
+<div class="dr"><span class="l" style="width: 74px"></span><input type="range" min="1" max="6" step="1" value="{{ oRows }}" onChange="{{ oRowsSet }}" aria-label="Rows"><span class="v" style="width: 52px">{{ oRows }} rows</span></div>
+<div class="kv"><span class="l">Names</span><input class="tx" type="text" value="{{ oPattern }}" onChange="{{ oPatternSet }}" aria-label="Pattern for the file names" style="flex: 1; height: 26px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px"></div>
+<div class="kv"><span class="l">Enlarge to</span><span style="display: flex; gap: 4px"><sc-for list="{{ ups }}" as="c" hint-placeholder-count="3"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span></div>
+<div class="dim" style="padding: 4px 12px 0; font-size: 11.5px; line-height: 1.5">{{ upRule }}</div>
+<div style="display: flex; gap: 6px; padding: 10px 12px 0; align-items: center"><button class="btn" onClick="{{ toFilm }}"><svg class="ic s" aria-hidden="true"><use href="#i-play"></use></svg>Make a film of it</button><span class="sp"></span><button class="btn on" onClick="{{ write }}"><svg class="ic s" aria-hidden="true"><use href="#i-out"></use></svg>Write {{ nOut }}</button></div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<div class="sec" style="border-bottom: 0">
+<div class="sh"><span class="tt">CD reads along</span><span class="sp"></span><button class="tq" onClick="{{ reviewNow }}">Review the words</button></div>
+<sc-if value="{{ noReview }}" hint-placeholder-val="{{ true }}"><div class="mu" style="padding: 0 12px 14px; font-size: 12.5px; line-height: 1.5">Before anything is sent, the Creative Director reads your words against the rules it writes by: one change per step, no “no”, sizes tied to something in the picture. What is locked is never sent, so there is no keep-list to write.</div></sc-if>
+<sc-if value="{{ hasReview }}" hint-placeholder-val="{{ false }}"><div style="padding-bottom: 12px"><sc-for list="{{ reviewRows }}" as="r" hint-placeholder-count="2"><div class="{{ r.cls }}"><svg class="ic" aria-hidden="true"><use href="{{ r.ic }}"></use></svg><span style="font-size: 12.5px; line-height: 1.45">{{ r.t }}</span></div></sc-for></div></sc-if>
+</div>
+</div>
+</div>
+
+<sc-if value="{{ isSheet }}" hint-placeholder-val="{{ false }}">
+<div class="pn" style="{{ rStage }}">
+<div class="hd" style="height: 46px"><span style="font-weight: 600">Sheet</span><svg class="ic s dim" aria-hidden="true"><use href="#i-right"></use></svg><span style="color: #15B981; font-weight: 600">{{ sheetName }}</span><span class="mono mu nw" style="margin-left: 6px">{{ sheetFacts }}</span><span class="sp"></span><button class="btn" onClick="{{ sheetClear }}">Empty the cells</button><button class="btn on" onClick="{{ sheetWrite }}">Write the sheet</button></div>
+<div class="zone">
+<div style="width: {{ sheetW }}; height: {{ sheetH }}; background: {{ sheetBg }}; display: grid; grid-template-columns: {{ sheetCols }}; grid-template-rows: {{ sheetRows }}; gap: {{ gutterPx }}; padding: {{ gutterPx }}; box-shadow: 0 30px 80px rgba(0,0,0,.5)">
+<sc-for list="{{ cells }}" as="c" hint-placeholder-count="4"><button class="{{ c.cls }}" style="grid-column: {{ c.col }}; grid-row: {{ c.row }}; border-radius: {{ radiusPx }}; z-index: {{ c.z }}" onClick="{{ c.go }}" aria-label="{{ c.label }}"><sc-if value="{{ c.has }}" hint-placeholder-val="{{ true }}"><img src="{{ c.src }}" alt=""></sc-if><sc-if value="{{ c.none }}" hint-placeholder-val="{{ false }}">{{ c.n }}</sc-if></button></sc-for>
+</div>
+</div>
+</div>
+<div class="pn" style="{{ rRec }}">
+<div class="hd"><svg class="ic" style="color: #15B981" aria-hidden="true"><use href="#i-grid"></use></svg><span class="tt">Grids</span><span class="mono mu">{{ nGrids }}</span><span class="sp"></span><span class="dim nw" style="font-size: 11.5px">was the Layout tab’s presets</span></div>
+<div class="scroll" style="flex: 1; min-height: 0; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; align-content: start">
+<sc-for list="{{ gridCards }}" as="c" hint-placeholder-count="13"><button class="{{ c.cls }}" style="flex-direction: row; align-items: center; gap: 10px" onClick="{{ c.go }}"><span class="mini" style="grid-template-columns: {{ c.cols }}; grid-template-rows: {{ c.rows }}"><sc-for list="{{ c.cells }}" as="k" hint-placeholder-count="3"><i style="grid-column: {{ k.col }}; grid-row: {{ k.row }}"></i></sc-for></span><span style="min-width: 0"><span class="n"><span class="nm">{{ c.name }}</span></span><span class="s">{{ c.n }}</span></span></button></sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isFilm }}" hint-placeholder-val="{{ false }}">
+<div class="pn" style="{{ rStage }}">
+<div class="hd" style="height: 46px"><span style="font-weight: 600">Film</span><span style="display: flex; gap: 4px; margin-left: 8px"><sc-for list="{{ fModes }}" as="c" hint-placeholder-count="3"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></span><span class="mono mu nw" style="margin-left: 6px">{{ filmFacts }}</span><span class="sp"></span><span class="mono mu nw">{{ fCost }}</span><button class="btn on" onClick="{{ filmGo }}"><svg class="ic s" aria-hidden="true"><use href="#i-play"></use></svg>Make the film</button></div>
+<div class="scroll" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px; background: #0c0c0e">
+<div style="position: relative; width: {{ filmW }}; aspect-ratio: {{ filmAR }}; max-width: 100%; flex: none; background: #141417; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px #2e2e33; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{ hasPoster }}" hint-placeholder-val="{{ true }}"><img src="{{ filmPoster }}" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover"></sc-if>
+<div style="position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 22px; border-radius: 14px; background: rgba(9,9,11,.78); text-align: center"><svg class="ic" style="width: 30px; height: 30px" aria-hidden="true"><use href="#i-play"></use></svg><span style="font-weight: 600">No film was made for this prototype</span><span class="mu" style="max-width: 420px; font-size: 12.5px">A film costs far more than a picture. Every control on this desk is the one Video and Vid → Vid have today, on one desk.</span></div>
+</div>
+<div style="display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; justify-content: center; flex: none">
+<div><div class="lbl" style="padding-bottom: 5px">First frame</div><sc-if value="{{ fFirst.has }}" hint-placeholder-val="{{ true }}"><span class="slot has"><img src="{{ fFirst.src }}" alt=""><button class="x" onClick="{{ dropFirst }}" aria-label="Take the first frame away"><svg class="ic s" aria-hidden="true"><use href="#i-x"></use></svg></button></span></sc-if><sc-if value="{{ fFirst.none }}" hint-placeholder-val="{{ false }}"><span class="slot">click a library picture</span></sc-if></div>
+<div><div class="lbl" style="padding-bottom: 5px">Last frame</div><sc-if value="{{ fLast.has }}" hint-placeholder-val="{{ false }}"><span class="slot has"><img src="{{ fLast.src }}" alt=""><button class="x" onClick="{{ dropLast }}" aria-label="Take the last frame away"><svg class="ic s" aria-hidden="true"><use href="#i-x"></use></svg></button></span></sc-if><sc-if value="{{ fLast.none }}" hint-placeholder-val="{{ true }}"><span class="slot">{{ lastHint }}</span></sc-if></div>
+<div><div class="lbl" style="padding-bottom: 5px">Ingredients · people, things, a style to keep</div><div style="display: flex; gap: 8px"><sc-for list="{{ fIngs }}" as="g" hint-placeholder-count="0"><span class="slot has"><img src="{{ g.src }}" alt=""><button class="x" onClick="{{ g.drop }}" aria-label="Take this ingredient away"><svg class="ic s" aria-hidden="true"><use href="#i-x"></use></svg></button></span></sc-for><span class="slot">click a library picture</span></div></div>
+</div>
+<textarea class="tx" rows="3" value="{{ fPrompt }}" onChange="{{ fPromptSet }}" placeholder="What happens in the film? One movement, one mood. Pick a recipe below to start from." aria-label="What happens in the film" style="width: min(100%, 900px); flex: none; font-size: 14px"></textarea>
+</div>
+</div>
+<div class="pn" style="{{ rRec }}">
+<div class="hd"><svg class="ic" style="color: #15B981" aria-hidden="true"><use href="#i-book"></use></svg><span class="tt">Film recipes</span><span class="mono mu">{{ nVideo }}</span><span class="sp"></span><span class="dim nw" style="font-size: 11.5px">none was run for the prototype</span></div>
+<div class="scroll" style="flex: 1; min-height: 0; padding: 8px 12px 12px; display: flex; flex-wrap: wrap; gap: 6px 22px; align-content: flex-start">
+<sc-for list="{{ vgroups }}" as="g" hint-placeholder-count="6"><div style="min-width: 0"><div class="lbl" style="padding: 4px 0 5px">{{ g.name }}</div><div style="display: flex; flex-wrap: wrap; gap: 4px"><sc-for list="{{ g.items }}" as="v" hint-placeholder-count="5"><button class="{{ v.cls }}" onClick="{{ v.go }}">{{ v.name }}</button></sc-for></div></div></sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isBrand }}" hint-placeholder-val="{{ false }}">
+<div class="pn" style="{{ rStage }}">
+<div class="hd" style="height: 46px"><span style="font-weight: 600">Brand</span><svg class="ic s dim" aria-hidden="true"><use href="#i-right"></use></svg><span style="color: #15B981; font-weight: 600">{{ delivName }}</span><span class="mono mu nw" style="margin-left: 6px">{{ delivFacts }}</span><span class="lbl" style="margin-left: 14px">Vibe</span><sc-for list="{{ vibes }}" as="c" hint-placeholder-count="4"><button class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for><span class="sp"></span><button class="btn on" onClick="{{ brandGo }}"><svg class="ic s" aria-hidden="true"><use href="#i-spark"></use></svg>Make it</button></div>
+<div class="zone">
+<div style="width: {{ delivW }}; height: {{ delivH }}; background: {{ pageC2 }}; color: {{ pageC1 }}; box-shadow: 0 30px 80px rgba(0,0,0,.5); display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: 1.3fr 1fr; gap: 3%; padding: 5%; overflow: hidden">
+<div style="grid-row: 1 / 3; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; min-height: 0"><img src="{{ logoSrc }}" alt="" style="width: 46%; display: block"><div><div style="font-family: '{{ bFont1 }}', serif; font-weight: 700; font-size: {{ delivHead }}; line-height: 1.05">{{ bizName }}</div><div style="font-family: '{{ bFont2 }}', sans-serif; font-size: {{ delivBody }}; padding-top: 3%; opacity: .85">{{ voice }}</div></div></div>
+<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4%; min-height: 0"><sc-for list="{{ bColors }}" as="c" hint-placeholder-count="4"><span style="background: {{ c.c }}; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12)"></span></sc-for></div>
+<div style="font-family: '{{ bFont2 }}', sans-serif; font-size: {{ delivBody }}; line-height: 1.5; min-height: 0; overflow: hidden"><div style="font-family: '{{ bFont1 }}', serif; font-weight: 700; padding-bottom: 2%">{{ bFont1 }} · {{ bFont2 }}</div><div style="opacity: .85">{{ br.mood }}</div><div style="opacity: .6; padding-top: 2%">{{ br.target }}</div></div>
+</div>
+<span class="qt" style="left: 14px; bottom: 14px; border-color: #3f3f46; color: #d4d4d8">A sketch laid out from the brand data on the right, in the result’s ratio. The real one is made by the model: none was run here.</span>
+</div>
+</div>
+<div class="pn" style="{{ rRec }}">
+<div class="hd"><svg class="ic" style="color: #15B981" aria-hidden="true"><use href="#i-book"></use></svg><span class="tt">Brand results</span><span class="mono mu">{{ nDelivs }}</span><span class="sp"></span><span class="dim nw" style="font-size: 11.5px">text stays text: logos and cards come as editable shapes</span></div>
+<div class="scroll" style="flex: 1; min-height: 0; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; align-content: start">
+<sc-for list="{{ delivs }}" as="c" hint-placeholder-count="15"><button class="{{ c.cls }}" onClick="{{ c.go }}"><span class="n"><span class="nm">{{ c.name }}</span><span class="sp"></span><span class="bd mono">{{ c.ratio }}</span></span><span class="s">{{ c.s }}</span><span class="u" style="color: #8b8b94">{{ c.kind }}</span></button></sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div class="toast" role="status">{{ toast }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":1600}}'>
+__LOGIC__
+</script>
+</body>
+</html>
