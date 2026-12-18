@@ -6,6 +6,19 @@ the Creative Director that stresses **layers as website material**, informed by 
 (github.com/nateherkai/scroll-craft) brought in as a skill CD knows exists, after research, because it predates Nano Banana 3;
 the nightly run told what it now has to keep current; everything tested. Estimates are agent hours with tests and fixes.
 
+## Since the afternoon of 18 Dec 2026: the picture editor
+Ralph showed how Google Flow does it and ordered the same for Oskar. IMAGE › Edit and IMAGE › Layers are one editor now
+(`components/image-mode/editor/`): layers left, history right, things to click, collected changes, Frame, Shot, Light, Style,
+Camera Raw on one layer. What follows below about the Layers tab, the mask painter and the "Layers & Prep" presets is history.
+
+| Flow | Oskar |
+|---|---|
+| Edit / Extract / Colour / Remove, move, resize, turn, "Apply N changes" | the same, but only the changed places take new pixels; the rest of the photo stays as it is |
+| Image Extract, SVG Editor | Split (into sublayers), To vector, kept in a .psd |
+| Shot Explorer: Perspective, Pan, Zoom | Shot |
+| Relight: place, temperature, strength, contrast, 8 presets | Light, with the photo's own detail kept |
+| Stylize | Style (Oskar's looks) |
+
 ## The vision against the app, 18 Dec 2026
 Ralph asked whether the vision was there, not the plan. It was not; the gaps found that morning and what closed them:
 | Gap | Now |

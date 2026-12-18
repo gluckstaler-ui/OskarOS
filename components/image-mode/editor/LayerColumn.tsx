@@ -72,7 +72,7 @@ export function LayerColumn({ layers, picks, setPicks, url, busy, flat, arrange,
           const mark = drag?.over === l.id ? ` drop-${drag.where}` : ''
           return (
             <div
-              key={l.id} className={`pe-layer${picks.includes(l.id!) ? ' on' : ''}${dimmed(l) ? ' off' : ''}${mark}`} style={{ paddingLeft: 8 + depth * 14 }} data-testid={`layer-${l.name}`}
+              key={l.id} className={`pe-layer${picks.includes(l.id!) ? ' on' : ''}${dimmed(l) ? ' off' : ''}${l.locked ? ' locked' : ''}${mark}`} style={{ paddingLeft: 8 + depth * 14 }} data-testid={`layer-${l.name}`}
               draggable={!busy && name?.id !== l.id && layers.length > 1}
               onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ id: l.id! }) }}
               onDragOver={(e) => {
@@ -94,7 +94,7 @@ export function LayerColumn({ layers, picks, setPicks, url, busy, flat, arrange,
                   onBlur={() => { const t = name!.text.trim().slice(0, 60); if (t && t !== l.name) set(l.id!, { name: t }, `${l.name} is now ${t}`, 0); setName(null) }}
                   onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setName(null) } }} />
                 : <span className="pe-ln" onDoubleClick={() => { if (!busy) setName({ id: l.id!, text: l.name }) }} title={`${l.name}: double-click to rename`}>{l.name}</span>}
-              {l.kind === 'vector' && <span className="pe-vec" title="Shapes, not pixels: sharp at any size">Vector</span>}
+              {l.kind === 'vector' && <span className="pe-vec" title="A vector layer: shapes, sharp at any size"><Icon name="vector" size={15} /></span>}
               <button className={`pe-lock${l.locked ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); set(l.id!, { locked: !l.locked || undefined }, `${l.name} ${l.locked ? 'unlocked' : 'locked'}`, 300) }} disabled={busy} title={l.locked ? 'Unlock' : 'Lock'} aria-label={`${l.locked ? 'Unlock' : 'Lock'} ${l.name}`}><Icon name={l.locked ? 'lock' : 'unlock'} /></button>
             </div>
           )

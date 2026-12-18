@@ -84,6 +84,31 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-18 — Camera Raw at full size, layers as Photoshop files, the picture editor (Opus 5.5)
+
+Ralph, after a day in Google Flow: "fix first camera raw, then implement layering in the correct way, then implement what you
+saw in google flow." Everything I had built for layers the day before he called garbage from a UI view, and he was right.
+
+**What stands.** Camera Raw develops every pixel on the GPU, no working copy (`craft/image-gpu`, fe8101b), on one layer when
+the picture has some. IMAGE › Edit opens the picture editor (`components/image-mode/editor/`, test page `/test-ui/editor`);
+the Layers tab, Edit's prompt, the mask painter and the preset group "Layers & Prep" are gone. A layered picture is
+`<stem>.psd` + `<stem>.png` + `.layers/<stem>/`; its history is its LINEAGE records (`nb3.layerState`, going back writes a
+record with `versionOf`). `lib/layers.ts` keeps, `lib/layer-edits.ts` asks the model.
+
+**What failed, and why.**
+- Nano Banana 3's one-call split (`task: layer-decomposition`) draws a photo's things at other sizes and places. Its outlines
+  on the photo cut cliff instead of camel. Each thing is now found on its own crop and its place checked (`lib/craft/register.ts`).
+- The model's word on what stands in front is worth nothing (a sofa lay over the man). `inDepth` reads it from the photo.
+- What lies on a thing vanished with it (a cat). `settle`: what is hidden by something without a layer of its own stays the photo's.
+- A traced logo had 4,025 shapes, all stains. `lib/craft/vector.ts` finds the real colours first: 88.
+- Google refuses image calls for minutes on end. Waits of 15–30 s slept through the gaps: 3–6 s now, long steps are jobs
+  (`job: true`, GET `?job=`), because Node's fetch gives up after 5 minutes without an answer.
+
+**How to test without waiting for Google:** a tsx script that wraps `fetch` and keeps each answer on disk by the hash of its
+request, then `runLayersAction` directly. And always compare the flat result with the original, pixel by pixel.
+
+---
+
 ## 2026-12-18 — Nightly audit on the MacBook (01:00–02:00)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.

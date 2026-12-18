@@ -76,6 +76,8 @@ export interface LayersResult {
   layers: LayerState[]
   width: number
   height: number
+  /** The file the first version was, at its full size: to compare with. */
+  original?: string
   /** The history, oldest first; `current` is the one the picture shows. */
   versions?: { id: string; note: string; at: string; thumb?: string; current?: boolean }[]
   /** Files written for the user, session-relative. */
@@ -341,6 +343,12 @@ function versions(doc: Doc): LayersResult['versions'] {
   })
 }
 
+/** The first version, when it was one picture. */
+function firstFile(doc: Doc): string | undefined {
+  const ls = doc.records[0]?.nb3?.layerState
+  return ls?.length === 1 ? ls[0].file : undefined
+}
+
 // ── Photoshop files ─────────────────────────────────────────────────────────
 
 /** Layers of a Photoshop file into a picture's store → its layers. */
@@ -490,7 +498,7 @@ export async function runLayersAction(dir: string, picture: string, a: LayersAct
   let doc = await openDoc(dir, picture, entry)
   const files: string[] = []
   let touched: string[] | undefined
-  const done = (more: Partial<LayersResult> = {}): LayersResult => ({ picture: doc.picture, layers: doc.layers, width: doc.W, height: doc.H, versions: versions(doc), files, touched, ...more })
+  const done = (more: Partial<LayersResult> = {}): LayersResult => ({ picture: doc.picture, layers: doc.layers, width: doc.W, height: doc.H, versions: versions(doc), original: firstFile(doc), files, touched, ...more })
   if (a.action === 'state') return done()
   if (a.action === 'objects') {
     const { objectsIn } = await import('./layer-edits')

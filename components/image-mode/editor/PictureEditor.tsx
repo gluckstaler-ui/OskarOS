@@ -326,7 +326,6 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
 
   const isLayered = !!doc?.layers.length
   const shownLayers = layers.map((l) => ({ l, ...seen(layers, l) })).filter((x) => x.on && x.l.kind !== 'group')
-  const original = versions[0]
   const thing = hover !== null && hover >= 0 && !picked ? things?.[hover] : null
   const seconds = work ? Math.max(0, Math.round((now - work.since) / 1000)) : 0
   const pending = edits.length + (picked && say.trim() ? 1 : 0)
@@ -356,7 +355,7 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
           <button className="pe-ic" onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in"><Icon name="plus" /></button>
           <span className="pe-zoom">{W ? `${zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %` : ''}</span>
           <span className="pe-gap" />
-          <button className="pe-tx" disabled={!original?.thumb && versions.length < 2} onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original">Original</button>
+          <button className="pe-tx" disabled={!doc?.original || versions.length < 2} onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original">Original</button>
         </div>
         <div className="pe-right">
           <div className="pe-pop">
@@ -394,8 +393,8 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
         >
           {W > 0 && (
             <div className={`pe-paper${tool === 'frame' ? ' open' : ''}`} style={{ left: ox, top: oy, width: W * z, height: H * z, imageRendering: zoom >= 3 ? 'pixelated' : undefined }}>
-              {before && versions.length > 1
-                ? <img src={url(doc!.versions![0].thumb!.replace(/v-[^/]+$/, '1-0.jpg'))} onError={(e) => { (e.target as HTMLImageElement).src = url(original.thumb!) }} alt="" draggable={false} style={{ left: 0, top: 0, width: W * z, height: H * z }} />
+              {before && doc?.original
+                ? <img src={url(doc!.original!)} alt="" draggable={false} style={{ left: 0, top: 0, width: W * z, height: H * z }} />
                 : shownLayers.map(({ l, opacity }) => (
                   <img key={l.id} src={url(l.file)} alt={l.name} draggable={false}
                     style={{ left: l.left! * z, top: l.top! * z, width: l.width! * z, height: l.height! * z, opacity, mixBlendMode: (l.blend as React.CSSProperties['mixBlendMode']) || undefined }} />
@@ -556,7 +555,7 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
 
       {raw && (
         <CameraRawOverlay sessionId={sessionId} filename={pic.picture()} layer={{ layers, id: raw.id!, width: W, height: H }}
-          onClose={() => setRaw(null)} onSaved={(f) => { setRaw(null); void pic.reopen(f) }} />
+          onClose={() => { setRaw(null); void pic.reopen(pic.picture()) }} onSaved={(f) => { setRaw(null); void pic.reopen(f) }} />
       )}
     </div>,
     document.body,

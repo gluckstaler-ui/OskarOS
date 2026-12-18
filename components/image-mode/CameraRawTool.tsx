@@ -86,7 +86,32 @@ async function layerStage(sessionId: string, { layers, id, width, height }: NonN
   return { w, h, rgba: rgba!, below, above, left, top, opacity: me.opacity ?? 1 }
 }
 
-export function CameraRawOverlay({ sessionId, filename, onClose, onSaved, layer }: CameraRawOverlayProps) {
+/**
+ * The filter on a picture. One with layers (a Photoshop file) shows them on the left: the whole picture, or one layer
+ * with the others standing around it untouched. Going to another layer keeps what was done on this one.
+ */
+export function CameraRawOverlay(props: CameraRawOverlayProps) {
+  const { sessionId, filename, layer } = props
+  const [stack, setStack] = useState<CameraRawOverlayProps['layer'] | null | undefined>(layer)
+  const [opened, setOpened] = useState(0)
+  const read = useCallback(async (id: string | null) => {
+    const r = await fetch('/api/mcp/image-ops', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId, filename, operation: 'layers', params: { action: 'state' } }) }).then((x) => x.json()).catch(() => null)
+    const L = r?.layers
+    setStack(L?.layers?.length ? { layers: L.layers, id: id ?? '', width: L.width, height: L.height } : null)
+    setOpened((n) => n + 1)
+  }, [sessionId, filename])
+  useEffect(() => { if (!layer) void read(null) }, [layer, read])
+  if (stack === undefined) return null
+  const one = stack?.id ? stack : undefined
+  return <CameraRawStage key={`${opened}-${stack?.id || ''}`} {...props} layer={one} stack={stack || undefined}
+    onGo={(id, kept) => { if (kept) void read(id); else if (stack) setStack({ ...stack, id: id ?? '' }) }} />
+}
+
+function CameraRawStage({ sessionId, filename, onClose, onSaved, layer, stack, onGo }: CameraRawOverlayProps & {
+  stack?: CameraRawOverlayProps['layer']
+  /** To another layer, or (null) the whole picture; `kept`: this one was saved first. */
+  onGo: (id: string | null, kept: boolean) => void
+}) {
   const me = layer?.layers.find((l) => l.id === layer.id)
   // the layer as it was when the filter opened
   const layerRef = useRef(layer), placeRef = useRef({ left: 0, top: 0 })
@@ -271,7 +296,7 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved, layer 
   // every move of a slider develops the photo
   useEffect(() => { workerRef.current?.postMessage({ type: 'develop', settings: JSON.stringify(settings) }) }, [settings])
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (then?: () => void) => {
     if (!src || phase !== 'ready' || !workerRef.current) return
     setPhase('saving')
     setMessage(null)
@@ -293,7 +318,8 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved, layer 
       const res = await fetch('/api/mcp/image-ops', { method: 'POST', body: form })
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body.ok) throw new Error(body.error || `save failed (${res.status})`)
-      if (one) onSaved(body.layers.picture, true)
+      if (then) then()
+      else if (one) onSaved(body.layers.picture, true)
       else onSaved(body.outputs[0].filename)
     } catch (e) {
       setPhase('ready')
@@ -317,12 +343,20 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved, layer 
     return () => window.removeEventListener('keydown', key)
   }, [onClose, step, zoomTo])
 
+  const all = stack?.layers.filter((l) => l.kind !== 'group') || [], listed = all.length > 1 ? all : null
+  const go = (id: string | null) => {
+    if ((layer?.id ?? null) === id) return
+    // what was done on this layer stays; the whole picture's copy is only written by Save
+    if (layer && !isIdentity(settingsRef.current)) void save(() => onGo(id, true))
+    else onGo(id, false)
+  }
+
   const stem = (src?.file ?? filename).replace(/\.[^.]+$/, '')
   const ext = (src?.file ?? filename).split('.').pop()?.toLowerCase() ?? 'png'
   const target = src?.replace ?? `${stem}-cr.${['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? ext : 'png'}`
 
   return createPortal(
-    <div className="cr-overlay">
+    <div className={`cr-overlay${listed ? ' with-layers' : ''}`}>
       <style>{CSS}</style>
       {/* ── header ── */}
       <div className="cr-head">
@@ -336,6 +370,16 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved, layer 
           <button className="cr-x" onClick={onClose} title="Cancel (Esc)" aria-label="Close">×</button>
         </div>
       </div>
+
+      {/* ── the layers, when the picture has some ── */}
+      {listed && (
+        <div className="cr-layers">
+          <button className={!layer ? 'on' : ''} onClick={() => go(null)} disabled={phase !== 'ready'}><span><img src={`/${sessionId}/${filename}`} alt="" /></span>The whole picture</button>
+          {[...listed].reverse().map((l) => (
+            <button key={l.id} className={layer?.id === l.id ? 'on' : ''} onClick={() => go(l.id!)} disabled={phase !== 'ready'} title={l.name} style={{ opacity: l.hidden ? 0.5 : 1 }}><span><img src={`/${sessionId}/${l.file}`} alt="" /></span>{l.name}</button>
+          ))}
+        </div>
+      )}
 
       {/* ── the stage ── */}
       <div className="cr-stagebox">
@@ -406,7 +450,7 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved, layer 
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button className="cr-btn" onClick={onClose}>Cancel</button>
-            <button className="cr-btn cr-primary" disabled={phase !== 'ready' || (isIdentity(settings) && !src?.replace)} onClick={save}>
+            <button className="cr-btn cr-primary" disabled={phase !== 'ready' || (isIdentity(settings) && !src?.replace)} onClick={() => void save()}>
               {phase === 'saving' ? 'Saving…' : 'Save'}
             </button>
           </div>
@@ -722,7 +766,12 @@ function Histogram({ stats, clip, onClip }: { stats: Stats | null; clip: { shado
 const CSS = `
 .cr-overlay { position: fixed; inset: 0; z-index: 10000; display: grid; grid-template-rows: 48px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 340px;
   background: var(--bg-app); color: var(--text-main); font-family: var(--font-sans); font-size: 11px; }
-.cr-head { grid-column: 1 / span 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--border-card); }
+.cr-overlay.with-layers { grid-template-columns: 190px minmax(0, 1fr) 340px; }
+.cr-layers { min-height: 0; overflow-y: auto; padding: 8px 6px; border-right: 1px solid var(--border-card); background: var(--bg-card); }
+.cr-layers button { display: flex; align-items: center; gap: 9px; width: 100%; height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-main); font: inherit; font-size: 12px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cr-layers button:hover { background: var(--hover-overlay); } .cr-layers button.on { background: var(--accent-dim, rgba(59,130,246,.16)); font-weight: 600; }
+.cr-layers span { width: 40px; height: 30px; flex: none; border-radius: 4px; overflow: hidden; background: repeating-conic-gradient(#c9c9c9 0 25%, #fff 0 50%) 0 0 / 10px 10px; } .cr-layers img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cr-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--border-card); }
 .cr-title { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .cr-file { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cr-dim { color: var(--text-muted); font-size: 10px; }

@@ -123,7 +123,11 @@ pub fn pack_psd_from_buffers(spec_json: &str, buffers: Vec<Vec<u8>>) -> Result<V
                     let (file, placed) = (object_id(e.id, 1), object_id(e.id, 2));
                     let (x0, y0, x1, y1) = (f64::from(e.left), f64::from(e.top), f64::from(e.left) + f64::from(lw), f64::from(e.top) + f64::from(lh));
                     let object = SmartObject { uuid: file.clone(), quad: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], size: Some([f64::from(lw), f64::from(lh)]), warp: None };
-                    let data = object.to_placed_layer_data(&PlacedLayerOptions { placed: &placed, resolution: spec.dpi, filter_fx: None, template: None });
+                    let mut data = object.to_placed_layer_data(&PlacedLayerOptions { placed: &placed, resolution: spec.dpi, filter_fx: None, template: None });
+                    // a drawing, not a picture (Type 1 vector, 2 raster): Photoshop scales it from its shapes
+                    if let Some(k) = data.windows(8).position(|w| w == b"Typelong") {
+                        data[k + 8..k + 12].copy_from_slice(&1i32.to_be_bytes());
+                    }
                     layer.extra_blocks.push(TaggedBlock::new(*b"SoLd", data));
                     embedded.extend(encode_embedded_file(&file, &format!("{}.svg", e.name), svg.as_bytes()));
                 }
