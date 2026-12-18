@@ -1,23 +1,19 @@
 'use client'
 
 /**
- * CameraRawTool — PhotoCraft's Camera Raw filter in IMAGE (work package CR, 2026-12-01).
+ * CameraRawTool — PhotoCraft's Camera Raw filter in IMAGE, over the whole window ("Like in photoshop, the camera raw
+ * filter is an overlay over everything else", Ralph 2026-12-01).
  *
- * Ralph 2026-12-01: "Like in photoshop, the camera raw filter is an overlay over everything else." So it
- * opens over the whole window: the preview fills the left, the right column holds the histogram, Auto,
- * the eight sections of PhotoCraft's own control column (Light, Color, Effects, Curve, Color Mixer,
- * Color Grading, Detail, Calibration; rows, ranges and track colours from lib/craft/camera-raw.ts) and
- * Cancel / Save.
+ * The stage holds the photo at its FULL size and nothing else: no small copy, no draft. Every move of a slider
+ * develops every pixel on the GPU (public/__craft_image_gpu__/worker.js, craft/image-gpu) and the canvas, as many
+ * pixels as the screen has, shows it at Fit, at 100 % or anywhere between ("I want to see the 4k picture with full
+ * detail and when I change a lever then it does it on the real picture", 18 Dec 2026). Save keeps exactly these
+ * pixels: they go to /api/mcp/image-ops `camera-raw`, which writes `<stem>-cr.<ext>` beside the photo (never over it)
+ * with its lineage record. A photo made here opens with its settings, on the photo it was made from; saving then
+ * updates that file.
  *
- * Preview: public/__craft_image__/worker.js holds the photo at most 1200 px and a 480 px draft. While a
- * slider of the long stages (Light, white balance, Texture/Clarity/Dehaze, Calibration) is dragged the
- * draft develops; every release, and every other control, develops the 1200 px preview exactly (the
- * module keeps the long stages' result and reruns the rest). "Draft" shows on the preview until the
- * exact render lands.
- *
- * Save: /api/mcp/image-ops `camera-raw` renders the full photo on the server and writes `<stem>-cr.<ext>`
- * beside it (never over it) with its lineage record. A photo made here opens with its settings and
- * renders again from the photo it was made from (CR.8); saving then updates that file.
+ * The right column: histogram, Auto, the looks, and the eight sections of PhotoCraft's own control column (rows,
+ * ranges and track colours from lib/craft/camera-raw.ts).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -30,8 +26,11 @@ import {
 } from '@/lib/craft/camera-raw'
 import { LOOKS } from '@/lib/craft/looks'
 
-const PREVIEW_SIDE = 1200
-const DRAFT_SIDE = 480
+/** Room around the photo at Fit, in CSS pixels. */
+const FIT_MARGIN = 20
+/** Zoom steps of + and −, screen pixels per photo pixel. */
+const ZOOMS = [0.05, 0.1, 0.17, 0.25, 0.33, 0.5, 0.67, 1, 2, 3, 4, 8, 16]
+const FLAGS = { before: 1, shadows: 2, highlights: 4 }
 
 interface Stats {
   pixels: number
@@ -60,63 +59,110 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
   const [message, setMessage] = useState<string | null>(null)
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
-  const [render, setRender] = useState<{ ms: number; draft: boolean; current: boolean } | null>(null)
+  const [ms, setMs] = useState<number | null>(null)
   const [before, setBefore] = useState(false)
   const [clip, setClip] = useState({ shadows: false, highlights: false })
   const [open, setOpen] = useState<Record<string, boolean>>({ light: true, color: true })
+  /** What the stage shows: `zoom` in screen pixels per photo pixel (null: Fit), around the photo's point (cx, cy). */
+  const [view, setView] = useState<{ zoom: number | null; cx: number; cy: number }>({ zoom: null, cx: 0, cy: 0 })
+  const [stage, setStage] = useState({ w: 0, h: 0, dpr: 1 })
 
   const workerRef = useRef<Worker | null>(null)
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const beforeRef = useRef<ImageData | null>(null)
-  const afterRef = useRef<{ img: ImageData; draft: boolean } | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const pixelsRef = useRef<((m: { rgba: ArrayBuffer; w: number; h: number }) => void) | null>(null)
   const settingsRef = useRef(settings)
-  const draggingRef = useRef(false)
-  const seqRef = useRef(0)
-  const readyRef = useRef(false)
   settingsRef.current = settings
 
   const set: Update = useCallback((fn) => setSettings((s) => fn(s)), [])
 
-  // ── Paint: the after (or before) picture, with the clipping overlay ──
-  const paint = useCallback(() => {
-    const c = canvasRef.current
-    const base = before ? beforeRef.current : afterRef.current?.img ?? beforeRef.current
-    if (!c || !base) return
-    const ctx = c.getContext('2d')!
-    let img = base
-    if (img.width !== c.width) {
-      // the draft: drawn up to the preview's size
-      const tmp = new OffscreenCanvas(img.width, img.height)
-      tmp.getContext('2d')!.putImageData(img, 0, 0)
-      ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(tmp, 0, 0, c.width, c.height)
-      if (!clip.shadows && !clip.highlights) return
-      img = ctx.getImageData(0, 0, c.width, c.height)
+  // ── The view: screen pixels per photo pixel, and the photo's point in the middle of the stage ──
+  const cw = Math.round(stage.w * stage.dpr), ch = Math.round(stage.h * stage.dpr)
+  const fit = natural && cw && ch
+    ? Math.min((cw - 2 * FIT_MARGIN * stage.dpr) / natural.w, (ch - 2 * FIT_MARGIN * stage.dpr) / natural.h, stage.dpr)
+    : 1
+  const zoom = view.zoom ?? fit
+  const middle = useCallback((z: number, cx: number, cy: number) => {
+    // never past the photo's edge by more than the margin; a side that fits stays in the middle
+    if (!natural) return { cx, cy }
+    const m = (FIT_MARGIN * stage.dpr) / z
+    const along = (c: number, size: number, canvas: number) => {
+      const half = canvas / z / 2
+      return size + 2 * m <= canvas / z ? size / 2 : Math.min(size + m - half, Math.max(half - m, c))
     }
-    if (clip.shadows || clip.highlights) {
-      const d = new Uint8ClampedArray(img.data)
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], g = d[i + 1], b = d[i + 2]
-        if (clip.highlights && (r === 255 || g === 255 || b === 255)) { d[i] = 255; d[i + 1] = 0; d[i + 2] = 0 }
-        else if (clip.shadows && (r === 0 || g === 0 || b === 0)) { d[i] = 0; d[i + 1] = 90; d[i + 2] = 255 }
-      }
-      img = new ImageData(d, img.width, img.height)
-    }
-    ctx.putImageData(img, 0, 0)
-  }, [before, clip])
-  useEffect(paint, [paint])
+    return { cx: along(cx, natural.w, cw), cy: along(cy, natural.h, ch) }
+  }, [natural, stage.dpr, cw, ch])
+  const at = natural ? (view.zoom === null ? { cx: natural.w / 2, cy: natural.h / 2 } : middle(zoom, view.cx, view.cy)) : { cx: 0, cy: 0 }
 
-  const develop = useCallback((draft: boolean) => {
-    if (!readyRef.current) return
-    seqRef.current += 1
-    setRender((r) => (r ? { ...r, current: false } : r))
-    workerRef.current?.postMessage({ type: 'develop', settings: JSON.stringify(settingsRef.current), draft, seq: seqRef.current })
+  useEffect(() => {
+    if (!natural || !cw || !ch) return
+    workerRef.current?.postMessage({
+      type: 'view', cw, ch, step: 1 / zoom, x: at.cx - cw / zoom / 2, y: at.cy - ch / zoom / 2, opacity: 1,
+      flags: (before ? FLAGS.before : 0) | (clip.shadows ? FLAGS.shadows : 0) | (clip.highlights ? FLAGS.highlights : 0),
+    })
+  }, [natural, cw, ch, zoom, at.cx, at.cy, before, clip])
+
+  /** Zooms to `z` (null: Fit) with the photo's point under the stage's point (x, y), CSS pixels, staying there. */
+  const zoomTo = useCallback((z: number | null, x = stage.w / 2, y = stage.h / 2) => {
+    if (z === null) { setView({ zoom: null, cx: 0, cy: 0 }); return }
+    z = Math.min(16, Math.max(Math.min(fit, 0.05), z))
+    const dx = (x - stage.w / 2) * stage.dpr, dy = (y - stage.h / 2) * stage.dpr
+    const c = middle(z, at.cx + dx / zoom - dx / z, at.cy + dy / zoom - dy / z)
+    setView({ zoom: z, ...c })
+  }, [stage, fit, middle, at.cx, at.cy, zoom])
+  const step = useCallback((dir: 1 | -1) => {
+    const next = dir > 0 ? ZOOMS.find((z) => z > zoom * 1.01) : [...ZOOMS].reverse().find((z) => z < zoom * 0.99)
+    if (next) zoomTo(next)
+  }, [zoom, zoomTo])
+
+  // pinch or ⌘-scroll zooms at the pointer, a plain scroll moves the photo (a listener of its own: React's is passive)
+  const wheel = useRef<(e: WheelEvent) => void>(() => {})
+  wheel.current = (e) => {
+    e.preventDefault()
+    const r = stageRef.current!.getBoundingClientRect()
+    if (e.ctrlKey || e.metaKey) zoomTo(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.003)), e.clientX - r.left, e.clientY - r.top)
+    else if (view.zoom !== null) setView({ zoom, ...middle(zoom, at.cx + (e.deltaX * stage.dpr) / zoom, at.cy + (e.deltaY * stage.dpr) / zoom) })
+  }
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const on = (e: WheelEvent) => wheel.current(e)
+    el.addEventListener('wheel', on, { passive: false })
+    const size = () => setStage({ w: el.clientWidth, h: el.clientHeight, dpr: window.devicePixelRatio || 1 })
+    size()
+    const ro = new ResizeObserver(size)
+    ro.observe(el)
+    return () => { el.removeEventListener('wheel', on); ro.disconnect() }
   }, [])
 
-  // ── Open: which photo (CR.8), the worker, the proxies ──
+  // drag moves the photo; a click goes to 100 % at that point, and back to Fit
+  const grab = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null)
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !natural) return
+    grab.current = { x: e.clientX, y: e.clientY, cx: at.cx, cy: at.cy, moved: false }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const move = (e: React.PointerEvent) => {
+    const g = grab.current
+    if (!g) return
+    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 3) g.moved = true
+    if (g.moved && view.zoom !== null) setView({ zoom, ...middle(zoom, g.cx - ((e.clientX - g.x) * stage.dpr) / zoom, g.cy - ((e.clientY - g.y) * stage.dpr) / zoom) })
+  }
+  const up = (e: React.PointerEvent) => {
+    const g = grab.current
+    grab.current = null
+    if (!g || g.moved) return
+    const r = stageRef.current!.getBoundingClientRect()
+    if (view.zoom === null) zoomTo(1, e.clientX - r.left, e.clientY - r.top)
+    else zoomTo(null)
+  }
+
+  // ── Open: which photo (CR.8), the worker and its canvas, every pixel of the photo ──
   useEffect(() => {
     let dead = false
     let worker: Worker | null = null
+    const canvas = document.createElement('canvas')
+    canvas.className = 'cr-canvas'
+    stageRef.current?.prepend(canvas)
     ;(async () => {
       try {
         const lineage = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/lineage`).then((r) => r.json()).catch(() => ({ records: [] }))
@@ -140,86 +186,68 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
         }
         if (dead) return
         setSrc({ file, replace })
-        const v = (await fetch('/__craft_image__/VERSION', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''))).trim()
-        if (!v) throw new Error('the Camera Raw module is not built here (craft/build.sh image)')
-        worker = new Worker(`/__craft_image__/worker.js?v=${v}`, { type: 'module' })
-        workerRef.current = worker
-        const ready = new Promise<void>((res, rej) => {
-          worker!.onerror = (e) => rej(new Error(e.message || 'the preview worker did not start'))
-          worker!.onmessage = (e) => { if (e.data.type === 'ready') res() }
+        const v = (await fetch('/__craft_image_gpu__/VERSION', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''))).trim()
+        if (!v) throw new Error('the Camera Raw module is not built here (craft/build.sh image-gpu)')
+        worker = new Worker(`/__craft_image_gpu__/worker.js?v=${v}`, { type: 'module' })
+        // listened to from the first moment: it says `loaded` while the photo is still being decoded
+        const photo = createImageBitmap(blob).then((bmp) => {
+          const { width: w, height: h } = bmp
+          const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!
+          ctx.drawImage(bmp, 0, 0)
+          bmp.close()
+          return { w, h, rgba: ctx.getImageData(0, 0, w, h).data.buffer }
         })
-        const bmp = await createImageBitmap(blob)
-        const nat = { w: bmp.width, h: bmp.height }
-        const fit = (side: number) => {
-          const k = Math.min(1, side / Math.max(nat.w, nat.h))
-          return { w: Math.max(1, Math.round(nat.w * k)), h: Math.max(1, Math.round(nat.h * k)) }
-        }
-        const pixels = async (size: { w: number; h: number }) => {
-          const b = await createImageBitmap(bmp, { resizeWidth: size.w, resizeHeight: size.h, resizeQuality: 'high' })
-          const oc = new OffscreenCanvas(size.w, size.h)
-          const ctx = oc.getContext('2d')!
-          ctx.drawImage(b, 0, 0)
-          return ctx.getImageData(0, 0, size.w, size.h)
-        }
-        const [p, s] = [fit(PREVIEW_SIDE), fit(DRAFT_SIDE)]
-        const [pi, si] = await Promise.all([pixels(p), pixels(s)])
-        await ready
-        if (dead) return
-        setNatural(nat)
-        beforeRef.current = pi
-        const c = canvasRef.current
-        if (c) { c.width = p.w; c.height = p.h }
-        worker.onmessage = (e) => {
+        worker.onerror = (e) => { setPhase('error'); setMessage(e.message || 'the Camera Raw worker did not start') }
+        worker.onmessage = async (e) => {
           const m = e.data
-          if (m.type === 'opened') {
-            readyRef.current = true
+          if (m.type === 'loaded') {
+            const off = canvas.transferControlToOffscreen()
+            worker!.postMessage({ type: 'start', canvas: off }, [off])
+          } else if (m.type === 'ready') {
+            try {
+              const p = await photo
+              worker!.postMessage({ type: 'open', ...p }, [p.rgba])
+            } catch (err) { setPhase('error'); setMessage((err as Error).message) }
+          } else if (m.type === 'opened') {
+            const { w, h } = await photo
+            if (dead) return
+            workerRef.current = worker
             setStats(m.stats)
+            setNatural({ w, h })
             setPhase('ready')
-            // the photo as it is until the first develop lands (marked Rendering…)
-            setRender({ ms: 0, draft: false, current: false })
-            develop(false)
-          } else if (m.type === 'developed') {
-            afterRef.current = { img: new ImageData(new Uint8ClampedArray(m.rgba), m.w, m.h), draft: m.draft }
-            setStats(m.stats)
-            setRender({ ms: m.ms, draft: m.draft, current: m.seq === seqRef.current && !m.draft })
-          } else if (m.type === 'auto') {
-            setSettings(fromJson(m.settings))
-          } else if (m.type === 'error') {
-            setMessage(m.message)
-          }
+            worker!.postMessage({ type: 'develop', settings: JSON.stringify(settingsRef.current) })
+          } else if (m.type === 'developed') setMs(m.ms)
+          else if (m.type === 'stats') setStats(m.stats)
+          else if (m.type === 'auto') setSettings(fromJson(m.settings))
+          else if (m.type === 'pixels') { pixelsRef.current?.(m); pixelsRef.current = null }
+          else if (m.type === 'error') { setMessage(m.message); setPhase((p) => (p === 'loading' ? 'error' : p === 'saving' ? 'ready' : p)) }
         }
-        worker.postMessage(
-          { type: 'open', rgba: pi.data.buffer.slice(0), w: p.w, h: p.h, scale: p.w / nat.w, seed: 1, small: { rgba: si.data.buffer, w: s.w, h: s.h, scale: s.w / nat.w } },
-        )
       } catch (e) {
         if (!dead) { setPhase('error'); setMessage((e as Error).message) }
       }
     })()
-    return () => { dead = true; readyRef.current = false; worker?.terminate() }
-  }, [sessionId, filename, develop])
+    return () => { dead = true; workerRef.current = null; worker?.terminate(); canvas.remove() }
+  }, [sessionId, filename])
 
-  // a landed render repaints
-  useEffect(paint, [render, paint])
-
-  // every settings change develops (a draft while a slider is held)
-  useEffect(() => { develop(draggingRef.current) }, [settings, develop])
-  useEffect(() => {
-    const up = () => { if (draggingRef.current) { draggingRef.current = false; develop(false) } }
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
-    return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
-  }, [develop])
+  // every move of a slider develops the photo
+  useEffect(() => { workerRef.current?.postMessage({ type: 'develop', settings: JSON.stringify(settings) }) }, [settings])
 
   const save = useCallback(async () => {
-    if (!src || phase !== 'ready') return
+    if (!src || phase !== 'ready' || !workerRef.current) return
     setPhase('saving')
     setMessage(null)
     try {
-      const res = await fetch('/api/mcp/image-ops', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, filename: src.file, operation: 'camera-raw', params: { settings: nonDefaults(settingsRef.current), replace: src.replace }, tag: 'B-ROLL' }),
+      const px = await new Promise<{ rgba: ArrayBuffer; w: number; h: number }>((ok) => {
+        pixelsRef.current = ok
+        workerRef.current!.postMessage({ type: 'pixels' })
       })
+      const form = new FormData()
+      form.set('body', JSON.stringify({
+        sessionId, filename: src.file, operation: 'camera-raw', tag: 'B-ROLL',
+        params: { settings: nonDefaults(settingsRef.current), replace: src.replace, pixels: { w: px.w, h: px.h } },
+      }))
+      form.set('pixels', new Blob([px.rgba]))
+      const res = await fetch('/api/mcp/image-ops', { method: 'POST', body: form })
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body.ok) throw new Error(body.error || `save failed (${res.status})`)
       onSaved(body.outputs[0].filename)
@@ -236,17 +264,21 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
       if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT') && (t as HTMLInputElement).type !== 'range') return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'p' || e.key === 'P') setBefore((b) => !b)
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); step(1) }
+      else if (e.key === '-') { e.preventDefault(); step(-1) }
+      else if (e.key === '0') { e.preventDefault(); zoomTo(null) }
+      else if (e.key === '1') { e.preventDefault(); zoomTo(1) }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [onClose])
+  }, [onClose, step, zoomTo])
 
   const stem = (src?.file ?? filename).replace(/\.[^.]+$/, '')
   const ext = (src?.file ?? filename).split('.').pop()?.toLowerCase() ?? 'png'
   const target = src?.replace ?? `${stem}-cr.${['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? ext : 'png'}`
 
   return createPortal(
-    <div className="cr-overlay" onPointerDownCapture={(e) => { if ((e.target as HTMLElement).closest('[data-cr-drag]')) draggingRef.current = true }}>
+    <div className="cr-overlay">
       <style>{CSS}</style>
       {/* ── header ── */}
       <div className="cr-head">
@@ -257,19 +289,23 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
           {src?.replace && <span className="cr-dim">re-editing {src.replace}</span>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {render && render.ms > 0 && <span className="cr-dim">{render.draft ? 'draft' : 'preview'} {render.ms} ms</span>}
           <button className="cr-x" onClick={onClose} title="Cancel (Esc)" aria-label="Close">×</button>
         </div>
       </div>
 
-      {/* ── preview ── */}
-      <div className="cr-stage">
-        <canvas ref={canvasRef} className="cr-canvas" />
+      {/* ── the stage ── */}
+      <div className="cr-stagebox">
+        <div ref={stageRef} className={`cr-stage ${view.zoom === null ? 'fit' : 'in'}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} data-testid="cr-stage" data-ms={ms ?? ''} />
         {phase === 'loading' && <div className="cr-center cr-dim">Opening {filename}…</div>}
         {phase === 'error' && <div className="cr-center cr-err">{message}</div>}
-        {render && !render.current && phase !== 'error' && <span className="cr-badge">{render.draft ? 'Draft' : 'Rendering…'}</span>}
         <div className="cr-stagebar">
-          <span className="cr-dim">{before ? 'Before' : 'After'} · Fit</span>
+          <div className="cr-seg">
+            <button onClick={() => step(-1)} title="Zoom out (−)" aria-label="Zoom out">−</button>
+            <button className={view.zoom === null ? 'on' : ''} onClick={() => zoomTo(null)} title="The whole photo (0)">Fit</button>
+            <button className={view.zoom === 1 ? 'on' : ''} onClick={() => zoomTo(1)} title="One photo pixel is one screen pixel (1)">100 %</button>
+            <button onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in">+</button>
+            <span className="cr-zoom">{natural ? `${zoom * 100 < 10 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %` : ''}</span>
+          </div>
           <div className="cr-seg">
             <button className={!before ? 'on' : ''} onClick={() => setBefore(false)}>After</button>
             <button className={before ? 'on' : ''} onClick={() => setBefore(true)} title="P toggles">Before</button>
@@ -407,7 +443,7 @@ function Slider({ label, value, min, max, step, def, stops, fmt, onChange }: {
         <input className={`cr-num ${value !== def ? 'edited' : ''}`} value={text ?? shown} onChange={(e) => setText(e.target.value)}
           onFocus={(e) => { setText(shown); e.target.select() }} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
       </div>
-      <input type="range" data-cr-drag className={`cr-range ${stops ? 'stops' : ''}`} min={min} max={max} step={step} value={value}
+      <input type="range" className={`cr-range ${stops ? 'stops' : ''}`} min={min} max={max} step={step} value={value}
         style={track ? ({ ['--track' as string]: track } as React.CSSProperties) : undefined}
         onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(def)} />
     </div>
@@ -511,7 +547,7 @@ function CurveSection({ s, set, stats }: { s: CameraRawSettings; set: Update; st
           </button>
         ))}
       </div>
-      <svg ref={svgRef} data-cr-drag className="cr-curve" viewBox="0 0 255 255" onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }}
+      <svg ref={svgRef} className="cr-curve" viewBox="0 0 255 255" onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }}
         onDoubleClick={() => write([[0, 0], [255, 255]])}>
         <rect x="0" y="0" width="255" height="255" className="cr-curve-bg" />
         {hist && <path d={histPath} className="cr-curve-hist" />}
@@ -566,7 +602,7 @@ function Wheel({ label, w, onChange }: { label: string; w: GradeWheel; onChange:
   return (
     <div className="cr-wheelbox">
       <div className="cr-sub" style={{ margin: '0 0 4px' }}>{label}</div>
-      <div ref={ref} data-cr-drag className="cr-wheel" title="Drag: hue and saturation · double-click to reset"
+      <div ref={ref} className="cr-wheel" title="Drag: hue and saturation · double-click to reset"
         onPointerDown={(e) => { (e.target as Element).setPointerCapture?.(e.pointerId); pick(e) }}
         onPointerMove={(e) => { if (e.buttons) pick(e) }}
         onDoubleClick={() => onChange({ hue: 0, sat: 0, lum: w.lum })}>
@@ -643,12 +679,13 @@ const CSS = `
 .cr-err { color: #f87171; }
 .cr-x { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-card); background: transparent; color: var(--text-muted); font-size: 18px; line-height: 1; cursor: pointer; }
 .cr-x:hover { color: var(--text-main); border-color: var(--border-strong); }
-.cr-stage { position: relative; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 20px 20px 52px; overflow: hidden; }
-.cr-canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
-.cr-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; }
-.cr-badge { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 3px 9px; border-radius: 4px; background: rgba(0,0,0,0.6); color: #fff;
-  font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.cr-stagebar { position: absolute; left: 20px; right: 20px; bottom: 12px; height: 28px; display: flex; align-items: center; justify-content: space-between; }
+.cr-stagebox { position: relative; min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) 52px; grid-template-columns: minmax(0, 1fr); }
+.cr-stage { position: relative; min-height: 0; overflow: hidden; touch-action: none; }
+.cr-stage.fit { cursor: zoom-in; } .cr-stage.in { cursor: grab; } .cr-stage.in:active { cursor: grabbing; }
+.cr-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cr-center { position: absolute; inset: 0 0 52px; pointer-events: none; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.cr-stagebar { min-width: 0; gap: 12px; white-space: nowrap; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--border-card); }
+.cr-zoom { align-self: center; min-width: 44px; padding: 0 8px 0 6px; font-family: var(--font-mono); font-size: 10px; text-align: right; color: var(--text-muted); }
 .cr-seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--pill-bg); border: 1px solid var(--pill-border); border-radius: 6px; }
 .cr-seg button { padding: 4px 10px; border: none; border-radius: 4px; background: transparent; color: var(--text-muted); font: inherit; font-size: 9px; font-weight: 700;
   letter-spacing: 0.05em; text-transform: uppercase; cursor: pointer; }

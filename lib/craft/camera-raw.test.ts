@@ -5,7 +5,7 @@
 import { createRequire } from 'module'
 import path from 'path'
 import { describe, expect, it } from 'vitest'
-import { defaultSettings, fromJson, isIdentity, nonDefaults, SECTIONS, LIGHT_STAGE_FIELDS, type CameraRawSettings } from './camera-raw'
+import { defaultSettings, fromJson, isIdentity, nonDefaults, SECTIONS, type CameraRawSettings } from './camera-raw'
 
 const m = createRequire(import.meta.url)(path.join(process.cwd(), 'scripts/craft-image/craft_image.js'))
 
@@ -47,7 +47,6 @@ describe('Camera Raw settings', () => {
     const fields = SECTIONS.flatMap((s) => s.fields)
     expect(new Set(fields).size).toBe(fields.length)
     expect([...fields].sort()).toEqual(Object.keys(defaultSettings()).sort())
-    for (const k of LIGHT_STAGE_FIELDS) expect(fields).toContain(k)
   })
 
   it('are refused by the module when a curve is malformed', () => {

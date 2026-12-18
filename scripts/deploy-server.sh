@@ -276,14 +276,14 @@ if [ -f "$MAIN/public/__figcraft__/VERSION" ]; then
   fi
 fi
 
-# Camera Raw's preview module and worker (work package CR): public/__craft_image__/, built by
-# `craft/build.sh image`; landed like __figcraft__ (server-side writes, VERSION last).
-if [ -f "$MAIN/public/__craft_image__/VERSION" ]; then
-  CI="$MAIN/public/__craft_image__"; CI_REMOTE="$REMOTE_ROOT/public/__craft_image__"
+# Camera Raw's stage, the GPU module and its worker: public/__craft_image_gpu__/, built by
+# `craft/build.sh image-gpu`; landed like __figcraft__ (server-side writes, VERSION last).
+if [ -f "$MAIN/public/__craft_image_gpu__/VERSION" ]; then
+  CI="$MAIN/public/__craft_image_gpu__"; CI_REMOTE="$REMOTE_ROOT/public/__craft_image_gpu__"
   ci_want="$(cat "$CI/VERSION")"
   ci_have="$("${SSH[@]}" "$HOST" "cat ~/$CI_REMOTE/VERSION 2>/dev/null" </dev/null || true)"
   if [ "$ci_want" != "$ci_have" ]; then
-    say "ship public/__craft_image__/ ($ci_want)"
+    say "ship public/__craft_image_gpu__/ ($ci_want)"
     "${SSH[@]}" "$HOST" "mkdir -p ~/$CI_REMOTE" </dev/null
     for f in $(cd "$CI" && find . -type f ! -name VERSION ! -name '.DS_Store' | sed 's|^\./||'); do
       < "$CI/$f" "${SSH[@]}" "$HOST" "cat > ~/$CI_REMOTE/$f"
@@ -291,7 +291,7 @@ if [ -f "$MAIN/public/__craft_image__/VERSION" ]; then
     done
     < "$CI/VERSION" "${SSH[@]}" "$HOST" "cat > ~/$CI_REMOTE/VERSION && chmod -R a+rX ~/$CI_REMOTE"
   else
-    echo "  __craft_image__ $ci_want is already on the hub"
+    echo "  __craft_image_gpu__ $ci_want is already on the hub"
   fi
 fi
 

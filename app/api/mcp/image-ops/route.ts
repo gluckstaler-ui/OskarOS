@@ -37,7 +37,14 @@ async function describe(sessionDir: string, filename: string): Promise<OutputInf
 }
 
 export async function POST(request: Request) {
-  const body = await request.json().catch(() => ({}))
+  // a save of Camera Raw's stage comes as a form: the request in `body`, the developed RGBA pixels in `pixels`
+  let body: any = {}
+  if ((request.headers.get('content-type') || '').startsWith('multipart/form-data')) {
+    const form = await request.formData()
+    body = JSON.parse(String(form.get('body') || '{}'))
+    const px = form.get('pixels')
+    if (px instanceof Blob && body.params?.pixels) body.params.pixels.rgba = Buffer.from(await px.arrayBuffer())
+  } else body = await request.json().catch(() => ({}))
   const sessionId = String(body.sessionId || '').trim()
   const filename = String(body.filename || '').trim()
   const operation = String(body.operation || '').trim()

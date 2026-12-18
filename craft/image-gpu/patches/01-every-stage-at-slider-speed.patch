@@ -1,0 +1,198 @@
+diff --git a/crates/gpu/src/camera_raw.rs b/crates/gpu/src/camera_raw.rs
+index 2feda849a4..3addf0c31a 100644
+--- a/crates/gpu/src/camera_raw.rs
++++ b/crates/gpu/src/camera_raw.rs
+@@ -28,8 +28,8 @@ use crate::camera_raw_tone::{Segment, ToneFrame, TonePipelines, WB_ROW};
+ pub const CAMERA_RAW_SHADER: &str = include_str!("camera_raw.wgsl");
+ 
+ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+-/// `Params` in the shader: 25 rows of 16 bytes.
+-const PARAMS_SIZE: u64 = 25 * 16;
++/// `Params` in the shader: 25 rows of 16 bytes, and Oskar's two of Calibration.
++const PARAMS_SIZE: u64 = 27 * 16;
+ /// Rows of the table texture: parametric, master, red, green, blue curves; Whites, Blacks.
+ const LUT_ROWS: u32 = 7;
+ const LUT_WIDTH: u32 = CURVE_LUT as u32;
+@@ -61,6 +61,12 @@ impl Image {
+ 
+ /// The Camera Raw preview pass and its textures (reused while the size stays).
+ pub struct CameraRawDevelop {
++    /// Oskar: stage 1b, Calibration (the primaries' hue and saturation, the shadows' tint −1 … 1), which
++    /// [`PerPixel`] has no field for. Set before [`Self::encode`].
++    pub calibration: Option<([f32; 3], [f32; 3], f32)>,
++    /// Oskar: what Shadows and Highlights' result in the frame's textures was made from; it stays while only later
++    /// stages change.
++    toned: Option<String>,
+     pipeline: wgpu::RenderPipeline,
+     /// `fs_log` and `fs_points`: Shadows and Highlights' input, Whites and Blacks' cells after it.
+     log: wgpu::RenderPipeline,
+@@ -187,6 +193,8 @@ impl CameraRawDevelop {
+         });
+         let luts_view = luts.create_view(&Default::default());
+         CameraRawDevelop {
++            calibration: None,
++            toned: None,
+             pipeline,
+             log,
+             points,
+@@ -244,7 +252,10 @@ impl CameraRawDevelop {
+         let frame = if filtered {
+             let frame = match self.tone_frame.take() {
+                 Some(f) if f.size() == size => f,
+-                _ => ToneFrame::new(device, size),
++                _ => {
++                    self.toned = None;
++                    ToneFrame::new(device, size)
++                }
+             };
+             let frame = self.tone_frame.insert(frame);
+             frame.prepare(device, queue, &self.tone, stages, &self.luts_view)?;
+@@ -252,7 +263,21 @@ impl CameraRawDevelop {
+                 // The copy comes from the CPU's own code: which of its brightest cells tie decides
+                 // the atmospheric light, and stage 1 on the GPU differs by a few ulps.
+                 let gains = stages.gains.map(|g| g.map(f32::to_bits));
+-                frame.upload_cells(queue, key.map(|k| (k, gains)), || Dehaze::cells(d, source, w as usize, h as usize, stages.gains))?;
++                let calibration = self.calibration;
++                // Oskar: the calibrated copy is the calibration of the copy (the mean of a block, not of its pixels).
++                let mixed = calibration.map_or(0u64, |(hue, sat, tint)| {
++                    hue.iter().chain(&sat).chain([&tint]).fold(0xcbf2_9ce4_8422_2325, |a: u64, v| (a ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3))
++                });
++                frame.upload_cells(queue, key.map(|k| (k ^ mixed, gains)), || {
++                    let cells = block_means(d, source, w as usize, h as usize, stages.gains);
++                    let Some((hue, sat, tint)) = calibration else { return cells };
++                    let mut p = photocraft_algo::camera_raw::CameraRaw::default();
++                    (p.calibration_hue, p.calibration_sat, p.shadow_tint) = (hue, sat, tint * 100.0);
++                    let mut px: Vec<[f32; 4]> = cells.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect();
++                    let n = px.len();
++                    photocraft_algo::camera_raw::develop(&mut px, n, 1, &p, &photocraft_algo::camera_raw::DevelopInputs::default(), true);
++                    px.iter().map(|q| [q[0], q[1], q[2]]).collect()
++                })?;
+             }
+             self.tone.write(queue, stages.local_tone.as_ref(), stages.measure_whites_blacks);
+             Some(&*frame)
+@@ -261,7 +286,11 @@ impl CameraRawDevelop {
+         };
+         let slots = stages.local_tone.as_ref().map_or([0, 0], ToneFrame::last_slots);
+         let tone = [slots[0], slots[1], frame.map_or(1, |f| f.points().2), 0];
+-        queue.write_buffer(&self.params, 0, &params(size, stages, tone, texture));
++        let mut rows = params(size, stages, tone, texture);
++        let (hue, sat, tint) = self.calibration.unwrap_or_default();
++        let on = if self.calibration.is_some() { 1.0 } else { 0.0 };
++        rows.extend([hue[0], hue[1], hue[2], tint, sat[0], sat[1], sat[2], on].iter().flat_map(|v| v.to_le_bytes()));
++        queue.write_buffer(&self.params, 0, &rows);
+         queue.write_texture(
+             wgpu::TexelCopyTextureInfo { texture: &self.luts, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+             bytemuck::cast_slice(&tables(stages)),
+@@ -341,9 +370,13 @@ impl CameraRawDevelop {
+             }
+             if stages.local_tone.is_some() {
+                 // The input's log luminance, then the filter on it.
+-                let (log_in, _) = f.log().ok_or_else(missing)?;
+-                pass(encoder, &self.log, &group(&Bound { log_in: dummy, log_out: dummy, ..all }), log_in);
+-                f.record(encoder, &self.tone, Segment::Tone);
++                let made = key.map(|k| format!("{k} {:?} {:?} {:?} {:?}", stages.gains, self.calibration, stages.dehaze, stages.local_tone));
++                if made.is_none() || self.toned != made {
++                    let (log_in, _) = f.log().ok_or_else(missing)?;
++                    pass(encoder, &self.log, &group(&Bound { log_in: dummy, log_out: dummy, ..all }), log_in);
++                    f.record(encoder, &self.tone, Segment::Tone);
++                }
++                self.toned = made;
+             }
+             if clarity || texture {
+                 let (lc, _, _) = f.local().ok_or_else(missing)?;
+@@ -457,6 +490,36 @@ impl CameraRawDevelop {
+     }
+ }
+ 
++/// Oskar: [`Dehaze::cells`] for a source of 8 bits a channel: stage 1 from 256 values a channel instead of two powers a
++/// pixel and channel, summed in the same order, so the same cells.
++fn block_means(d: &Dehaze, px: &[[f32; 4]], w: usize, h: usize, gains: Option<[f32; 3]>) -> Vec<[f32; 3]> {
++    let light = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
++    let shown = |v: f32| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
++    let table: [Vec<f32>; 3] = std::array::from_fn(|c| {
++        (0..256u16)
++            .map(|i| {
++                let v = f32::from(i) / 255.0;
++                gains.map_or(v, |g| shown((light(v) * g[c]).max(0.0))).clamp(0.0, 1.0)
++            })
++            .collect()
++    });
++    let (k, [sw, sh]) = (d.factor.max(1), d.size);
++    let (mut sum, mut n) = (vec![[0.0f32; 3]; sw * sh], vec![0.0f32; sw * sh]);
++    for (y, row) in px.chunks_exact(w.max(1)).take(h).enumerate() {
++        let at = y / k * sw;
++        for (x, q) in row.iter().enumerate() {
++            let Some(s) = sum.get_mut(at + x / k) else { continue };
++            for c in 0..3 {
++                s[c] += table[c][(q[c] * 255.0 + 0.5) as usize & 255];
++            }
++            if let Some(n) = n.get_mut(at + x / k) {
++                *n += 1.0;
++            }
++        }
++    }
++    sum.iter().zip(&n).map(|(s, n)| s.map(|v| v / n.max(1.0))).collect()
++}
++
+ /// The textures a pass of `camera_raw.wgsl` reads besides the source and tables (dummies where
+ /// unused).
+ #[derive(Clone, Copy)]
+diff --git a/crates/gpu/src/camera_raw.wgsl b/crates/gpu/src/camera_raw.wgsl
+index f8941337c5..0b6fa85cc5 100644
+--- a/crates/gpu/src/camera_raw.wgsl
++++ b/crates/gpu/src/camera_raw.wgsl
+@@ -52,6 +52,9 @@ struct Params {
+     detail: vec4<f32>,
+     // Sharpening's mask: its smoothstep edges.
+     detail2: vec4<f32>,
++    // Oskar: Calibration. The primaries' hue (xyz) and the shadows' tint (w); their saturation (xyz), on (w).
++    calibration0: vec4<f32>,
++    calibration1: vec4<f32>,
+ }
+ 
+ @group(0) @binding(0) var<uniform> P: Params;
+@@ -372,7 +375,44 @@ fn gained(v: f32, g: f32) -> f32 {
+ 
+ // 1. White balance and exposure. (Whole vectors: FXC unrolls any loop around a component written
+ // by index, and `fs_points` loops over this.)
++// Oskar: stage 1b, as craft-develop's `Calibration::apply` (in linear sRGB light).
++fn calibrate(q: vec3<f32>) -> vec3<f32> {
++    let c = vec3(srgb_to_linear(q.x), srgb_to_linear(q.y), srgb_to_linear(q.z));
++    var o = c;
++    let hsv = rgb_to_hsv(max(c, vec3(0.0)));
++    if (any(P.calibration0.xyz != vec3(0.0)) || any(P.calibration1.xyz != vec3(0.0))) && hsv.y > 1e-5 && hsv.z > 1e-6 {
++        let h = rem_euclid(hsv.x, 360.0);
++        let d = abs(vec3(h) - vec3(0.0, 120.0, 240.0));
++        var w = max(vec3(0.0), 1.0 - min(d, 360.0 - d) / 120.0);
++        let sum = w.x + w.y + w.z;
++        if sum > 1e-6 { w = w / sum; } else { w = vec3(1.0, 0.0, 0.0); }
++        let turned = hsv_to_rgb(hsv.x + dot(w, P.calibration0.xyz) / 100.0 * 30.0, clamp(hsv.y * (1.0 + dot(w, P.calibration1.xyz) / 100.0), 0.0, 1.0), hsv.z);
++        let l1 = luma(turned);
++        o = select(turned, turned * luma(c) / l1, l1 > 1e-6);
++    }
++    let tint = P.calibration0.w;
++    if tint != 0.0 {
++        let l = max(luma(o), 0.0);
++        let a = 1.0 - min(sqrt(l / 0.18), 1.0);
++        let b = 1.0 - min(l, 1.0);
++        let k = tint * 0.12 * (a * a * 0.5 + b * b * b * b * 0.5) * (l + 0.02);
++        let t = max(o + vec3(k, -k, k), vec3(0.0));
++        let l2 = luma(t);
++        o = select(t, t * l / l2, l2 > 1e-6);
++    }
++    o = max(o, vec3(0.0));
++    return vec3(linear_to_srgb(o.x), linear_to_srgb(o.y), linear_to_srgb(o.z));
++}
++
+ fn balance(q: vec3<f32>) -> vec3<f32> {
++    let c = balanced(q);
++    if P.calibration1.w != 0.0 {
++        return calibrate(c);
++    }
++    return c;
++}
++
++fn balanced(q: vec3<f32>) -> vec3<f32> {
+     if on(GAINS) {
+         return vec3(gained(q.x, P.gains.x), gained(q.y, P.gains.y), gained(q.z, P.gains.z));
+     }

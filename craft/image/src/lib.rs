@@ -4,8 +4,8 @@
 //! checked with its `validate()` on every call, so an upstream change shows as a changed answer, not as
 //! a broken translation.
 //!
-//! Two ways in: the WebAssembly exports below (the browser's preview worker and Node), and the plain
-//! Rust functions in [`core`] (the native binary `craft-image`, which saves on the MacBook).
+//! Two ways in: the WebAssembly exports below (Node), and the plain Rust functions in [`core`] (the native binary
+//! `craft-image`). Camera Raw's live stage is craft/image-gpu: the photo at full size on the GPU.
 use wasm_bindgen::prelude::*;
 
 pub mod psd;
@@ -62,99 +62,6 @@ pub mod core {
         cr::develop(&mut px, w, h, &p, &inputs(pixel_scale, seed), false);
         to_bytes(&px, &mut out);
         Ok(out)
-    }
-
-    /// The settings of develop's stages 1 to 3b (white balance and exposure, Calibration, Dehaze, Highlights and
-    /// Shadows, Contrast, Texture, Clarity, Whites and Blacks), every other field at its default. Each of these
-    /// stages reads only its own fields, as do the stages after it, so `develop(light)` then `develop(finish)` is
-    /// `develop(all)`: the preview keeps the first and reruns only the second while a later control moves.
-    pub fn light_part(p: &CameraRaw) -> CameraRaw {
-        let mut a = CameraRaw::default();
-        a.temperature = p.temperature;
-        a.tint = p.tint;
-        a.exposure = p.exposure;
-        a.calibration_hue = p.calibration_hue;
-        a.calibration_sat = p.calibration_sat;
-        a.shadow_tint = p.shadow_tint;
-        a.dehaze = p.dehaze;
-        a.highlights = p.highlights;
-        a.shadows = p.shadows;
-        a.contrast = p.contrast;
-        a.texture = p.texture;
-        a.clarity = p.clarity;
-        a.whites = p.whites;
-        a.blacks = p.blacks;
-        a
-    }
-
-    /// The settings of the stages after 3b (Presence, Curve, Color Mixer, Color Grading, Detail, Effects): `p` with
-    /// the fields of [`light_part`] at their defaults.
-    pub fn finish_part(p: &CameraRaw) -> CameraRaw {
-        let d = CameraRaw::default();
-        let mut b = p.clone();
-        b.temperature = d.temperature;
-        b.tint = d.tint;
-        b.exposure = d.exposure;
-        b.calibration_hue = d.calibration_hue;
-        b.calibration_sat = d.calibration_sat;
-        b.shadow_tint = d.shadow_tint;
-        b.dehaze = d.dehaze;
-        b.highlights = d.highlights;
-        b.shadows = d.shadows;
-        b.contrast = d.contrast;
-        b.texture = d.texture;
-        b.clarity = d.clarity;
-        b.whites = d.whites;
-        b.blacks = d.blacks;
-        b
-    }
-
-    /// A photo held for previews: the source, and the source after the last settings' stages 1 to 3b.
-    pub struct Held {
-        src: Vec<[f32; 4]>,
-        w: usize,
-        h: usize,
-        inputs: DevelopInputs,
-        light_key: Option<String>,
-        light: Vec<[f32; 4]>,
-    }
-
-    impl Held {
-        pub fn new(rgba: &[u8], w: u32, h: u32, pixel_scale: f32, seed: u32) -> Result<Held, String> {
-            let (w, h) = frame(rgba, w, h)?;
-            Ok(Held { src: to_float(rgba), w, h, inputs: inputs(pixel_scale, seed), light_key: None, light: Vec::new() })
-        }
-
-        pub fn size(&self) -> (usize, usize) {
-            (self.w, self.h)
-        }
-
-        /// Whether `settings_json` changes stages 1 to 3b from the last develop (so a develop costs their time too).
-        pub fn light_changes(&self, settings_json: &str) -> Result<bool, String> {
-            let key = serde_json::to_string(&light_part(&settings(settings_json)?)).map_err(|e| e.to_string())?;
-            Ok(self.light_key.as_deref() != Some(key.as_str()))
-        }
-
-        /// The held photo developed with the settings, as RGBA bytes.
-        pub fn develop(&mut self, settings_json: &str) -> Result<Vec<u8>, String> {
-            let p = settings(settings_json)?;
-            let (a, b) = (light_part(&p), finish_part(&p));
-            let key = serde_json::to_string(&a).map_err(|e| e.to_string())?;
-            if self.light_key.as_deref() != Some(key.as_str()) {
-                self.light = self.src.clone();
-                if !a.is_identity() {
-                    cr::develop(&mut self.light, self.w, self.h, &a, &self.inputs, true);
-                }
-                self.light_key = Some(key);
-            }
-            let mut px = self.light.clone();
-            if !b.is_identity() {
-                cr::develop(&mut px, self.w, self.h, &b, &self.inputs, false);
-            }
-            let mut out = vec![0u8; px.len() * 4];
-            to_bytes(&px, &mut out);
-            Ok(out)
-        }
     }
 
     pub fn auto_tone(rgba: &[u8], w: u32, h: u32, settings_json: &str) -> Result<String, String> {
@@ -244,38 +151,6 @@ pub fn auto_tone(rgba: &[u8], w: u32, h: u32, settings_json: &str) -> Result<Str
 #[wasm_bindgen]
 pub fn stats(rgba: &[u8], w: u32, h: u32) -> Result<String, JsError> {
     core::stats(rgba, w, h).map_err(err)
-}
-
-/// A photo held for the preview: develops keep the result of stages 1 to 3b, so a change to a later
-/// section reruns only the later stages, with the same result as one whole develop.
-#[wasm_bindgen]
-pub struct Preview(core::Held);
-
-#[wasm_bindgen]
-impl Preview {
-    #[wasm_bindgen(constructor)]
-    pub fn new(rgba: &[u8], w: u32, h: u32, pixel_scale: f32, seed: u32) -> Result<Preview, JsError> {
-        core::Held::new(rgba, w, h, pixel_scale, seed).map(Preview).map_err(err)
-    }
-
-    #[wasm_bindgen(getter)]
-    pub fn width(&self) -> u32 {
-        self.0.size().0 as u32
-    }
-
-    #[wasm_bindgen(getter)]
-    pub fn height(&self) -> u32 {
-        self.0.size().1 as u32
-    }
-
-    /// Whether these settings change stages 1 to 3b from the last develop.
-    pub fn light_changes(&self, settings_json: &str) -> Result<bool, JsError> {
-        self.0.light_changes(settings_json).map_err(err)
-    }
-
-    pub fn develop(&mut self, settings_json: &str) -> Result<Vec<u8>, JsError> {
-        self.0.develop(settings_json).map_err(err)
-    }
 }
 
 /// Packs concatenated RGBA8 layer buffers into a Photoshop PSD/PSB binary via PhotoCraft's `craft-psd`.

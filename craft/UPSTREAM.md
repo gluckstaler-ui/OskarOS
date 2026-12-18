@@ -60,4 +60,12 @@ PhotoCraft's button only moves the pin. Camera Raw (`craft/image`, work package 
 at PhotoCraft's pin, written in `craft/image/Cargo.toml`: after a PhotoCraft update, move that rev to the one in
 `.upstream/photocraft/Cargo.lock`, re-read `crates/imaging/src/ui/raw_develop/controls.rs` and `mixer.rs` against
 `lib/craft/camera-raw.ts` (the slider table is copied by hand), then `craft/build.sh image` and its tests
-(`node craft/image/test/split-check.cjs <photo>`, `npx vitest run lib/craft`, `node craft/image/test/save-check.cjs`).
+(`npx vitest run lib/craft`, `node craft/image/test/save-check.cjs`).
+
+Camera Raw's live stage (`craft/image-gpu`, 18 Dec 2026) is PhotoCraft's own GPU develop (`crates/gpu`) at PhotoCraft's
+pin: the photo at full size, every slider on every pixel, never a smaller copy (Ralph, 1 and 18 Dec 2026). Its patch
+`image-gpu/patches/01` puts Calibration on the GPU, measures Dehaze from a table and keeps Shadows and Highlights'
+result while later sliders move. After a PhotoCraft update: the craft-develop rev in `image-gpu/Cargo.toml` too, then
+`craft/build.sh image-gpu` (it stops when the patch doesn't fit) and `image-gpu/test/` (`reference.cjs` renders on the
+CPU, `against-cpu.js` compares in the browser: at most 1 of 255 off, 18 with Shadows and Highlights, whose CPU develop
+filters a smaller copy; `timing.js`: at 5504 × 3072 a move takes 5 to 16 ms, Shadows and Highlights 260 ms).

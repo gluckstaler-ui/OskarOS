@@ -19,7 +19,7 @@ import { join, basename } from 'path'
 import { existsSync } from 'fs'
 import { readFile, writeFile, appendFile, rename, rm, mkdir } from 'fs/promises'
 import { resolveInside } from './session-paths'
-import { renderCameraRaw, cameraRawExt } from './craft/camera-raw-render'
+import { renderCameraRaw, saveDeveloped, stageModule, cameraRawExt } from './craft/camera-raw-render'
 import { defringeImage, packLayersToPsd } from './craft/psd-pack'
 import { cutOut, enlargePlainly, pickMask, upscaleWithModel } from './nb3-actions'
 import { runLayersAction, type LayersAction, type LayersResult } from './layers'
@@ -100,9 +100,10 @@ export type ImageOp =
    * camera-raw (work package CR, 2026-12-01): PhotoCraft's Camera Raw filter at full size. `settings` is
    * craft-develop's JSON (fields left out take their defaults). Saves `<stem>-cr.<ext>` beside the photo
    * (`-cr-2`, … when taken), never over it; `replace` names an earlier Camera Raw save of this photo to
-   * render again (a re-edit), which keeps its name and its lineage record.
+   * render again (a re-edit), which keeps its name and its lineage record. `pixels`: the photo as Camera Raw's stage
+   * developed it (the route's multipart save), written as it is.
    */
-  | { operation: 'camera-raw'; params: { settings?: object; look?: string; replace?: string } }
+  | { operation: 'camera-raw'; params: { settings?: object; look?: string; replace?: string; pixels?: { w: number; h: number; rgba: Buffer } } }
   /**
    * layers (G, 17 Dec 2026): the Layers subtab's actions on a layered picture (lib/layers.ts) — state, set (names,
    * order, eye, move, fade), merge, duplicate, extract (save as picture), flatten, psd (written now), web (WebP per
@@ -698,7 +699,11 @@ export async function runImageOp(
         const tmp = at(`.camera-raw-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`)
         let rendered
         try {
-          rendered = await renderCameraRaw(srcPath, tmp, settings)
+          const px = op.params?.pixels
+          if (px?.rgba) {
+            await saveDeveloped(srcPath, tmp, px.rgba, px.w, px.h)
+            rendered = { renderer: 'gpu' as const, module: await stageModule() }
+          } else rendered = await renderCameraRaw(srcPath, tmp, settings)
         } catch (e) {
           await rm(tmp, { force: true })
           const stderr = (e as { stderr?: string }).stderr?.trim()

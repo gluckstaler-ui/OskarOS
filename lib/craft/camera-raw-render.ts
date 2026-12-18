@@ -63,17 +63,36 @@ export async function renderCameraRaw(srcPath: string, outPath: string, settings
       ? await run(NATIVE, args, { maxBuffer: 1 << 20 })
       : await run(process.execPath, [WASM_CLI, ...args], { maxBuffer: 1 << 20 })
     const module = JSON.parse(stdout.trim().split('\n').pop() || '{}')
-    let pipe = sharp(await readFile(outRaw), { raw: { width, height, channels: 4 } })
-    if (!meta.hasAlpha) pipe = pipe.removeAlpha()
-    const ext = extname(outPath).slice(1).toLowerCase()
-    if (ext === 'jpg' || ext === 'jpeg') pipe = pipe.jpeg({ quality: 92, mozjpeg: true, chromaSubsampling: '4:4:4' })
-    else if (ext === 'webp') pipe = pipe.webp({ quality: 92 })
-    else pipe = pipe.png()
-    await pipe.toFile(outPath)
+    await encode(sharp(await readFile(outRaw), { raw: { width, height, channels: 4 } }), !!meta.hasAlpha, outPath).toFile(outPath)
     return { width, height, renderer: native ? 'native' : 'wasm', module, ms: Date.now() - t0 }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+/**
+ * Writes pixels already developed (Camera Raw's stage, RGBA, 8 bits a channel) in the format of `outPath`'s extension:
+ * what was on the screen is what is saved.
+ */
+export async function saveDeveloped(srcPath: string, outPath: string, rgba: Buffer, width: number, height: number): Promise<void> {
+  if (rgba.length !== width * height * 4) throw new Error(`expected ${width} × ${height} RGBA pixels, got ${rgba.length} bytes`)
+  const meta = await sharp(srcPath).metadata()
+  await encode(sharp(rgba, { raw: { width, height, channels: 4 } }), !!meta.hasAlpha, outPath).toFile(outPath)
+}
+
+/** The stage's module, as its lineage record names it. */
+export async function stageModule(): Promise<CameraRawLineage['module']> {
+  const v = await readFile(join(process.cwd(), 'public/__craft_image_gpu__/VERSION'), 'utf8').catch(() => '')
+  return { crate: `image-gpu ${v.trim()}`.trim(), craftLibs: '' }
+}
+
+/** The photo's own format at the quality that shows no loss. */
+function encode(pipe: sharp.Sharp, alpha: boolean, outPath: string): sharp.Sharp {
+  if (!alpha) pipe = pipe.removeAlpha()
+  const ext = extname(outPath).slice(1).toLowerCase()
+  if (ext === 'jpg' || ext === 'jpeg') return pipe.jpeg({ quality: 98, chromaSubsampling: '4:4:4' })
+  if (ext === 'webp') return pipe.webp({ quality: 98, smartSubsample: true })
+  return pipe.png()
 }
 
 /** What CD reads before it grades: tone percentiles, channel means, clipping and a coarse histogram. */

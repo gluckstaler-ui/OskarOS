@@ -2,8 +2,9 @@
 # Builds Oskar's craft modules — on every machine of Oskar, each its own (Ralph, 1 Dec 2026; craft/update.sh).
 #   craft/build.sh design   → scripts/craft/craft_design.js + craft_design_bg.wasm (Node, the canvas worker)
 #   craft/build.sh editor   → public/__figcraft__/ (FigCraft's editor for the canvas page, with .br copies)
-#   craft/build.sh image    → public/__craft_image__/ + scripts/craft-image/ + image/target/release/craft-image
-#                             (PhotoCraft's Camera Raw filter: the preview worker, Node, the MacBook's native saves)
+#   craft/build.sh image    → scripts/craft-image/ + image/target/release/craft-image
+#                             (PhotoCraft's Camera Raw filter: Node, the MacBook's native saves)
+#   craft/build.sh image-gpu → public/__craft_image_gpu__/ (the same filter on the GPU: Camera Raw's live stage)
 # The upstream checkouts in .upstream/ are recreated at the pins in UPSTREAM.md, with Oskar's patches.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -73,30 +74,45 @@ build_editor() {
 }
 
 # PhotoCraft's Camera Raw filter (work package CR): craft/image, its own workspace at PhotoCraft's craft-libs pin.
-#   public/__craft_image__/  the browser's module and the preview worker (web/worker.js), with .br copies
-#   scripts/craft-image/     the same module for Node (the hub's saves, CD's image_inspect)
-#   image/target/release/craft-image  the native program the MacBook saves with (all cores)
+#   scripts/craft-image/     the module for Node (the agents' saves on the hub, CD's image_inspect, PSD files)
+#   image/target/release/craft-image  the native program of the MacBook (all cores)
 build_image() {
-  local stage="$PWD/image/target/out" out="$PWD/../public/__craft_image__" node="$PWD/../scripts/craft-image"
+  local stage="$PWD/image/target/out" node="$PWD/../scripts/craft-image"
   local wasm="image/target/wasm32-unknown-unknown/release/craft_image.wasm"
   (cd image && cargo build --release --target wasm32-unknown-unknown && cargo build --release --bin craft-image)
   check_bindgen_image
-  rm -rf "$stage" && mkdir -p "$stage/web" "$stage/node"
-  wasm-bindgen --target web --out-dir "$stage/web" "$wasm"
-  wasm-bindgen --target nodejs --out-dir "$stage/node" "$wasm"
-  for d in web node; do
-    wasm-opt -O3 --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext \
-      --enable-reference-types --enable-multivalue --enable-simd "$stage/$d/craft_image_bg.wasm" -o "$stage/$d/opt.wasm"
-    mv "$stage/$d/opt.wasm" "$stage/$d/craft_image_bg.wasm"
+  rm -rf "$stage" && mkdir -p "$stage"
+  wasm-bindgen --target nodejs --out-dir "$stage" "$wasm"
+  wasm-opt -O3 --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext \
+    --enable-reference-types --enable-multivalue --enable-simd "$stage/craft_image_bg.wasm" -o "$stage/opt.wasm"
+  mv "$stage/opt.wasm" "$stage/craft_image_bg.wasm"
+  mkdir -p "$node" && cp "$stage/craft_image.js" "$stage/craft_image_bg.wasm" image/node/develop.cjs "$node/"
+  echo "image: $(wc -c < "$node/craft_image_bg.wasm") bytes → scripts/craft-image/; native: $(image/target/release/craft-image version)"
+}
+
+# Camera Raw's live stage: PhotoCraft's GPU develop on WebGPU (craft/image-gpu), at the photo's full size.
+build_image_gpu() {
+  local stage="$PWD/image-gpu/target/out" out="$PWD/../public/__craft_image_gpu__"
+  local wasm="image-gpu/target/wasm32-unknown-unknown/release/craft_image_gpu.wasm"
+  checkout photocraft "$PHOTOCRAFT_PIN"
+  local up=.upstream/photocraft p
+  git -C "$up" checkout -q -- crates/gpu   # a clean tree, then Oskar's patches in order
+  for p in image-gpu/patches/*.patch; do
+    git -C "$up" apply "../../$p" || { echo "error: $p does not apply to photocraft@$PHOTOCRAFT_PIN" >&2; exit 1; }
   done
-  cp image/web/worker.js "$stage/web/"
-  rm -f "$stage/web/"*.d.ts
-  find "$stage/web" \( -name '*.wasm' -o -name '*.js' \) -exec node ../ops/brotli.cjs {} +
-  echo "$(cat image/web/worker.js image/src/*.rs image/Cargo.lock | sha1 | cut -c1-7)" > "$stage/web/VERSION"
-  cp figcraft-web/htaccess "$stage/web/.htaccess"
-  rm -rf "$out.new" && cp -R "$stage/web" "$out.new" && rm -rf "$out" && mv "$out.new" "$out"
-  mkdir -p "$node" && cp "$stage/node/craft_image.js" "$stage/node/craft_image_bg.wasm" image/node/develop.cjs "$node/"
-  echo "image $(cat "$out/VERSION"): $(wc -c < "$out/craft_image_bg.wasm") bytes, Brotli $(wc -c < "$out/craft_image_bg.wasm.br") → public/__craft_image__/, scripts/craft-image/; native: $(image/target/release/craft-image version)"
+  (cd image-gpu && cargo build --release --target wasm32-unknown-unknown)
+  rm -rf "$stage" && mkdir -p "$stage"
+  wasm-bindgen --target web --out-dir "$stage" "$wasm"
+  wasm-opt -O3 --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext \
+    --enable-reference-types --enable-multivalue --enable-simd "$stage/craft_image_gpu_bg.wasm" -o "$stage/opt.wasm"
+  mv "$stage/opt.wasm" "$stage/craft_image_gpu_bg.wasm"
+  cp image-gpu/web/worker.js "$stage/"
+  rm -f "$stage/"*.d.ts
+  find "$stage" \( -name '*.wasm' -o -name '*.js' \) -exec node ../ops/brotli.cjs {} +
+  echo "$(cat image-gpu/web/worker.js image-gpu/src/* image-gpu/patches/* image-gpu/Cargo.lock | sha1 | cut -c1-7)" > "$stage/VERSION"
+  cp figcraft-web/htaccess "$stage/.htaccess"
+  rm -rf "$out.new" && cp -R "$stage" "$out.new" && rm -rf "$out" && mv "$out.new" "$out"
+  echo "image-gpu $(cat "$out/VERSION"): $(wc -c < "$out/craft_image_gpu_bg.wasm") bytes, Brotli $(wc -c < "$out/craft_image_gpu_bg.wasm.br") → public/__craft_image_gpu__/"
 }
 check_bindgen_image() {
   local want have
@@ -109,5 +125,6 @@ case "${1:-design}" in
   design) build_design ;;
   editor) build_editor ;;
   image) build_image ;;
-  *) echo "usage: craft/build.sh design|editor|image" >&2; exit 2 ;;
+  image-gpu) build_image_gpu ;;
+  *) echo "usage: craft/build.sh design|editor|image|image-gpu" >&2; exit 2 ;;
 esac

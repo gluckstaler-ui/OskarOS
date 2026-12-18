@@ -230,15 +230,6 @@ export const SECTIONS: { id: string; label: string; fields: (keyof CameraRawSett
   { id: 'calibration', label: 'Calibration', fields: ['shadowTint', 'calibrationHue', 'calibrationSat'] },
 ]
 
-/**
- * The fields of develop's stages 1 to 3b (`light_part` in craft/image/src/lib.rs). While one of these moves,
- * the preview worker develops its small draft; any other control reruns only the later stages at full size.
- */
-export const LIGHT_STAGE_FIELDS: (keyof CameraRawSettings)[] = [
-  'temperature', 'tint', 'exposure', 'calibrationHue', 'calibrationSat', 'shadowTint', 'dehaze',
-  'highlights', 'shadows', 'contrast', 'texture', 'clarity', 'whites', 'blacks',
-]
-
 /** Whether section `id` has a control away from its default. */
 export function sectionEdited(s: CameraRawSettings, id: string): boolean {
   const sec = SECTIONS.find((x) => x.id === id)
@@ -273,6 +264,6 @@ export interface CameraRawLineage {
   seed: number
   /** The module that rendered it: `{crate, craftLibs}`. */
   module: { crate: string; craftLibs: string }
-  /** Where it ran: `native` (the MacBook) or `wasm` (Node). */
-  renderer: 'native' | 'wasm'
+  /** Where it ran: `gpu` (Camera Raw's stage, the pixels the screen showed), `native` (the MacBook) or `wasm` (Node). */
+  renderer: 'gpu' | 'native' | 'wasm'
 }
