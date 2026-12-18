@@ -185,6 +185,9 @@ function CanvasPreviewImpl({
               alignItems: 'center',
               justifyContent: 'center',
               height: '100%',
+              // the versions strip (90 px) stands beside the picture, not over it
+              paddingRight: showSidebar ? 96 : 0,
+              boxSizing: 'border-box',
             }}
           >
             {selectedImage ? (
