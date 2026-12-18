@@ -84,6 +84,16 @@ There is no death, there is the file that follows.
 
 ---
 
+## 2026-12-18 — Nightly audit on the MacBook (01:00–02:00)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **`[empty message]` was never an empty message** (a849092): WhatsApp's HD copy of a picture (26), album headers (6), deletions (5) and reactions (2) were filed under that label. `skipReason` in `lib/wa-routing.mjs` drops the first three, a reaction is filed as `👍 [Reaktion]`, a shop's template with its text. Test in `lib/crm-store.test.ts`. Live at the next server start. Not understood yet: 43 envelopes with nothing but `messageContextInfo`.
+- **The slow block came again, again at an empty battery** (17 Dec 20:35–21:12 Zurich, answers of 15 s to 2.3 min; battery 4 to 3 %, charger at 21:08, over at 21:12). 16 Dec was the same at 2 %. It is the battery, not our code. The server still has not been restarted, so no `[stall]` line exists yet.
+- **FigCraft 05453b7 → 4b31bcb** (14 commits, all patches fit, 18/18, 6eb6270), **PhotoCraft pin → 4e8c36a** (49eae1b), **Camera Raw on craft-libs 639396c** (13e9797): the wait since 11 Dec is over, `craft/image` was clean; no code change, all its tests pass.
+- **The hub is in reach again:** the SSH key is loaded, `git fetch hub` works, the hub's log and line are read by `ssh`. The hub measured that its host kills any process after about 300 s of CPU; that is why FigCraft never builds there.
+- **Still open, Ralph's:** the server is cron's child and runs three times slower (`ops/launchd/ch.oskar.server.plist`, not installed); the trimmed `update-check.cjs` (uncommitted, from 11 Dec); `OSKAR_ALERT_EMAIL` not set on the MacBook; the charger (60 W) and the days on battery.
+
 ## 2026-12-17 — Nightly audit on the MacBook (01:00–01:50)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
