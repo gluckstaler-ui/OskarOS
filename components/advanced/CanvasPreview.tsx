@@ -154,7 +154,8 @@ function CanvasPreviewImpl({
     return chain.length > 1 ? chain : []
   }, [selectedImage, sourceImages, isLayoutMode])
 
-  const showSidebar = versionChain.length > 0
+  // not over the Layers tab's picture: it covered Download there
+  const showSidebar = versionChain.length > 0 && !(activeTab === 'layers' && imageOpsSplitView)
 
   return (
     <div
@@ -460,7 +461,7 @@ function CanvasPreviewImpl({
         )}
 
         {/* No-description placeholder */}
-        {!isLayoutMode && selectedImage && !hasDescription && !isVideo && (
+        {!isLayoutMode && selectedImage && !hasDescription && !isVideo && !imageOpsSplitView && (
           <div
             style={{
               position: 'absolute',

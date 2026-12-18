@@ -135,20 +135,20 @@ function parseSourceFiles(prompt: string): string[] {
 // BENTO TILE - Image with hover overlay for controls
 // ============================================================================
 /** A split picture's layer count, top left; a click lists the layers by name, and the last line opens them. */
-function LayerChip({ image, onOpen }: { image: SourceImage; onOpen?: () => void }) {
+function LayerChip({ image, onOpen, top = 6 }: { image: SourceImage; onOpen?: () => void; top?: number }) {
   const [open, setOpen] = useState(false)
   const names = image.nb3?.layerState?.length ? image.nb3.layerState.map((l) => l.name) : (image.nb3?.layers || []).map((_, i) => (i ? `Layer ${i + 1}` : 'Background'))
   const mono = 'var(--font-mono, "JetBrains Mono", monospace)'
   return (
     <>
       {open && (
-        <div onClick={(e) => { e.stopPropagation(); setOpen(false) }} style={{ position: 'absolute', inset: 0, zIndex: 3, padding: '28px 8px 8px', overflowY: 'auto', background: 'rgba(0,0,0,0.78)', color: '#fff', fontSize: 11, lineHeight: 1.5, cursor: 'default' }}>
+        <div onClick={(e) => { e.stopPropagation(); setOpen(false) }} style={{ position: 'absolute', inset: 0, zIndex: 3, padding: `${top + 24}px 8px 8px`, overflowY: 'auto', background: 'rgba(0,0,0,0.78)', color: '#fff', fontSize: 11, lineHeight: 1.5, cursor: 'default' }}>
           {[...names].reverse().map((n, i) => <div key={i} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n}</div>)}
           {onOpen && <button type="button" onClick={(e) => { e.stopPropagation(); onOpen() }} style={{ marginTop: 4, padding: 0, border: 'none', background: 'none', color: '#F97316', fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Open layers →</button>}
         </div>
       )}
       <button type="button" aria-label={`${names.length} layers`} title={open ? 'Close the list' : `${names.length} layers`} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}
-        style={{ position: 'absolute', top: 6, left: 6, zIndex: 4, height: 18, padding: '0 6px', borderRadius: 4, border: 'none', background: open ? '#F97316' : 'rgba(0,0,0,0.65)', color: '#fff', fontSize: 10, fontWeight: 700, fontFamily: mono, cursor: 'pointer', lineHeight: 1 }}>
+        style={{ position: 'absolute', top, left: 6, zIndex: 4, height: 18, padding: '0 6px', borderRadius: 4, border: 'none', background: open ? '#F97316' : 'rgba(0,0,0,0.65)', color: '#fff', fontSize: 10, fontWeight: 700, fontFamily: mono, cursor: 'pointer', lineHeight: 1 }}>
         {names.length} {open ? '▾' : '▸'}
       </button>
     </>
@@ -297,6 +297,8 @@ function BentoTile({
             }}
           />
         )}
+
+        {image.nb3?.layers?.length ? <LayerChip image={image} top={isHero ? 28 : 6} onOpen={onOpenAdvancedMode ? () => onOpenAdvancedMode({ tab: 'layers', image }) : undefined} /> : null}
 
         {/* HERO badge — always visible */}
         {isHero && (

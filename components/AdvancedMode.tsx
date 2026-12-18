@@ -1772,6 +1772,7 @@ export function AdvancedMode({
           overflow: 'hidden',
           display: 'grid',
           gridTemplateRows: '1fr 56px',
+          gridTemplateColumns: 'minmax(0, 1fr)', // the tab bar's width never widens the card: every preview was cut off at the right
           minHeight: 0,
         }}
       >
@@ -1787,10 +1788,14 @@ export function AdvancedMode({
             padding: '0 20px',
             gap: 12,
             gridRow: 2,
+            minWidth: 0,
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
           }}
         >
           <div
             style={{
+              flexShrink: 0,
               display: 'flex',
               alignItems: 'center',
               gap: 2,
@@ -1931,7 +1936,7 @@ export function AdvancedMode({
         {/* Canvas body — explicit gridRow: 1 (above the tab-bar footer). */}
         <div style={{ position: 'relative', overflow: 'hidden', minHeight: 0, gridRow: 1 }}>
           {/* Help text — floats on image, no background */}
-          {!isViewMode && (
+          {!isViewMode && !(isLayersMode && !layersApi.flat) && (
                 <div
                   style={{
                     position: 'absolute',
@@ -2102,13 +2107,13 @@ export function AdvancedMode({
           and on the video tabs (VideoWorkshop replaces both). */}
       {isLayersMode && sessionId && (
         <>
-          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '3 / span 2' : '5 / span 2', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0 }}>
+          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '3 / span 2' : '5 / span 3', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0, minWidth: 0 }}>
             <LayerStack api={layersApi} sessionId={sessionId} thumb={perTabState.layers.selectedImage?.path || null}
               onNameToPrompt={(name) => setLayerPrompt((p) => (p.trim() ? `${p.trimEnd()} ${name}` : name))}
               onPictureMade={(f) => setSelectWhenListed(f)}
               onLightAndColour={(i) => setLayerRaw({ i, file: layersApi.layers[i].file })} />
           </div>
-          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '5 / span 2' : '7 / span 4', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0 }}>
+          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '5 / span 2' : '8 / span 3', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0, minWidth: 0 }}>
             <LayerPrompt api={layersApi} prompt={layerPrompt} setPrompt={setLayerPrompt} onMade={(f) => setSelectWhenListed(f)} />
           </div>
         </>

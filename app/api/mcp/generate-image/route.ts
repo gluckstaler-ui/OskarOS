@@ -26,6 +26,7 @@ import { findPreset, getFlatPresetsForMode } from '@/lib/image-presets'
 import { lookByName } from '@/lib/craft/looks'
 import { internalHeaders } from '@/lib/auth'
 import { ownUrl } from '@/lib/own-url'
+import { longPost } from '@/lib/long-post'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -164,37 +165,32 @@ export async function POST(req: NextRequest) {
       type Made = { success?: boolean; filename?: string; path?: string; geminiText?: string | null; nb3?: Record<string, unknown>; createdFiles?: string[]; error?: string }
       let data: Made = {}
       for (const start = Date.now(); ;) {
-        let upstream: Response
+        let upstream: { ok: boolean; status: number; data: Made }
         try {
-          upstream = await fetch(`${baseUrl}/api/generate-image`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...internalHeaders() },
-            body: JSON.stringify({
-              sessionId: body.sessionId,
-              vibe: 'cd-direct',
-              purpose: slot,
-              prompt: body.prompt,
-              aspectRatio: ratio,
-              imageSize,
-              referenceImages,
-              background: body.background,
-              task: body.task,
-              thinkingLevel: body.thinkingLevel,
-              maskImage,
-              sourceFilenames: Array.isArray(body.refs) ? body.refs : [],
-              packPsd: body.packPsd,
-              defringe: body.defringe,
-              stateOf: body.state ? body.refs![0] : undefined,
-            }),
-            signal, // cancel_job propagates here
-          })
+          upstream = await longPost<Made>(`${baseUrl}/api/generate-image`, {
+            sessionId: body.sessionId,
+            vibe: 'cd-direct',
+            purpose: slot,
+            prompt: body.prompt,
+            aspectRatio: ratio,
+            imageSize,
+            referenceImages,
+            background: body.background,
+            task: body.task,
+            thinkingLevel: body.thinkingLevel,
+            maskImage,
+            sourceFilenames: Array.isArray(body.refs) ? body.refs : [],
+            packPsd: body.packPsd,
+            defringe: body.defringe,
+            stateOf: body.state ? body.refs![0] : undefined,
+          }, { headers: internalHeaders(), signal }) // cancel_job propagates here
         } catch (err) {
           return {
             ok: false as const,
             error: `Internal call to /api/generate-image failed: ${err instanceof Error ? err.message : String(err)}`,
           }
         }
-        data = (await upstream.json().catch(() => ({}))) as Made
+        data = upstream.data
         if (upstream.ok && data.success) break
         if (/stayed busy|HTTP 429/.test(data.error || '') && Date.now() - start < 600_000 && !signal.aborted) {
           await new Promise((r) => setTimeout(r, 20_000 + Math.random() * 20_000))

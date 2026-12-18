@@ -16,6 +16,7 @@ import { promisify } from 'util'
 import { enqueueBuild } from '@/lib/build-escrow'
 import { internalHeaders } from '@/lib/auth'
 import { ownUrl } from '@/lib/own-url'
+import { longPost } from '@/lib/long-post'
 import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 import { MAX_SECONDS, MAX_TOTAL_SECONDS, MIN_SECONDS } from '@/lib/omni-tasks'
 
@@ -75,16 +76,13 @@ export async function POST(req: NextRequest) {
     runner: async ({ signal }) => {
       let chain: string[] = [], made: { filename: string; interactionId: string; chain: string[]; estUsd: number; error?: string } | undefined, usd = 0
       for (let i = 0; i < parts.length; i++) {
-        const r = await fetch(`${ownUrl()}/api/generate-video`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', ...internalHeaders() }, signal,
-          body: JSON.stringify({
-            sessionId, prompt, kind: 'video', tab: 'video', resolution: b.resolution === '1080p' ? '1080p' : '720p', duration: parts[i], filename: b.name || undefined,
-            ...(i ? { continueFrom: made!.interactionId, chain } : { aspectRatio: ratio, first: url(b.first), last: url(b.last), ingredients: refs.map(url) }),
-            ...(parts.length > 1 ? { part: { index: i + 1, total: parts.length } } : {}),
-            recipe: { prompt, by: 'generate_video' },
-          }),
-        })
-        const d = await r.json().catch(() => ({}))
+        const r = await longPost<any>(`${ownUrl()}/api/generate-video`, {
+          sessionId, prompt, kind: 'video', tab: 'video', resolution: b.resolution === '1080p' ? '1080p' : '720p', duration: parts[i], filename: b.name || undefined,
+          ...(i ? { continueFrom: made!.interactionId, chain } : { aspectRatio: ratio, first: url(b.first), last: url(b.last), ingredients: refs.map(url) }),
+          ...(parts.length > 1 ? { part: { index: i + 1, total: parts.length } } : {}),
+          recipe: { prompt, by: 'generate_video' },
+        }, { headers: internalHeaders(), signal })
+        const d = r.data
         if (!r.ok || !d.filename) return { ok: false as const, error: d.error || `HTTP ${r.status}` }
         made = d; chain = d.chain; usd += d.estUsd || 0
       }

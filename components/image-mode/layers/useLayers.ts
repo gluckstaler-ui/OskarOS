@@ -125,6 +125,7 @@ export function useLayers(sessionId: string | null | undefined, image: SourceIma
   return {
     picture, flat, layers, size, picks, view, version, busy, error, setView,
     pick: (i, add) => setPicks((p) => {
+      if (!add && p.size === 1 && p.has(i)) return new Set() // a second click lets it go
       const n = new Set(add ? p : [])
       if (add && p.has(i)) n.delete(i); else n.add(i)
       return n

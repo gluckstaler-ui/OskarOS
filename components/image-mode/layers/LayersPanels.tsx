@@ -34,7 +34,7 @@ const checker: CSSProperties = {
 function Act({ label, on, title, onClick }: { label: string; on: boolean; title?: string; onClick: () => void }) {
   return (
     <button type="button" disabled={!on} title={title} onClick={onClick}
-      style={{ height: 24, padding: '0 10px', borderRadius: 12, border: '1px solid var(--border-card)', background: 'transparent', color: on ? 'var(--text-main)' : 'var(--text-dim)', opacity: on ? 1 : 0.45, fontSize: 11, fontWeight: 500, cursor: on ? 'pointer' : 'not-allowed', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+      style={{ height: 22, padding: '0 9px', borderRadius: 11, border: '1px solid var(--border-card)', background: 'transparent', color: on ? 'var(--text-main)' : 'var(--text-dim)', opacity: on ? 1 : 0.45, fontSize: 11, fontWeight: 500, cursor: on ? 'pointer' : 'not-allowed', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
       {label}
     </button>
   )
@@ -87,16 +87,17 @@ export function LayerStack({ api, sessionId, thumb, onNameToPrompt, onPictureMad
     )
   }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0 }}>
-      <div style={header}>Layers <NewTag /><small style={{ ...sub, letterSpacing: '0.04em' }}>{api.layers.length}{n ? ` · ${n} picked` : ''}</small></div>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 10px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
+      <div style={{ ...header, minHeight: 40, whiteSpace: 'nowrap' }}>Layers <NewTag /><small style={{ ...sub, letterSpacing: '0.04em' }}>{api.layers.length}{n ? ` · ${n} picked` : ''}</small></div>
+      {/* never squeezed away: on a narrow window the buttons below once took all the room and the list was gone */}
+      <div style={{ flex: '1 0 auto', padding: '0 10px' }}>
         {[...api.layers.keys()].reverse().map((i) => {
           const l = api.layers[i], picked = api.picks.has(i)
           const what = i === 0 ? 'background, filled in' : `${l.dx || l.dy ? 'moved · ' : ''}${l.opacity != null && l.opacity < 1 ? Math.round(l.opacity * 100) + ' % · ' : ''}clear`
           return (
-            <div key={`${l.file}-${i}`} data-layer={i} title="Click picks this layer · ⌘ or Shift-click adds one"
+            <div key={`${l.file}-${i}`} data-layer={i} title="Click picks this layer, a second click lets it go · ⌘ or Shift-click adds one"
               onClick={(e) => api.pick(i, e.metaKey || e.ctrlKey || e.shiftKey)}
-              style={{ display: 'grid', gridTemplateColumns: '24px 36px 1fr auto', alignItems: 'center', gap: 8, padding: '4px 6px', borderRadius: 6, cursor: 'pointer', marginBottom: 2, background: picked ? `${LAYERS_ACCENT}1f` : 'transparent', outline: picked ? `1px solid ${LAYERS_ACCENT}` : 'none', opacity: l.hidden ? 0.5 : 1 }}>
+              style={{ display: 'grid', gridTemplateColumns: '18px 36px minmax(0, 1fr) auto', alignItems: 'center', gap: 8, padding: '4px 6px', borderRadius: 6, cursor: 'pointer', marginBottom: 2, background: picked ? `${LAYERS_ACCENT}1f` : 'transparent', outline: picked ? `1px solid ${LAYERS_ACCENT}` : 'none', opacity: l.hidden ? 0.5 : 1 }}>
               <button type="button" aria-label={l.hidden ? `Switch ${l.name} on` : `Switch ${l.name} off`} title={l.hidden ? 'Switch on' : 'Switch off'}
                 onClick={(e) => { e.stopPropagation(); api.toggleEye(i) }}
                 style={{ background: 'none', border: 'none', color: l.hidden ? 'var(--text-dim)' : 'var(--text-main)', cursor: 'pointer', padding: 0, display: 'flex' }}>
@@ -112,14 +113,15 @@ export function LayerStack({ api, sessionId, thumb, onNameToPrompt, onPictureMad
                   onBlur={(e) => { api.rename(i, e.currentTarget.value); setRenaming(null) }}
                   style={{ fontSize: 12, padding: '2px 4px', background: 'var(--bg-input, #18181b)', color: 'var(--text-main)', border: `1px solid ${LAYERS_ACCENT}`, borderRadius: 3, minWidth: 0 }} />
               ) : (
-                <span style={{ fontSize: 12, color: 'var(--text-main)', minWidth: 0, lineHeight: 1.25 }}>
-                  <span title="Click the name to write it into the prompt · double-click renames" style={{ cursor: 'text' }}
+                <span style={{ fontSize: 12, color: 'var(--text-main)', minWidth: 0, lineHeight: 1.25, overflow: 'hidden' }}>
+                  <span title={`${l.name} — click writes the name into the prompt · double-click renames`} style={{ cursor: 'text', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
                     onClick={(e) => { e.stopPropagation(); onNameToPrompt(l.name) }}
                     onDoubleClick={(e) => { e.stopPropagation(); setRenaming(i) }}>{l.name}</span>
-                  <small style={{ display: 'block', fontSize: 10, color: 'var(--text-dim)' }}>{what}</small>
+                  <small style={{ display: 'block', fontSize: 10, color: 'var(--text-dim)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{what}</small>
                 </span>
               )}
-              <span style={{ display: 'flex', gap: 2 }}>
+              {/* the order of the picked one: on every row the arrows took the names' room */}
+              <span style={{ display: picked ? 'flex' : 'none', gap: 2 }}>
                 <button type="button" title="Bring forward" aria-label={`Bring ${l.name} forward`} disabled={i === api.layers.length - 1} onClick={(e) => { e.stopPropagation(); api.reorder(i, 1) }} style={arrowBtn(i === api.layers.length - 1)}>↑</button>
                 <button type="button" title="Send back" aria-label={`Send ${l.name} back`} disabled={i === 0} onClick={(e) => { e.stopPropagation(); api.reorder(i, -1) }} style={arrowBtn(i === 0)}>↓</button>
               </span>
@@ -319,7 +321,7 @@ export function LayerPrompt({ api, prompt, setPrompt, onMade }: {
 
   const pill = (label: string, on: boolean, active: boolean, onClick: () => void, title?: string): ReactNode => (
     <button key={label} type="button" disabled={!on} title={title} onClick={onClick}
-      style={{ height: 24, padding: '0 11px', borderRadius: 12, border: `1px solid ${active ? LAYERS_ACCENT : 'var(--border-card)'}`, background: active ? `${LAYERS_ACCENT}20` : 'transparent', color: active ? LAYERS_ACCENT : 'var(--text-muted)', fontWeight: active ? 700 : 500, fontSize: 11, cursor: on ? 'pointer' : 'not-allowed', opacity: on ? 1 : 0.35, whiteSpace: 'nowrap', fontFamily: 'inherit' }}>
+      style={{ height: 22, padding: '0 10px', borderRadius: 11, border: `1px solid ${active ? LAYERS_ACCENT : 'var(--border-card)'}`, background: active ? `${LAYERS_ACCENT}20` : 'transparent', color: active ? LAYERS_ACCENT : 'var(--text-muted)', fontWeight: active ? 700 : 500, fontSize: 11, cursor: on ? 'pointer' : 'not-allowed', opacity: on ? 1 : 0.35, whiteSpace: 'nowrap', fontFamily: 'inherit' }}>
       {label}
     </button>
   )
@@ -328,31 +330,32 @@ export function LayerPrompt({ api, prompt, setPrompt, onMade }: {
   )
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0 }}>
-      <div style={header}>Layer prompt</div>
-      <div style={{ padding: '0 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, rowGap: 6 }}>
-        {pill('Decompose Scene', !!api.picture && !api.busy, mode === 'split', () => { setMode('split'); if (!prompt.trim()) setPrompt('Layers: ') }, 'Split the picture: name the things that should get their own layer')}
-        {pill('Generate Layers', !api.busy, mode === 'generate', () => setMode('generate'), 'A new layered scene from text, each thing on its own layer')}
-        <span style={{ ...sub, paddingLeft: 8 }}>With the pick:</span>
-        {PICK_PRESETS.map((p) => pill(p.label, layered && n > 0 && (!p.one || n === 1) && !api.busy, false, () => { setMode('edit'); setPrompt(p.start) }))}
-        {pill('Split further', layered && n === 1 && !api.busy, mode === 'further', () => { setMode('further'); setPrompt('') }, 'The picked layer into several: name the things that should get their own')}
-        <span style={{ ...sub, paddingLeft: 8 }}>Picture:</span>
-        {pill('Cut one more out', layered && n <= 1 && !api.busy, mode === 'cut', () => { setMode('cut'); setPrompt('') }, 'One thing out of the background (or the picked layer) as its own layer; what was behind it is filled in')}
-        {pill('Add a thing', layered && !api.busy, mode === 'add', () => { setMode('add'); setPrompt('') }, 'Something new, as its own layer, where it belongs')}
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0, overflowY: 'auto' }}>
+      <div style={{ ...header, minHeight: 40 }}>Layer prompt</div>
+      <div style={{ padding: '0 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, rowGap: 5 }}>
+        {!(layered && n > 0) && pill('Decompose Scene', !!api.picture && !api.busy, mode === 'split', () => { setMode('split'); if (!prompt.trim()) setPrompt('Layers: ') }, 'Split the picture: name the things that should get their own layer')}
+        {!(layered && n > 0) && pill('Generate Layers', !api.busy, mode === 'generate', () => setMode('generate'), 'A new layered scene from text, each thing on its own layer')}
+        {/* only what can be done now: greyed-out pills pushed the text field out of a narrow window */}
+        {layered && n > 0 && <span style={{ ...sub, paddingLeft: 8 }}>With the pick:</span>}
+        {layered && n > 0 && PICK_PRESETS.filter((p) => !p.one || n === 1).map((p) => pill(p.label, !api.busy, false, () => { setMode('edit'); setPrompt(p.start) }))}
+        {layered && n === 1 && pill('Split further', !api.busy, mode === 'further', () => { setMode('further'); setPrompt('') }, 'The picked layer into several: name the things that should get their own')}
+        {layered && <span style={{ ...sub, paddingLeft: 8 }}>Picture:</span>}
+        {layered && n <= 1 && pill('Cut one more out', !api.busy, mode === 'cut', () => { setMode('cut'); setPrompt('') }, 'One thing out of the background (or the picked layer) as its own layer; what was behind it is filled in')}
+        {layered && pill('Add a thing', !api.busy, mode === 'add', () => { setMode('add'); setPrompt('') }, 'Something new, as its own layer, where it belongs')}
       </div>
       <div style={{ padding: '8px 16px 0', display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-dim)' }}>
         RES {opt('1K', size === '1K', () => setSize('1K'))}{opt('2K', size === '2K', () => setSize('2K'))}
         {mode === 'split' && (<><span style={{ paddingLeft: 8 }}>SPLIT</span>{opt('By object', prompt !== BY_DEPTH, () => setPrompt('Layers: '))}{opt('By depth', prompt === BY_DEPTH, () => setPrompt(BY_DEPTH))}</>)}
         {mode === 'generate' && (<><span style={{ paddingLeft: 8 }}>RATIO</span>{['16:9', '3:2', '1:1', '9:16'].map((r) => opt(r, ratio === r, () => setRatio(r)))}</>)}
       </div>
-      <div style={{ padding: '8px 16px 0', fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-        Sends: <b style={{ color: 'var(--text-main)' }}>{sends}</b><br />Comes back: <b style={{ color: 'var(--text-main)' }}>{back}</b>
-      </div>
       <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="Layer prompt"
         placeholder={mode === 'split' ? 'Name the things that should get their own layer…' : mode === 'generate' ? 'Describe the scene and name its layers, back to front…' : mode === 'add' ? 'What to add, and where…' : mode === 'further' ? 'Name the things that should get their own layer…' : mode === 'cut' ? 'The one thing to cut out, e.g. the bee on the left blossom…' : 'Pick layers, then say what should change. Click a layer\'s name to write it here.'}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void go() }}
-        style={{ flex: 1, minHeight: 60, margin: '8px 16px 0', padding: 10, borderRadius: 8, border: '1px solid var(--border-card)', background: 'var(--bg-input, transparent)', color: 'var(--text-main)', fontSize: 12, fontFamily: 'inherit', resize: 'none' }} />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px 12px', flexShrink: 0 }}>
+        style={{ flex: '1 0 60px', minHeight: 60, margin: '8px 16px 0', padding: 10, borderRadius: 8, border: '1px solid var(--border-card)', background: 'var(--bg-input, transparent)', color: 'var(--text-main)', fontSize: 12, fontFamily: 'inherit', resize: 'none' }} />
+      <div style={{ padding: '8px 16px 0', fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+        Sends: <b style={{ color: 'var(--text-main)' }}>{sends}</b><br />Comes back: <b style={{ color: 'var(--text-main)' }}>{back}</b>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px 12px', flexShrink: 0, position: 'sticky', bottom: 0, background: 'var(--bg-card)' }}>
         <span style={{ fontSize: 11, color: api.error ? '#f87171' : 'var(--text-dim)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={api.error || api.busy || ''}>{api.error || api.busy || ''}</span>
         <button type="button" onClick={() => void go()} disabled={!can}
           style={{ height: 32, padding: '0 18px', borderRadius: 8, border: 'none', background: can ? LAYERS_ACCENT : 'var(--border-card)', color: can ? '#fff' : 'var(--text-dim)', fontWeight: 700, fontSize: 12, letterSpacing: '0.04em', cursor: can ? 'pointer' : 'not-allowed', fontFamily: 'inherit' }}>
