@@ -147,9 +147,11 @@ export async function openDoc(dir: string, picture: string, entry: ImagesMdEntry
 /** A flat picture becomes a layered one, under a name of its own, with the first change that works (`save`). */
 async function layered(doc: Doc): Promise<Doc> {
   if (doc.rec) return doc
-  let picture = `${folderOf(doc.picture)}${stemOf(doc.picture)}-edit.png`
-  for (let n = 2; existsSync(join(doc.dir, picture)); n++) picture = `${folderOf(doc.picture)}${stemOf(doc.picture)}-edit-${n}.png`
-  const from = doc.picture, all = await readLineage(doc.sessionId), src = join(doc.dir, from), m = await sharp(src).metadata()
+  const from = doc.picture, all = await readLineage(doc.sessionId), names = new Set(all.map((r) => r.resultImage))
+  let picture = `${folderOf(from)}${stemOf(from)}-edit.png`
+  // a name that was never used: the history of a deleted picture stays in LINEAGE.json
+  for (let n = 2; existsSync(join(doc.dir, picture)) || names.has(picture); n++) picture = `${folderOf(from)}${stemOf(from)}-edit-${n}.png`
+  const src = join(doc.dir, from), m = await sharp(src).metadata()
   const next: Doc = { ...doc, picture, layers: [], records: [], rec: null }
   let l: LayerState
   if ((m.orientation || 1) === 1 && m.space === 'srgb' && !m.hasAlpha && /^(jpeg|png|webp)$/.test(m.format || '')) {

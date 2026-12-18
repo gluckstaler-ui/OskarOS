@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { readFile, writeFile, unlink, readdir } from 'fs/promises'
+import { readFile, writeFile, unlink, readdir, rm } from 'fs/promises'
 import path from 'path'
 import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 import { readLineage } from '@/lib/lineage-store'
@@ -191,6 +191,9 @@ export async function POST(req: NextRequest) {
     const pages = (await Promise.all(htmlFiles.map((f) => readFile(path.join(sessionPath, f), 'utf-8').catch(() => '')))).join('\n')
     let layersDeleted = 0
     for (const f of parts) if (!pages.includes(f)) { try { await unlink(resolveSessionFile(sessionId, f)!); layersDeleted++ } catch { /* gone already */ } }
+    // its folder too, with the small pictures of its history, unless a page or another picture still uses a layer of it
+    const folder = `${path.dirname(filename) === '.' ? '' : path.dirname(filename) + '/'}.layers/${path.basename(stem)}`, at = layered ? resolveSessionFile(sessionId, folder) : null
+    if (at && !pages.includes(`${folder}/`) && ![...others].some((f) => f?.startsWith(`${folder}/`))) await rm(at, { recursive: true, force: true })
 
     return NextResponse.json({
       success: true,
