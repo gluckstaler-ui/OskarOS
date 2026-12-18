@@ -20,7 +20,7 @@ async function picture(key, url) {
     ctx.drawImage(bmp, 0, 0)
     bmp.close()
     const data = ctx.getImageData(0, 0, w, h).data
-    return { w, h, data, pic: new Picture(new Uint8Array(data.buffer), w, h), sel: null }
+    return { w, h, data, whole: ctx.canvas, pic: new Picture(new Uint8Array(data.buffer), w, h), sel: null }
   })()
   open.set(key, p)
   p.catch(() => open.delete(key))
@@ -75,6 +75,16 @@ function boxed(p) {
   for (let y = 0; y < h; y++) mask.set(p.sel.subarray((y + y0) * p.w + x0, (y + y0) * p.w + x0 + w), y * w)
   return { x: x0, y: y0, w, h, mask }
 }
+/** The pixels inside a mask, on a clear ground. */
+function cutOut(p, r) {
+  const out = new Uint8ClampedArray(r.w * r.h * 4)
+  each(p, r, (i, o) => {
+    const a = r.mask[i]
+    if (!a) return
+    out[i * 4] = p.data[o * 4]; out[i * 4 + 1] = p.data[o * 4 + 1]; out[i * 4 + 2] = p.data[o * 4 + 2]; out[i * 4 + 3] = (p.data[o * 4 + 3] * a) / 255
+  })
+  return new ImageData(out, r.w, r.h)
+}
 /** A drawn line, filled. */
 function filled(pts, p) {
   const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), x = Math.max(0, Math.floor(Math.min(...xs))), y = Math.max(0, Math.floor(Math.min(...ys)))
@@ -123,13 +133,15 @@ async function answer(m) {
     case 'lift': {
       const r = m.name ? found.get(m.name) : boxed(p)
       if (!r) return { id: m.id, none: true }
-      const out = new Uint8ClampedArray(r.w * r.h * 4)
-      each(p, r, (i, o) => {
-        const a = r.mask[i]
-        if (!a) return
-        out[i * 4] = p.data[o * 4]; out[i * 4 + 1] = p.data[o * 4 + 1]; out[i * 4 + 2] = p.data[o * 4 + 2]; out[i * 4 + 3] = (p.data[o * 4 + 3] * a) / 255
-      })
-      return { id: m.id, x: r.x / p.w, y: r.y / p.h, w: r.w / p.w, h: r.h / p.h, bmp: await createImageBitmap(new ImageData(out, r.w, r.h)) }
+      return { id: m.id, x: r.x / p.w, y: r.y / p.h, w: r.w / p.w, h: r.h / p.h, bmp: await createImageBitmap(cutOut(p, r)) }
+    }
+    // a small picture of it for the list: cut out where its outline is known, else its part of the picture
+    case 'thumb': {
+      const r = m.name ? found.get(m.name) : null, b = r || { x: Math.round(m.box[0] * p.w), y: Math.round(m.box[1] * p.h), w: Math.max(1, Math.round((m.box[2] - m.box[0]) * p.w)), h: Math.max(1, Math.round((m.box[3] - m.box[1]) * p.h)) }
+      const k = Math.min(1, 132 / Math.max(b.w, b.h)), c = new OffscreenCanvas(Math.max(1, Math.round(b.w * k)), Math.max(1, Math.round(b.h * k))), ctx = c.getContext('2d')
+      ctx.imageSmoothingQuality = 'high'
+      if (r) { const bmp = await createImageBitmap(cutOut(p, r)); ctx.drawImage(bmp, 0, 0, c.width, c.height); bmp.close() } else ctx.drawImage(p.whole, b.x, b.y, b.w, b.h, 0, 0, c.width, c.height)
+      return { id: m.id, blob: await c.convertToBlob({ type: 'image/webp', quality: 0.9 }) }
     }
     default: throw new Error(`unknown: ${m.do}`)
   }

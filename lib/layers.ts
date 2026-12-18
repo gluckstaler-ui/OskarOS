@@ -15,7 +15,7 @@
  * Every action is one image-op (`layers`), so the editor in IMAGE and the agents' image_ops do the same thing. Layers
  * are named by `id` (or by name, or by place from the bottom). What the model does to layers: lib/layer-edits.ts.
  */
-import { copyFile, mkdir, readFile, rename, stat, writeFile } from 'fs/promises'
+import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import sharp from 'sharp'
@@ -41,6 +41,10 @@ export type LayersAction =
   | { action: 'group'; layers: LayerRef[]; name?: string }
   /** A picture of the session as a new layer, in the middle, no larger than the frame. */
   | { action: 'image'; file: string }
+  /** Another picture in the place of a layer: in its box, in its own proportions. */
+  | { action: 'replace'; layer: LayerRef; file: string }
+  /** A layer with more pixels in the same box, drawn finer by Nano Banana 3: for one that was made larger. */
+  | { action: 'upscale'; layer: LayerRef; size?: '2K' | '4K' }
   | { action: 'extract'; layers: LayerRef[]; outputName?: string }
   | { action: 'flatten'; outputName?: string }
   | { action: 'psd' }
@@ -209,8 +213,17 @@ export async function pixelsOf(doc: Doc, l: LayerState): Promise<Pixels> {
   const w = l.width!, h = l.height!, same = info.width === w && info.height === h
   const rgba = same ? data : l.svg && !l.mask ? await renderSvg(await readFile(join(doc.dir, l.svg), 'utf8'), w, h)
     : await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).resize(w, h, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer()
-  const p: Pixels = { rgba, left: l.left!, top: l.top!, width: w, height: h }
+  const p: Pixels = { rgba: l.feather ? await feathered(rgba, w, h, l.feather) : rgba, left: l.left!, top: l.top!, width: w, height: h }
   return l.angle || l.flipX || l.flipY ? turned(p, l.angle || 0, !!l.flipX, !!l.flipY) : p
+}
+
+/** Its edge fades out inwards over `by` pixels (as the editor shows it: a blur of what is solid, its inner half). */
+async function feathered(rgba: Buffer, w: number, h: number, by: number): Promise<Buffer> {
+  const s = Math.max(0.5, by / 2), m = Math.ceil(s * 3), W = w + 2 * m, a = Buffer.alloc(W * (h + 2 * m)), out = Buffer.from(rgba)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[(y + m) * W + x + m] = rgba[(y * w + x) * 4 + 3]
+  const soft = await sharp(a, { raw: { width: W, height: h + 2 * m, channels: 1 } }).blur(s).extractChannel(0).raw().toBuffer()
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4 + 3; out[o] = Math.round((out[o] * Math.max(0, soft[(y + m) * W + x + m] * 2 - 255)) / 255) }
+  return out
 }
 
 /** Mirrored and turned about the middle; the box becomes the one around it. */
@@ -277,7 +290,7 @@ export async function store(doc: Doc, l: LayerState | Omit<LayerState, 'file'>, 
   await writeFile(join(doc.dir, file), await png(p).toBuffer(), { flag: 'wx' })
   const out: LayerState = { ...l, file, left: p.left, top: p.top, width: p.width, height: p.height }
   // its new pixels are as it lay in the picture: mask, mirror and turn are in them
-  delete out.web; delete out.svg; delete out.mask; delete out.angle; delete out.flipX; delete out.flipY
+  delete out.web; delete out.svg; delete out.mask; delete out.feather; delete out.angle; delete out.flipX; delete out.flipY
   if (out.kind === 'vector') delete out.kind
   return out
 }
@@ -322,7 +335,7 @@ function queuePsd(doc: Doc, layers: LayerState[]) {
       for (const l of layers.filter((x) => x.parent === parent)) {
         const common = { id: Number(l.id) || undefined, name: l.name, opacity: Math.round(255 * (l.opacity ?? 1)), visible: !l.hidden, blendMode: l.blend }
         if (l.kind === 'group') { entries.push({ kind: 'group', ...common }); await add(l.id); entries.push({ kind: 'end' }) }
-        else entries.push({ kind: 'layer', ...common, ...px.get(l.id!)!, ...(l.svg && !l.mask ? { svg: turnedSvg(await readFile(join(doc.dir, l.svg), 'utf8'), l, px.get(l.id!)!) } : {}) })
+        else entries.push({ kind: 'layer', ...common, ...px.get(l.id!)!, ...(l.svg && !l.mask && !l.feather ? { svg: turnedSvg(await readFile(join(doc.dir, l.svg), 'utf8'), l, px.get(l.id!)!) } : {}) })
       }
     }
     await add(undefined)
@@ -423,7 +436,7 @@ async function storeSvg(doc: Doc, l: LayerState | Omit<LayerState, 'file'>, svg:
   const file = `${folder}/${l.id}-${n}.png`, out = file.replace(/png$/, 'svg')
   await writeFile(join(doc.dir, out), svg)
   await writeFile(join(doc.dir, file), await png({ rgba: await renderSvg(svg, box.width, box.height), width: box.width, height: box.height }).toBuffer())
-  return { ...l, kind: 'vector', file, svg: out, left: box.left, top: box.top, width: box.width, height: box.height, web: undefined, mask: undefined, angle: undefined, flipX: undefined, flipY: undefined }
+  return { ...l, kind: 'vector', file, svg: out, left: box.left, top: box.top, width: box.width, height: box.height, web: undefined, mask: undefined, feather: undefined, angle: undefined, flipX: undefined, flipY: undefined }
 }
 
 /** The Photoshop file was saved outside Oskar: what was done there becomes a version. */
@@ -529,7 +542,7 @@ export async function askJson<T>(parts: any[], quick = false, again = 2): Promis
 
 // ── the actions ─────────────────────────────────────────────────────────────
 
-const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'vector', 'develop', 'mask', 'split', 'cut', 'add', 'change', 'fit', 'shot', 'light', 'frame', 'set', 'name'])
+const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'replace', 'upscale', 'vector', 'develop', 'mask', 'split', 'cut', 'add', 'change', 'fit', 'shot', 'light', 'frame', 'set', 'name'])
 
 /** The last step of each picture: the next one begins when it has ended, whoever asks (the editor, another tab, CD). */
 const steps: Map<string, Promise<unknown>> = ((globalThis as any).__oskarLayerSteps ??= new Map())
@@ -613,6 +626,40 @@ async function step(dir: string, picture: string, a: LayersAction, entry: Images
       return done()
     }
 
+    case 'replace': {
+      const l = find(doc, a.layer), file = resolveInside(doc.dir, a.file)
+      if (l.kind === 'group') throw new Error('pick the layer in the group that should be replaced')
+      if (!file || !existsSync(file)) throw new Error(`no such picture: ${a.file}`)
+      const { data, info } = await sharp(file, /\.svg$/i.test(a.file) ? { density: 300 } : {}).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+      const made = await store(doc, { id: l.id!, name: clip(stemOf(a.file), 40), parent: l.parent, opacity: l.opacity, blend: l.blend, hidden: l.hidden }, { rgba: data, left: 0, top: 0, width: info.width, height: info.height })
+      // all its pixels stay in the file; the box is as large as fits into the old one
+      const k = Math.min(l.width! / info.width, l.height! / info.height), w = info.width * k, h = info.height * k
+      const at = { left: Math.round(l.left! + (l.width! - w) / 2 + made.left! * k), top: Math.round(l.top! + (l.height! - h) / 2 + made.top! * k), width: Math.max(1, Math.round(made.width! * k)), height: Math.max(1, Math.round(made.height! * k)) }
+      await save(doc, doc.layers.map((x) => (x.id === l.id ? { ...made, ...at } : x)), `Replaced: ${l.name} by ${made.name}`)
+      touched = [l.id!]
+      return done()
+    }
+
+    case 'upscale': {
+      const l = find(doc, a.layer)
+      if (l.kind === 'group' || l.svg) throw new Error(l.svg ? `"${l.name}" is a drawing: it is sharp at any size` : 'pick a layer in the group')
+      const { upscaleWithModel } = await import('./nb3-actions'), folder = storeOf(doc.picture), src = sharp(join(doc.dir, l.file)).toColourspace('srgb').ensureAlpha()
+      const { data, info } = await src.raw().toBuffer({ resolveWithObject: true }), solid = isOpaque(data), stem = join(doc.dir, `${folder}/up-${newGenerationId()}`)
+      await png({ rgba: data, width: info.width, height: info.height }).flatten({ background: '#808080' }).toFile(`${stem}-in.png`)
+      const size = a.size || (Math.max(info.width, info.height) >= 1900 ? '4K' : '2K'), up = await upscaleWithModel(`${stem}-in.png`, `${stem}-out`, size), m = await sharp(up.file).metadata()
+      const w = m.width!, h = Math.round((w * info.height) / info.width), rgb = await sharp(up.file).removeAlpha().resize(w, h, { fit: 'fill' }).raw().toBuffer()
+      const alpha = solid ? null : await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).extractChannel(3).resize(w, h, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer(), rgba = Buffer.alloc(w * h * 4)
+      for (let i = 0; i < w * h; i++) { rgba[i * 4] = rgb[i * 3]; rgba[i * 4 + 1] = rgb[i * 3 + 1]; rgba[i * 4 + 2] = rgb[i * 3 + 2]; rgba[i * 4 + 3] = alpha ? alpha[i] : 255 }
+      await Promise.all([unlink(`${stem}-in.png`), unlink(up.file)].map((x) => x.catch(() => {})))
+      let n = 1
+      while (existsSync(join(doc.dir, `${folder}/${l.id}-${n}.png`))) n++
+      const file = `${folder}/${l.id}-${n}.png`
+      await writeFile(join(doc.dir, file), await png({ rgba, width: w, height: h }).toBuffer(), { flag: 'wx' })
+      await save(doc, doc.layers.map((x) => (x.id === l.id ? { ...x, file, web: undefined } : x)), `Finer: ${l.name}, ${w} × ${h}`)
+      touched = [l.id!]
+      return done()
+    }
+
     case 'extract': {
       const picked = a.layers.map((r) => find(doc, r)), ids = new Set(picked.flatMap((l) => within(doc.layers, l.id!).map((x) => x.id!)))
       const names = picked.map((l) => l.name)
@@ -639,7 +686,7 @@ async function step(dir: string, picture: string, a: LayersAction, entry: Images
       let n = 0
       for (const [i, l] of layers.entries()) {
         if (l.kind === 'group') continue
-        const drawn = l.svg && !l.mask, file = `${out}/${String(++n).padStart(2, '0')}-${slug(l.name)}.${drawn ? 'svg' : 'webp'}`
+        const drawn = l.svg && !l.mask && !l.feather, file = `${out}/${String(++n).padStart(2, '0')}-${slug(l.name)}.${drawn ? 'svg' : 'webp'}`
         const p = await pixelsOf(doc, l)
         if (drawn) await writeFile(join(doc.dir, file), turnedSvg(await readFile(join(doc.dir, l.svg!), 'utf8'), l, p))
         else await png(p).webp({ quality: 88, alphaQuality: 95 }).toFile(join(doc.dir, file))

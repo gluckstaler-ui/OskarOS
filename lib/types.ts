@@ -37,6 +37,8 @@ export interface LayerState {
   flipY?: boolean
   /** What shows of it: a PNG as large as `file`, its alpha the layer's mask (painted with the eraser). */
   mask?: string
+  /** Its edge fades out over this many pixels of the picture, inwards. */
+  feather?: number
   /** The group it lies in. */
   parent?: string
   svg?: string

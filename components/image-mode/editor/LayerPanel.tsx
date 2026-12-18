@@ -1,41 +1,53 @@
 'use client'
 
 /**
- * The LAYERS card, in the place of ASSETS while a picture is edited: blend and opacity on top, the stack with its groups,
- * the actions at the foot. One selection with the picture: what is picked or pointed at here is picked or pointed at
- * there. Dragging moves one layer or all picked ones, between others or into a group.
+ * The LAYERS card, in the place of ASSETS while a picture is edited. Three parts, each there when it is of use:
+ *   the STACK     every layer with a large picture of it, its name and its size; groups, eye, lock; dragged into order
+ *   FOUND         what is in the picture, or in the picked ground, that is no layer yet: a cut-out of each thing, one click
+ *                 makes it a layer, several are ticked and split off together
+ *   the INSPECTOR the picked layer: its own prompt, what can be done with it, its order, place, size, blend, opacity, edge
+ * One selection with the picture: what is picked or pointed at here is picked or pointed at there.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Feather, type FeatherName } from '@/components/Feather'
+import { Colour } from './Colour'
 import type { LayerState } from '@/lib/types'
-import { blockOf, isIn, movedTo, roots, rowsOf, seen } from './geometry'
+import { blockOf, isIn, leaves, movedTo, roots, rowsOf, seen, around } from './geometry'
 import type { MenuItem } from './Menu'
 import type { Look, Thing } from './usePicture'
 
 const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'hard-light', 'darken', 'lighten', 'color-dodge', 'color-burn', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']
 const said = (b: string) => b.replace('-', ' ').replace(/^./, (c) => c.toUpperCase())
+export type Align = 'left' | 'middle' | 'right' | 'top' | 'centre' | 'bottom'
 
 export interface LayerPanelProps {
   layers: LayerState[]
+  /** No layers yet: the picture itself is the only one. */
   flat: boolean
+  W: number
+  H: number
   picks: string[]
   pick: (ids: string[]) => void
   hover: string | null
   setHover: (id: string | null) => void
   url: (file: string) => string
   arrange: (fn: (ls: LayerState[]) => LayerState[], note: string, wait?: number) => void
-  /** The list of what is in a layer, to split it by: open for this layer. */
+  /** The layer whose things are listed (the ground, or the one that is being split), and what was found in it. */
+  within: LayerState | null
+  look: Look
+  heldThing: string | null
+  hoverThing: string | null
+  onThing: (t: Thing | null) => void
+  holdThing: (t: Thing) => void
+  onSplit: (l: LayerState, things: Thing[]) => void
   splitting: string | null
   setSplitting: (id: string | null) => void
-  look: Look
-  onThing: (t: Thing | null) => void
-  onSplit: (l: LayerState, things: Thing[]) => void
-  onVector: (l: LayerState) => void
-  onRaw: (l: LayerState) => void
-  onAdd: (e: React.MouseEvent) => void
-  onGroup: () => void
-  onDuplicate: () => void
-  onDelete: () => void
+  busyAt: (t: Thing) => boolean
+  /** How many pixels a layer's file has, when it is known: its scale says whether it was made larger than it is. */
+  natural: (l: LayerState) => { w: number; h: number } | undefined
+  prompt: (l: LayerState, text: string) => void
+  recolour: (l: LayerState, colour: string) => void
+  doing: { fit: (l: LayerState) => void; vector: (l: LayerState) => void; raw: (l: LayerState) => void; erase: () => void; replace: (l: LayerState) => void; upscale: (l: LayerState) => void; order: (to: 'up' | 'down' | 'top' | 'bottom') => void; align: (to: Align) => void; flip: (k: 'flipX' | 'flipY') => void; merge: () => void; ungroup: () => void; group: () => void; duplicate: () => void; remove: () => void; add: (e: React.MouseEvent) => void; download: (e: React.MouseEvent) => void }
   menu: (e: React.MouseEvent, items: MenuItem[]) => void
   itemsFor: (id: string) => MenuItem[]
   renaming: string | null
@@ -43,16 +55,17 @@ export interface LayerPanelProps {
   onAssets?: () => void
 }
 
+const Ic = ({ icon, title, onClick, off, on, size = 14, turn }: { icon: FeatherName; title: string; onClick: (e: React.MouseEvent) => void; off?: boolean; on?: boolean; size?: number; turn?: number }) => <button className={`pe-ic${on ? ' on' : ''}`} onClick={onClick} disabled={off} title={title} aria-label={title}><span style={turn ? { display: 'inline-flex', transform: `rotate(${turn}deg)` } : { display: 'inline-flex' }}><Feather name={icon} size={size} /></span></button>
+
 export function LayerPanel(p: LayerPanelProps) {
-  const { layers, picks, pick, arrange, url } = p
+  const { layers, picks, pick, arrange, url, doing } = p
   const [closed, setClosed] = useState<Set<string>>(new Set())
   const [drag, setDrag] = useState<{ ids: string[]; y: number; over?: string; where?: 'above' | 'below' | 'in' } | null>(null)
   const [wanted, setWanted] = useState<Set<string>>(new Set())
   const list = useRef<HTMLDivElement | null>(null), anchor = useRef<string | null>(null), press = useRef<{ id: string; x: number; y: number; was: boolean } | null>(null), eyes = useRef<boolean | null>(null)
   const rows = rowsOf(layers, closed), chosen = layers.filter((l) => picks.includes(l.id!)), one = chosen.length === 1 ? chosen[0] : null
-  const pixels = one && one.kind !== 'group' ? one : null
   const set = (ids: string[], patch: Partial<LayerState>, note: string, wait?: number) => arrange((ls) => ls.map((l) => (ids.includes(l.id!) ? { ...l, ...patch } : l)), note, wait)
-  useEffect(() => { setWanted(new Set()) }, [p.splitting])
+  useEffect(() => { setWanted(new Set()) }, [p.within?.file])
   // picked in the picture: its row comes into view, its groups open
   useEffect(() => {
     if (!picks.length) return
@@ -113,93 +126,143 @@ export function LayerPanel(p: LayerPanelProps) {
     window.addEventListener('pointerup', end)
   }
 
-  const opacity = chosen.length ? Math.round((chosen[0].opacity ?? 1) * 100) : 100, ids = chosen.map((l) => l.id!)
-  const setOpacity = (v: number) => { const o = Math.max(0, Math.min(100, Math.round(v))) / 100; set(ids, { opacity: o === 1 ? undefined : o }, `${one?.name || `${ids.length} layers`}: ${Math.round(o * 100)} %`, 600) }
-  const things = p.look.things.filter((t) => t.kind !== 'area')
-  const foot = (icon: FeatherName, title: string, f: (e: React.MouseEvent) => void, off?: boolean) => <button className="pe-ic" onClick={f} disabled={off} title={title} aria-label={title}><Feather name={icon} size={14} /></button>
+  const things = p.look.things.filter((t) => t.kind !== 'area' && t.kind !== 'part'), parts = p.look.things.filter((t) => t.kind === 'part')
+  const found = p.within && (!chosen.length || one?.id === p.within.id || p.splitting === p.within.id) ? p.within : null
+  const ticked = [...things, ...parts].filter((t) => wanted.has(t.name)), tick = (t: Thing) => setWanted((w) => { const n = new Set(w); if (n.has(t.name)) n.delete(t.name); else n.add(t.name); return n })
+  const n = layers.filter((l) => l.kind !== 'group').length
 
   return (
     <section className="pe-panel" aria-label="Layers">
       <header className="pe-cardhead">
-        <span className="pe-cardtitle"><Feather name="layers" size={14} />Layers</span>
-        <span className="pe-headright">
-          <span className="pe-count">{layers.filter((l) => l.kind !== 'group').length} {layers.length === 1 ? 'layer' : 'layers'}</span>
-          {p.onAssets && <button className="pe-pillbtn" onClick={p.onAssets} title="The library, to open another picture">Assets</button>}
-        </span>
+        <div className="pe-tabs"><button className="on">Layers</button>{p.onAssets && <button onClick={p.onAssets} title="The library, to open another picture">Assets</button>}</div>
+        <span className="pe-count">{n} {n === 1 ? 'layer' : 'layers'}</span>
       </header>
-
-      <div className="pe-props">
-        <select value={chosen[0]?.blend || 'normal'} disabled={!pixels || p.flat} aria-label="Blend mode" onChange={(e) => { const v = e.target.value; set(ids, { blend: v === 'normal' ? undefined : v }, `${one!.name}: ${said(v).toLowerCase()}`, 0) }}>{BLENDS.map((b) => <option key={b} value={b}>{said(b)}</option>)}</select>
-        <input type="range" min={0} max={100} value={opacity} disabled={!chosen.length || p.flat} aria-label="Opacity" onChange={(e) => setOpacity(Number(e.target.value))} />
-        <Num value={opacity} unit="%" disabled={!chosen.length || p.flat} label="Opacity in percent" onSet={setOpacity} />
+      <div className="pe-bar" role="toolbar" aria-label="Layers">
+        <Ic icon="plus" title="Add a layer" onClick={doing.add} />
+        <Ic icon="scissors" title="Split: take things out of this layer, each onto its own" on={!!p.splitting} off={!!one && (one.kind === 'group' || one.kind === 'vector')} onClick={() => p.setSplitting(p.splitting ? null : one?.id || p.within?.id || null)} />
+        <i />
+        <Ic icon="folder-plus" title="Group (⌘G)" off={!chosen.length || p.flat} onClick={doing.group} />
+        <Ic icon="git-merge" title="Merge (⌘E)" off={!chosen.length || p.flat} onClick={doing.merge} />
+        <Ic icon="copy" title="Duplicate (⌘J)" off={!chosen.length || p.flat} onClick={doing.duplicate} />
+        <Ic icon="trash-2" title="Delete (⌫)" off={!chosen.length || p.flat} onClick={doing.remove} />
       </div>
 
-      <div className="pe-rows" ref={list} role="tree" aria-multiselectable tabIndex={0} data-testid="pe-rows"
-        onPointerLeave={() => p.setHover(null)}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' || e.metaKey || e.ctrlKey) return
-          e.preventDefault(); e.stopPropagation()
-          const at = rows.findIndex((r) => r.l.id === picks[picks.length - 1]), to = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowUp' ? -1 : 1)))]
-          if (to) click(to.l.id!, { shiftKey: e.shiftKey, metaKey: false, ctrlKey: false })
-        }}>
-        {rows.map(({ l, depth }) => {
-          const on = picks.includes(l.id!), s = seen(layers, l), mark = drag?.over === l.id ? ` drop-${drag.where}` : ''
-          const inside = !on && picks.some((id) => isIn(layers, l, id)), open = p.splitting === l.id
-          return (
-            <div key={l.id}>
-              <div data-id={l.id} data-testid={`layer-${l.name}`} role="treeitem" aria-selected={on} aria-level={depth + 1}
+      <div className="pe-scroll" ref={list}>
+        <div className="pe-stack" role="tree" aria-multiselectable tabIndex={0} data-testid="pe-rows" onPointerLeave={() => p.setHover(null)}
+          onKeyDown={(e) => {
+            if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.metaKey || e.ctrlKey) return
+            e.preventDefault(); e.stopPropagation()
+            const at = rows.findIndex((r) => r.l.id === picks[picks.length - 1]), to = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowUp' ? -1 : 1)))]
+            if (to) click(to.l.id!, { shiftKey: e.shiftKey, metaKey: false, ctrlKey: false })
+          }}>
+          {rows.map(({ l, depth }) => {
+            const on = picks.includes(l.id!), s = seen(layers, l), mark = drag?.over === l.id ? ` drop-${drag.where}` : '', inside = !on && picks.some((id) => isIn(layers, l, id)), mine = l.kind === 'group' ? leaves(layers, [l.id!]) : []
+            return (
+              <div key={l.id} data-id={l.id} data-testid={`layer-${l.name}`} role="treeitem" aria-selected={on} aria-level={depth + 1}
                 className={`pe-row${on ? ' on' : ''}${inside ? ' inside' : ''}${s.on ? '' : ' off'}${p.hover === l.id ? ' hover' : ''}${drag?.ids.includes(l.id!) ? ' dragged' : ''}${mark}`} style={{ '--d': depth } as React.CSSProperties}
-                onPointerDown={(e) => onDown(e, l.id!)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { press.current = null; setDrag(null) }}
-                onPointerEnter={() => p.setHover(l.id!)}
+                onPointerDown={(e) => onDown(e, l.id!)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { press.current = null; setDrag(null) }} onPointerEnter={() => p.setHover(l.id!)}
                 onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button') && !p.flat) p.setRenaming(l.id!) }}
                 onContextMenu={(e) => { e.preventDefault(); if (!on) pick([l.id!]); p.menu(e, p.itemsFor(l.id!)) }}>
-                <button className="pe-eye" title={`${l.hidden ? 'Show' : 'Hide'} (⌥: only this one)`} aria-label={`${l.hidden ? 'Show' : 'Hide'} ${l.name}`} disabled={p.flat}
-                  onPointerDown={(e) => eye(l, e)} onPointerEnter={() => { if (eyes.current !== null && !!l.hidden !== eyes.current) set([l.id!], { hidden: eyes.current || undefined }, 'Layers on and off', 300) }}><Feather name={l.hidden ? 'eye-off' : 'eye'} size={13} /></button>
-                <span className="pe-indent" />
-                {l.kind === 'group'
-                  ? <button className={`pe-fold${closed.has(l.id!) ? '' : ' open'}`} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(l.id!)) n.delete(l.id!); else n.add(l.id!); return n })} aria-label={closed.has(l.id!) ? 'Open the group' : 'Close the group'}><Feather name="chevron-right" size={13} /></button>
-                  : <span className="pe-nofold" />}
-                <span className={`pe-thumb${l.kind === 'group' ? ' group' : ''}`}>{l.kind === 'group' ? <Feather name="folder" size={15} /> : <img src={url(l.file)} alt="" draggable={false} style={l.mask ? { maskImage: `url(${url(l.mask)})`, maskSize: '100% 100%' } : undefined} />}</span>
-                {p.renaming === l.id
-                  ? <Rename name={l.name} onDone={(t) => { p.setRenaming(null); if (t && t !== l.name) set([l.id!], { name: t }, `${l.name} is now ${t}`, 0) }} />
-                  : <span className="pe-name" title={l.name}>{l.name}</span>}
-                {l.kind === 'vector' && <span className="pe-tag" title="Shapes: sharp at any size">SVG</span>}
-                <button className={`pe-lock${l.locked ? ' on' : ''}`} disabled={p.flat} title={l.locked ? 'Unlock' : 'Lock'} aria-label={`${l.locked ? 'Unlock' : 'Lock'} ${l.name}`} onClick={() => set([l.id!], { locked: !l.locked || undefined }, `${l.name} ${l.locked ? 'unlocked' : 'locked'}`, 300)}><Feather name={l.locked ? 'lock' : 'unlock'} size={12} /></button>
+                {depth > 0 && <span className="pe-branch" />}
+                {l.kind === 'group' && <button className={`pe-fold${closed.has(l.id!) ? '' : ' open'}`} onClick={() => setClosed((c) => { const k = new Set(c); if (k.has(l.id!)) k.delete(l.id!); else k.add(l.id!); return k })} aria-label={closed.has(l.id!) ? 'Open the group' : 'Close the group'}><Feather name="chevron-right" size={13} /></button>}
+                <span className={`pe-thumb${l.kind === 'group' ? ' group' : ''}`}>{l.kind === 'group' ? <Pile layers={mine} url={url} /> : <img src={url(l.file)} alt="" draggable={false} style={{ ...(l.mask ? { maskImage: `url(${url(l.mask)})`, maskSize: '100% 100%' } : {}), transform: l.flipX || l.flipY ? `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` : undefined }} />}</span>
+                <span className="pe-what">
+                  {p.renaming === l.id
+                    ? <Rename name={l.name} onDone={(t) => { p.setRenaming(null); if (t && t !== l.name) set([l.id!], { name: t }, `${l.name} is now ${t}`, 0) }} />
+                    : <b title={l.name}>{l.name}</b>}
+                  <small>{l.kind === 'group' ? `${mine.length} ${mine.length === 1 ? 'layer' : 'layers'}` : `${l.width} × ${l.height}`}{l.kind === 'vector' && <em>SVG</em>}{l.blend && <em>{said(l.blend)}</em>}{l.opacity != null && l.opacity < 1 && <em>{Math.round(l.opacity * 100)} %</em>}{l.mask && <em>Mask</em>}</small>
+                </span>
+                {!p.flat && <span className="pe-acts">
+                  <button className={`pe-lock${l.locked ? ' on' : ''}`} title={l.locked ? 'Unlock' : 'Lock'} aria-label={`${l.locked ? 'Unlock' : 'Lock'} ${l.name}`} onClick={() => set([l.id!], { locked: !l.locked || undefined }, `${l.name} ${l.locked ? 'unlocked' : 'locked'}`, 300)}><Feather name={l.locked ? 'lock' : 'unlock'} size={13} /></button>
+                  <button className={`pe-eye${l.hidden ? ' on' : ''}`} title={`${l.hidden ? 'Show' : 'Hide'} (⌥: only this one)`} aria-label={`${l.hidden ? 'Show' : 'Hide'} ${l.name}`} onPointerDown={(e) => eye(l, e)} onPointerEnter={() => { if (eyes.current !== null && !!l.hidden !== eyes.current) set([l.id!], { hidden: eyes.current || undefined }, 'Layers on and off', 300) }}><Feather name={l.hidden ? 'eye-off' : 'eye'} size={14} /></button>
+                </span>}
               </div>
-              {open && (
-                <div className="pe-split" onPointerLeave={() => p.onThing(null)}>
-                  <div className="pe-label">What gets its own layer?</div>
-                  {things.map((t) => (
-                    <label key={t.name} className={t.kind === 'part' ? 'part' : ''} onPointerEnter={() => p.onThing(t)}>
-                      <input type="checkbox" checked={wanted.has(t.name)} onChange={() => setWanted((w) => { const n = new Set(w); if (n.has(t.name)) n.delete(t.name); else n.add(t.name); return n })} /><span>{t.label}</span>
-                    </label>
-                  ))}
-                  {!things.length && <p className="pe-hint">{p.look.looking ? 'Looking at what is in it…' : 'Nothing was found. SPLIT takes what Oskar would.'}</p>}
-                  <div className="pe-splitfoot">
-                    <button className="pe-btn" onClick={() => p.setSplitting(null)}>Cancel</button>
-                    <button className="pe-btn go" onClick={() => p.onSplit(l, things.filter((t) => wanted.has(t.name)))} title={wanted.size ? '' : 'People, animals, the main objects, logos'}>{wanted.size ? `Split off ${wanted.size}` : 'Split main things'}</button>
+            )
+          })}
+          {drag && <div className="pe-dragged" style={{ top: drag.y }}>{drag.ids.length > 1 ? `${blockOf(layers, drag.ids).filter((l) => l.kind !== 'group').length} layers` : layers.find((l) => l.id === drag.ids[0])?.name}</div>}
+        </div>
+
+        {found && (
+          <div className="pe-found" onPointerLeave={() => p.onThing(null)}>
+            <div className="pe-foundhead"><span className="pe-label">{n > 1 ? `In ${found.name}` : 'In this picture'}</span>{p.look.looking && <span className="pe-spin" />}</div>
+            {things.length > 0 && (
+              <div className="pe-things">
+                {[...things, ...(p.splitting ? parts : [])].map((t) => (
+                  <div key={t.name} className={`pe-thing${p.heldThing === t.name ? ' on' : ''}${p.hoverThing === t.name ? ' hover' : ''}${wanted.has(t.name) ? ' wanted' : ''}${p.busyAt(t) ? ' busy' : ''}`} onPointerEnter={() => p.onThing(t)} onClick={() => p.holdThing(t)} title={`${t.label}: click to pick it in the picture`}>
+                    <span className="pe-thumb">{t.thumb && <img src={t.thumb} alt="" draggable={false} />}</span>
+                    <b>{t.label}</b>
+                    <button className="pe-tick" aria-label={`${wanted.has(t.name) ? 'Leave' : 'Take'} ${t.label}`} aria-pressed={wanted.has(t.name)} title="Tick it to make it a layer" onClick={(e) => { e.stopPropagation(); tick(t) }}><Feather name={wanted.has(t.name) ? 'check' : 'plus'} size={12} strokeWidth={2.5} /></button>
                   </div>
-                </div>
-              )}
-            </div>
-          )
-        })}
-        {drag && <div className="pe-dragged" style={{ top: drag.y }}>{drag.ids.length > 1 ? `${blockOf(layers, drag.ids).filter((l) => l.kind !== 'group').length} layers` : layers.find((l) => l.id === drag.ids[0])?.name}</div>}
+                ))}
+              </div>
+            )}
+            {!things.length && <p className="pe-hint">{p.look.looking ? 'Finding what is in it…' : p.look.blind ? 'What is in it could not be read just now.' : 'Nothing more was found in it.'}</p>}
+            {(things.length > 0 || !p.look.looking) && <button className={`pe-btn${ticked.length ? ' go' : ''}`} onClick={() => { const t = ticked; setWanted(new Set()); p.onSplit(found, t) }}>{ticked.length ? `Make ${ticked.length} ${ticked.length === 1 ? 'layer' : 'layers'}` : 'Split into layers'}</button>}
+          </div>
+        )}
       </div>
 
-      <footer className="pe-foot">
-        <button className="pe-pillbtn" disabled={!pixels || pixels.kind === 'vector'} onClick={() => p.setSplitting(p.splitting === one!.id ? null : one!.id!)} title="Take things out of this layer, each onto its own">Split</button>
-        <button className="pe-pillbtn" disabled={!pixels || pixels.kind === 'vector'} onClick={() => p.onVector(pixels!)} title="This layer into shapes; the others stay pixels">Vector</button>
-        <span className="pe-grow" />
-        {foot('plus', 'Add a layer', p.onAdd)}
-        {foot('folder-plus', 'Group (⌘G)', p.onGroup, !chosen.length || p.flat)}
-        {foot('copy', 'Duplicate (⌘J)', p.onDuplicate, !chosen.length || p.flat)}
-        {foot('trash-2', 'Delete (⌫)', p.onDelete, !chosen.length || p.flat)}
-      </footer>
+      {chosen.length > 0 && !p.flat && <Inspector key={chosen.map((l) => l.id).join()} {...p} chosen={chosen} one={one} set={set} />}
+      <footer className="pe-foot"><button className="pe-btn ink" onClick={doing.download}><Feather name="download" size={13} />Export</button></footer>
     </section>
   )
 }
 
+/** The picked layer, or what several have in common. */
+function Inspector({ chosen, one, set, W, H, layers, natural, prompt, recolour, doing, arrange }: LayerPanelProps & { chosen: LayerState[]; one: LayerState | null; set: (ids: string[], patch: Partial<LayerState>, note: string, wait?: number) => void }) {
+  const [text, setText] = useState(''), [colour, setColour] = useState(false), ids = chosen.map((l) => l.id!), pixels = one && one.kind !== 'group' ? one : null, name = one?.name || `${ids.length} layers`, locked = chosen.some((l) => seen(layers, l).locked)
+  const opacity = Math.round((chosen[0].opacity ?? 1) * 100), own = pixels ? natural(pixels) : undefined, scale = pixels && own ? Math.round((pixels.width! / own.w) * 100) : null
+  const group = !one ? null : one.kind === 'group' ? leaves(layers, [one.id!]) : null, size = pixels ? `${pixels.width} × ${pixels.height}` : group?.length ? (() => { const r = around(group.map((l) => ({ left: l.left!, top: l.top!, width: l.width!, height: l.height!, angle: l.angle }))); return `${Math.round(r.width)} × ${Math.round(r.height)}` })() : ''
+  const ground = !!pixels && pixels.width! >= W * 0.98 && pixels.height! >= H * 0.98
+  const send = () => { const t = text.trim(); if (t && pixels) { prompt(pixels, t); setText('') } }
+  const to = (k: 'left' | 'top' | 'width' | 'height', v: number) => { if (!pixels || ((k === 'width' || k === 'height') && v < 1)) return; const q = v / pixels[k]!; arrange((ls) => ls.map((l) => (l.id !== pixels.id ? l : k === 'left' || k === 'top' ? { ...l, [k]: Math.round(v) } : { ...l, width: Math.max(1, Math.round(l.width! * q)), height: Math.max(1, Math.round(l.height! * q)) })), `${name} ${k === 'left' || k === 'top' ? 'moved' : 'resized'}`, 700) }
+  const scaleTo = (v: number) => { if (!pixels || !own) return; const w = Math.max(1, Math.round((own.w * v) / 100)), h = Math.max(1, Math.round((w * pixels.height!) / pixels.width!)); arrange((ls) => ls.map((l) => (l.id === pixels.id ? { ...l, left: Math.round(l.left! + (l.width! - w) / 2), top: Math.round(l.top! + (l.height! - h) / 2), width: w, height: h } : l)), `${name}: ${Math.round(v)} %`, 700) }
+  return (
+    <div className="pe-inspector" data-testid="pe-inspector">
+      <div className="pe-insphead"><b>{name}</b><span className="pe-mono">{size}</span></div>
+      {pixels && (
+        <div className="pe-say">
+          <textarea rows={1} value={text} disabled={locked} onChange={(e) => setText(e.target.value)} placeholder={`Change “${name}”`} data-testid="pe-layerprompt" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} />
+          <Ic icon="droplet" title="A new colour" on={colour} off={locked} onClick={() => setColour((v) => !v)} />
+          <button className="pe-send" disabled={!text.trim()} onClick={send} aria-label="Change it" title="Change it (↵)"><Feather name="arrow-up" size={14} strokeWidth={2.5} /></button>
+        </div>
+      )}
+      {pixels && colour && <Colour onDone={(c) => { setColour(false); recolour(pixels, c) }} />}
+      {pixels && (
+        <div className="pe-tiles">
+          {([['target', 'Fit in', () => doing.fit(pixels), ground, 'Nano Banana seats it where it is now: contact, shadow, light, and what stands in front of it'], ['feather', 'Erase', doing.erase, false, 'Erase by hand, or paint back (E)'], ['sliders', 'Raw', () => doing.raw(pixels), false, 'Camera Raw on this layer'], ['pen-tool', 'Vector', () => doing.vector(pixels), pixels.kind === 'vector', 'Into shapes; the others stay pixels'], ['zoom-in', 'Upscale', () => doing.upscale(pixels), pixels.kind === 'vector', 'More pixels in the same place, drawn finer'], ['image', 'Replace', () => doing.replace(pixels), false, 'Another picture in its place']] as [FeatherName, string, () => void, boolean, string][]).map(([icon, label, f, off, tip]) => <button key={label} onClick={f} disabled={off || locked} title={tip}><Feather name={icon} size={15} /><span>{label}</span></button>)}
+        </div>
+      )}
+      {one?.kind === 'group' && <div className="pe-pair"><button className="pe-btn" onClick={doing.ungroup}>Ungroup</button><button className="pe-btn" onClick={doing.merge}>Merge</button></div>}
+      {!one && <div className="pe-pair"><button className="pe-btn" onClick={doing.group}>Group</button><button className="pe-btn" onClick={doing.merge}>Merge</button></div>}
+      <div className="pe-line">
+        <span className="pe-icons">{one && <><Ic icon="chevrons-up" title="To the front (⇧⌘])" onClick={() => doing.order('top')} /><Ic icon="chevron-up" title="Forward (⌘])" onClick={() => doing.order('up')} /><Ic icon="chevron-down" title="Backward (⌘[)" onClick={() => doing.order('down')} /><Ic icon="chevrons-down" title="To the back (⇧⌘[)" onClick={() => doing.order('bottom')} /></>}</span>
+        <span className="pe-icons">{([['align-left', 'left', 0, 'To the left edge'], ['align-center', 'middle', 0, 'In the middle, across'], ['align-right', 'right', 0, 'To the right edge'], ['align-left', 'top', 90, 'To the top'], ['align-center', 'centre', 90, 'In the middle, down'], ['align-right', 'bottom', 90, 'To the bottom']] as [FeatherName, Align, number, string][]).map(([icon, a, turn, tip]) => <Ic key={a} icon={icon} size={13} turn={turn} title={tip} off={locked || ground} onClick={() => doing.align(a)} />)}</span>
+      </div>
+      {pixels && !ground && (
+        <div className="pe-numbers">
+          {([['X', 'left'], ['Y', 'top'], ['W', 'width'], ['H', 'height']] as const).map(([u, k]) => <Num key={k} first value={Math.round(pixels[k]!)} unit={u} label={k} disabled={locked} onSet={(v) => to(k, v)} />)}
+          <Num value={pixels.angle || 0} unit="°" label="Turned" disabled={locked} onSet={(v) => set([pixels.id!], { angle: ((((v + 180) % 360) + 360) % 360) - 180 || undefined }, `${name} turned`, 700)} />
+          <span className="pe-icons"><Ic icon="repeat" size={13} title="Mirror left to right" off={locked} onClick={() => doing.flip('flipX')} /><Ic icon="repeat" size={13} turn={90} title="Mirror top to bottom" off={locked} onClick={() => doing.flip('flipY')} /></span>
+        </div>
+      )}
+      {scale !== null && !ground && <Slide label="Scale" value={scale} min={5} max={400} unit="%" warn={scale > 115 ? 'Larger than its own pixels: UPSCALE draws it finer' : undefined} disabled={locked} onSet={scaleTo} />}
+      <div className="pe-slide two"><span>Opacity</span><input type="range" min={0} max={100} value={opacity} aria-label="Opacity" onChange={(e) => { const v = Number(e.target.value) / 100; set(ids, { opacity: v === 1 ? undefined : v }, `${name}: ${Math.round(v * 100)} %`, 600) }} /><Num value={opacity} unit="%" label="Opacity in percent" onSet={(v) => { const o = Math.max(0, Math.min(100, Math.round(v))) / 100; set(ids, { opacity: o === 1 ? undefined : o }, `${name}: ${Math.round(o * 100)} %`, 300) }} /></div>
+      {pixels && <Slide label="Feather" value={pixels.feather || 0} min={0} max={200} unit="px" disabled={locked} onSet={(v) => set(ids, { feather: v > 0 ? Math.round(v) : undefined }, `${name}: edge ${Math.round(v)} px`, 600)} />}
+      {pixels && <div className="pe-slide"><span>Blend</span><select value={pixels.blend || 'normal'} aria-label="Blend mode" onChange={(e) => { const v = e.target.value; set(ids, { blend: v === 'normal' ? undefined : v }, `${name}: ${said(v).toLowerCase()}`, 0) }}>{BLENDS.map((b) => <option key={b} value={b}>{said(b)}</option>)}</select></div>}
+    </div>
+  )
+}
+
+function Slide({ label, value, min, max, unit, onSet, disabled, warn }: { label: string; value: number; min: number; max: number; unit: string; onSet: (v: number) => void; disabled?: boolean; warn?: string }) {
+  return <div className="pe-slide two" title={warn}><span>{label}</span><input type="range" min={min} max={max} value={Math.min(max, value)} disabled={disabled} aria-label={label} onChange={(e) => onSet(Number(e.target.value))} /><Num value={value} unit={unit} label={label} disabled={disabled} onSet={(v) => onSet(Math.max(min, v))} warn={!!warn} /></div>
+}
+/** What a group holds, as it lies. */
+function Pile({ layers, url }: { layers: LayerState[]; url: (f: string) => string }) {
+  if (!layers.length) return <Feather name="folder" size={16} />
+  const r = around(layers.map((l) => ({ left: l.left!, top: l.top!, width: l.width!, height: l.height!, angle: l.angle }))), wide = r.width / r.height
+  return <span className="pe-pile" style={{ aspectRatio: String(wide), ...(wide > 52 / 44 ? { width: '100%' } : { height: '100%' }) }}>{layers.filter((l) => !l.hidden).map((l) => <img key={l.id} src={url(l.file)} alt="" draggable={false} style={{ left: `${((l.left! - r.left) / r.width) * 100}%`, top: `${((l.top! - r.top) / r.height) * 100}%`, width: `${(l.width! / r.width) * 100}%`, height: `${(l.height! / r.height) * 100}%` }} />)}</span>
+}
 function Rename({ name, onDone }: { name: string; onDone: (t: string | null) => void }) {
   const [t, setT] = useState(name), gone = useRef(false)
   const done = (v: string | null) => { if (!gone.current) { gone.current = true; onDone(v) } }
@@ -207,11 +270,11 @@ function Rename({ name, onDone }: { name: string; onDone: (t: string | null) => 
 }
 
 /** A number that is typed, stepped with the arrows, or dragged sideways on its unit. */
-export function Num({ value, unit, label, onSet, disabled, first }: { value: number; unit: string; label: string; onSet: (v: number) => void; disabled?: boolean; /** The unit is a name and stands before the number. */ first?: boolean }) {
+export function Num({ value, unit, label, onSet, disabled, first, warn }: { value: number; unit: string; label: string; onSet: (v: number) => void; disabled?: boolean; /** The unit is a name and stands before the number. */ first?: boolean; warn?: boolean }) {
   const [t, setT] = useState<string | null>(null), from = useRef<{ x: number; v: number } | null>(null)
   const send = () => { if (t !== null && t.trim() !== '' && Number.isFinite(Number(t))) onSet(Number(t)); setT(null) }
   return (
-    <span className={`pe-num${disabled ? ' off' : ''}${first ? ' first' : ''}`}>
+    <span className={`pe-num${disabled ? ' off' : ''}${first ? ' first' : ''}${warn ? ' warn' : ''}`}>
       <input value={t ?? String(value)} disabled={disabled} aria-label={label} inputMode="decimal" onFocus={(e) => { setT(String(value)); requestAnimationFrame(() => e.target.select()) }} onChange={(e) => setT(e.target.value)} onBlur={send}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setT(null); requestAnimationFrame(() => (e.target as HTMLInputElement).blur()) } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const v = Number(t ?? value) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1); onSet(v); setT(String(v)) } }} />
       <i onPointerDown={(e) => { if (disabled) return; from.current = { x: e.clientX, v: value }; (e.target as HTMLElement).setPointerCapture(e.pointerId) }} onPointerMove={(e) => { if (from.current) onSet(Math.round(from.current.v + (e.clientX - from.current.x) * (e.shiftKey ? 5 : 1))) }} onPointerUp={() => { from.current = null }} title={`${label}: drag`}>{unit}</i>

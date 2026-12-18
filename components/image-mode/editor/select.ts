@@ -6,7 +6,7 @@ export type Lines = [number, number][][]
 export interface Shape { x: number; y: number; w: number; h: number; lines: Lines }
 /** A thing cut out along its outline, full size, with its box 0–1. */
 export interface Cutout { x: number; y: number; w: number; h: number; bmp: ImageBitmap }
-interface Told { id: number; error?: string; none?: true; x: number; y: number; w: number; h: number; sw: number; sh: number; small: Uint8Array; bmp: ImageBitmap }
+interface Told { id: number; error?: string; none?: true; x: number; y: number; w: number; h: number; sw: number; sh: number; small: Uint8Array; bmp: ImageBitmap; blob: Blob }
 
 export class Selector {
   private worker: Promise<Worker> | null = null
@@ -36,5 +36,7 @@ export class Selector {
   brush = async (url: string, points: [number, number][], size: number, less: boolean) => this.shape(await this.ask({ do: 'brush', key: url, url, points, size, less }))
   lasso = async (url: string, points: [number, number][], less: boolean) => this.shape(await this.ask({ do: 'lasso', key: url, url, points, less }))
   lift = async (url: string, name?: string): Promise<Cutout | null> => { const t = await this.ask({ do: 'lift', key: url, url, name }); return t.none ? null : t }
+  /** A small picture of a thing for the list, as an address. */
+  thumb = async (url: string, box: number[], name?: string): Promise<string> => URL.createObjectURL((await this.ask({ do: 'thumb', key: url, url, box, name })).blob)
   stop() { this.worker?.then((w) => w.terminate()).catch(() => {}); this.worker = null; this.waiting.clear() }
 }

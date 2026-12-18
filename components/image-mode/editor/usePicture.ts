@@ -16,7 +16,7 @@ import { Selector, type Lines } from './select'
 
 export type Box = [number, number, number, number]
 /** Something in a layer to point at. `lines`: its real outline, as soon as it is found. All 0–1 of the picture. */
-export interface Thing { name: string; label: string; box: Box; kind?: 'part' | 'area'; lines?: Lines }
+export interface Thing { name: string; label: string; box: Box; kind?: 'part' | 'area'; lines?: Lines; /** A small picture of it, cut out once its outline is known. */ thumb?: string }
 export interface Look { things: Thing[]; looking: boolean; blind: boolean }
 /** A step the server is busy with, or will be. `at`: where in the picture it happens. */
 export interface Job { id: number; label: string; since: number | null; tries: number; priority?: boolean; at?: Box }
@@ -183,6 +183,7 @@ export function usePicture(sessionId: string, filename: string, changed: (pictur
     if (asked.current.has(key) && !again) return
     asked.current.add(key)
     const f = frameOf(layer, d.width, d.height), url = `/${sessionId}/${layer ? layer.file : pic}`, ref = layer ? { layer: layer.id } : {}
+    const turned = !!layer && !!(layer.angle || layer.flipX || layer.flipY || layer.mask)
     const own = ([x, y]: [number, number]): [number, number] => [(x - f.left) / f.width, (y - f.top) / f.height]
     const ownBox = (b: Box): Box => [...own([b[0], b[1]]), ...own([b[2], b[3]])] as Box
     const put = (fn: (k: Look) => Look) => setLooks((all) => ({ ...all, [key]: fn(all[key] || { things: [], looking: true, blind: false }) }))
@@ -190,17 +191,20 @@ export function usePicture(sessionId: string, filename: string, changed: (pictur
     const edge = async (t: { label: string; box: Box; line?: [number, number][] }, i: number) => {
       if (!t.line || !selector.current) return
       // a turned or mirrored layer is found by its boxes only: its file lies otherwise than the picture
-      if (layer && (layer.angle || layer.flipX || layer.flipY || layer.mask)) return
+      if (turned) return
       const b = ownBox(t.box), s = await selector.current.object(url, `${key}#${i}`, b, t.line.map(own)).catch(() => null)
       if (!s) return
       // only what fills its box as the thing does: a half-found outline is worse than the box
       const over = Math.max(0, Math.min(b[2], s.x + s.w) - Math.max(b[0], s.x)) * Math.max(0, Math.min(b[3], s.y + s.h) - Math.max(b[1], s.y))
       const iou = over / ((b[2] - b[0]) * (b[3] - b[1]) + s.w * s.h - over)
-      if (iou > 0.6) put((k) => ({ ...k, things: k.things.map((x) => (x.name === `${key}#${i}` ? { ...x, lines: s.lines, box: [s.x, s.y, s.x + s.w, s.y + s.h] } : x)) }))
+      if (iou > 0.6) { put((k) => ({ ...k, things: k.things.map((x) => (x.name === `${key}#${i}` ? { ...x, lines: s.lines, box: [s.x, s.y, s.x + s.w, s.y + s.h] } : x)) })); void picture01(i, b, `${key}#${i}`) }
     }
+    /** Its small picture for the list. */
+    const picture01 = async (i: number, b: Box, name?: string) => { const t = await selector.current?.thumb(url, b, name).catch(() => null); if (t) put((k) => ({ ...k, things: k.things.map((x) => (x.name === `${key}#${i}` ? { ...x, thumb: t } : x)) })) }
     call(sessionId, pic, { action: 'objects', ...ref }).then(async (r) => {
       const list = r.objects || []
       put((k) => ({ ...k, things: list.map((o, i) => ({ name: `${key}#${i}`, label: o.label, kind: o.kind, box: ownBox(o.box) })) }))
+      if (!turned) list.forEach((o, i) => { if (o.kind !== 'area') void picture01(i, ownBox(o.box)) })
       // the real outlines: the rough lines from the text model, three things at a time and five askings side by side,
       // whole things before their parts, the large ones first; the edges from the worker
       const open = list.map((o, i) => ({ o, i })).filter(({ o }) => o.kind !== 'area' && !o.line).sort((a, b) => Number(a.o.kind === 'part') - Number(b.o.kind === 'part'))

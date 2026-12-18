@@ -63,6 +63,11 @@ export type FeatherName =
   | 'zap'
   // ── picture editor (2026-12-18, canonical paths from feathericons.com 4.29.2)
   | 'mouse-pointer'
+  | 'chevrons-up'
+  | 'chevrons-down'
+  | 'align-left'
+  | 'align-center'
+  | 'align-right'
   | 'crop'
   | 'camera'
   | 'droplet'
@@ -335,6 +340,42 @@ const PATHS: Record<FeatherName, ReactNode> = {
   // Replaced alert-triangle (road-sign) per Ralph 2026-05-03.
   zap: <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />,
   // ── picture editor (canonical Feather paths, feathericons.com 4.29.2) ──
+  'chevrons-up': (
+    <>
+      <polyline points="17 11 12 6 7 11" />
+      <polyline points="17 18 12 13 7 18" />
+    </>
+  ),
+  'chevrons-down': (
+    <>
+      <polyline points="7 13 12 18 17 13" />
+      <polyline points="7 6 12 11 17 6" />
+    </>
+  ),
+  'align-left': (
+    <>
+      <line x1="17" y1="10" x2="3" y2="10" />
+      <line x1="21" y1="6" x2="3" y2="6" />
+      <line x1="21" y1="14" x2="3" y2="14" />
+      <line x1="17" y1="18" x2="3" y2="18" />
+    </>
+  ),
+  'align-center': (
+    <>
+      <line x1="18" y1="10" x2="6" y2="10" />
+      <line x1="21" y1="6" x2="3" y2="6" />
+      <line x1="21" y1="14" x2="3" y2="14" />
+      <line x1="18" y1="18" x2="6" y2="18" />
+    </>
+  ),
+  'align-right': (
+    <>
+      <line x1="21" y1="10" x2="7" y2="10" />
+      <line x1="21" y1="6" x2="3" y2="6" />
+      <line x1="21" y1="14" x2="3" y2="14" />
+      <line x1="21" y1="18" x2="7" y2="18" />
+    </>
+  ),
   'mouse-pointer': (
     <>
       <path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z" />

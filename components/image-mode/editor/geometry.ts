@@ -60,6 +60,19 @@ export function spun<T extends Placed>(ps: T[], about: Point, by: number): T[] {
 /** −180 … 180, to a tenth. */
 export const normal = (a: number) => { const n = Math.round((((a + 180) % 360 + 360) % 360 - 180) * 10) / 10; return n === -180 ? 180 : n }
 
+/**
+ * A point of the screen (from the middle of a space turned by CSS `rotateX(x) rotateY(y)` and seen from `far`) on the
+ * plane at depth `at` in that space: where the eye's ray meets it.
+ */
+export function through(p: Point, far: number, turn: { x: number; y: number }, at: number): Point | null {
+  const a = rad(-turn.x), b = rad(-turn.y)
+  const back = (x: number, y: number, d: number) => { const y1 = y * Math.cos(a) - d * Math.sin(a), d1 = y * Math.sin(a) + d * Math.cos(a); return { x: x * Math.cos(b) + d1 * Math.sin(b), y: y1, d: -x * Math.sin(b) + d1 * Math.cos(b) } }
+  const eye = back(0, 0, far), way = back(p.x, p.y, -far)
+  if (Math.abs(way.d) < 1e-6) return null
+  const t = (at - eye.d) / way.d
+  return t > 0 ? { x: eye.x + t * way.x, y: eye.y + t * way.y } : null
+}
+
 export interface Guide { x?: number; y?: number }
 /** How far a moved box is from lining up with the picture or another box (edges and middles), and the lines to draw. */
 export function snapped(b: Rect, others: Rect[], reach: number): { dx: number; dy: number; guides: Guide[] } {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LayerState } from '@/lib/types'
-import { around, carried, contour, corners, duplicated, grouped, movedTo, normal, ordered, removed, resized, rowsOf, snapped, spun, ungrouped, within, type Placed } from './geometry'
+import { around, carried, contour, corners, duplicated, grouped, movedTo, normal, ordered, removed, resized, rowsOf, snapped, spun, through, ungrouped, within, type Placed } from './geometry'
 
 const box: Placed = { left: 100, top: 100, width: 200, height: 100 }
 const near = (a: { x: number; y: number }, b: { x: number; y: number }) => { expect(a.x).toBeCloseTo(b.x, 4); expect(a.y).toBeCloseTo(b.y, 4) }
@@ -30,6 +30,14 @@ describe('a box and its handles', () => {
     near(within({ ...box, angle: 90 }, { x: 200, y: 50 }), { x: 0, y: 0.5 })
     near(within({ ...box, flipX: true }, { x: 100, y: 100 }), { x: 1, y: 0 })
     expect([normal(370), normal(-190), normal(180), normal(-180)]).toEqual([10, 170, 180, 180])
+  })
+  it('the point of a layer under the pointer in the space the layers are pulled apart in', () => {
+    // as CSS does it: rotateX(x) rotateY(y) on the point, then the perspective
+    const seenAt = (q: { x: number; y: number }, d: number, t: { x: number; y: number }, far: number) => {
+      const r = Math.PI / 180, b = t.y * r, a = t.x * r, x1 = q.x * Math.cos(b) + d * Math.sin(b), z1 = -q.x * Math.sin(b) + d * Math.cos(b), y2 = q.y * Math.cos(a) - z1 * Math.sin(a), z2 = q.y * Math.sin(a) + z1 * Math.cos(a), k = far / (far - z2)
+      return { x: x1 * k, y: y2 * k }
+    }
+    for (const t of [{ x: 0, y: 0 }, { x: -12, y: 30 }, { x: 40, y: -55 }]) for (const d of [-150, 0, 90]) near(through(seenAt({ x: 120, y: -70 }, d, t, 1700), 1700, t, d)!, { x: 120, y: -70 })
   })
   it('several are resized as one', () => {
     const r = carried([box, { left: 300, top: 100, width: 100, height: 100 }], { left: 100, top: 100, width: 300, height: 100 }, { left: 100, top: 100, width: 600, height: 200 })

@@ -89,6 +89,20 @@ describe('a layered picture', () => {
     expect(r.versions!.every((v) => v.layers?.length && v.frame?.join() === `${W},${H}`)).toBe(true)
   })
 
+  it('feathers an edge inwards, and puts another picture in the place of a layer', async () => {
+    await sharp(box(30, 30, [220, 0, 0, 255]), { raw: { width: 30, height: 30, channels: 4 } }).png().toFile(join(DIR, 'square.png'))
+    await sharp(box(40, 10, [0, 200, 0, 255]), { raw: { width: 40, height: 10, channels: 4 } }).png().toFile(join(DIR, 'wide.png'))
+    let r = await run('plain.png', { action: 'image', file: 'square.png' })
+    const P = r.picture, id = r.layers[1].id!
+    r = await run(P, { action: 'set', layers: r.layers.map((l) => (l.id === id ? { ...l, left: 15, top: 5, feather: 8 } : l)) })
+    const [mid, edge, out] = [(await pixel(P, 30, 20))[0], (await pixel(P, 16, 20))[0], (await pixel(P, 12, 20))[0]]
+    expect(mid).toBeGreaterThan(215); expect(edge).toBeLessThan(90); expect(out).toBe(20)
+    r = await run(P, { action: 'replace', layer: id, file: 'wide.png' })
+    const l = r.layers[1]
+    expect([l.name, l.left, l.width, l.height, l.feather]).toEqual(['wide', 15, 30, 8, undefined])
+    expect((await pixel(P, 30, 20))[1]).toBe(200)
+  })
+
   it('goes back to a version, and takes in what was saved in Photoshop', async () => {
     let r = await run('photo-edit.png', { action: 'state' })
     const n = r.versions!.length

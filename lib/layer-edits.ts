@@ -96,7 +96,7 @@ async function lookInto(doc: Doc, layer?: LayerState) {
 }
 const share = (v: unknown) => Math.max(0, Math.min(1000, Number(v))) / 1000
 
-/** The things in the picture (or in one layer of it) a click should pick: name and box, the small ones last. */
+/** The things in the picture (or in one layer of it) a click should pick: name and box, those that matter most first. */
 export async function objectsIn(doc: Doc, layer?: LayerState): Promise<Found[]> {
   const look = await lookInto(doc, layer)
   if (!found.has(look.key)) {
@@ -105,7 +105,7 @@ export async function objectsIn(doc: Doc, layer?: LayerState): Promise<Found[]> 
       if (kept) return kept
       const data = await look.jpeg()
       const list = await hurried(() => askJson<{ label: string; kind?: string; box_2d: number[] }[]>([
-        { text: 'Detect everything in this picture that someone may want to pick and change on its own: each person as a whole (one box around all of them, clothes included), each animal, each object, each building or vehicle, plants, logos and texts; then the parts of them one may want to change (clothes, a hat, a handle); then the large areas (sky, ground, wall). Up to 40, none twice, two of a kind told apart ("left sofa", "black cat"). ' +
+        { text: 'Detect everything in this picture that someone may want to pick and change on its own: each person as a whole (one box around all of them, clothes included), each animal, each object, each building or vehicle, plants, logos and texts, the ones that matter most in the picture first (people, animals, what it is about); then the parts of them one may want to change (clothes, a hat, a handle); then the large areas (sky, ground, wall). Up to 40, none twice, two of a kind told apart ("left sofa", "black cat"). ' +
           'Answer with a JSON array of {"label": what it is, as on a label: one to three plain English words, without where it is or whose ("Sofa", "Black cat"), "kind": "thing", "part" or "area", "box_2d": [ymin, xmin, ymax, xmax] in thousandths of the picture, tight around the thing}, nothing else.' },
         { inlineData: { mimeType: 'image/jpeg', data } },
       ], true), 14_000)
@@ -113,7 +113,7 @@ export async function objectsIn(doc: Doc, layer?: LayerState): Promise<Found[]> 
         const [t, l, b, r] = (o.box_2d || []).map(share)
         if (!(r - l > 0.004) || !(b - t > 0.004)) return []
         return [{ label: String(o.label).trim().replace(/^./, (c) => c.toUpperCase()).slice(0, 40), box: [l, t, r, b] as Box, ...(o.kind === 'part' || o.kind === 'area' ? { kind: o.kind as 'part' | 'area' } : {}) }]
-      }).sort((a, b) => (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) - (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]))
+      })
       await look.keep({ things })
       return { things }
     })()

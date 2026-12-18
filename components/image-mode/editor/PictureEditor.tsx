@@ -22,8 +22,9 @@ import type { LayerState, SourceImage } from '@/lib/types'
 import { CameraRawOverlay } from '../CameraRawTool'
 import { Colour } from './Colour'
 import { EDITOR_CSS } from './css'
+import { Explode, FRONT, type Turn } from './Explode'
 import { around, blockOf, carried, clamp, contour, duplicated, grouped, isIn, leaves, middle, normal, ordered, pathOf, removed, resized, roots, seen, snapped, spun, ungrouped, within, type Guide, type Placed, type Point, type Rect } from './geometry'
-import { LayerPanel, Num } from './LayerPanel'
+import { LayerPanel, type Align } from './LayerPanel'
 import { Menu, type MenuAt, type MenuItem } from './Menu'
 import type { Cutout, Lines, Shape } from './select'
 import { useEraser } from './useEraser'
@@ -65,7 +66,7 @@ type Edit = EditStep & { id: number; /** The layer it changes; none: the picture
 /** A thing in the hand: where it was, where it is. `hand`: selected with the brush. Pixels of the picture. */
 interface Held { name?: string; label: string; own?: boolean; hand?: boolean; layer?: string; kind?: Thing['kind']; from: Rect; at: Placed; lines?: Lines }
 /** What is solid of a layer, small: for pointing at it, and its outline (0–1 of its box). */
-interface Solid { w: number; h: number; a: Uint8Array; lines: Lines; full: boolean }
+interface Solid { w: number; h: number; a: Uint8Array; lines: Lines; full: boolean; /** The file's own size. */ own: { w: number; h: number } }
 type Under = { layer: LayerState; thing?: Thing } | null
 type Grab =
   | { do: 'pan'; x: number; y: number; cx: number; cy: number; moved: boolean }
@@ -111,7 +112,8 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const [whole, setWhole] = useState('')
   const [adding, setAdding] = useState(false)
   const [refs, setRefs] = useState<string[]>([])
-  const [choose, setChoose] = useState<'reference' | 'layer' | null>(null)
+  const [choose, setChoose] = useState<'reference' | 'layer' | { replace: string } | null>(null)
+  const [space3, setSpace3] = useState(false), [depth, setDepth] = useState(80), [turn, setTurn] = useState<Turn>(FRONT)
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [splitting, setSplitting] = useState<string | null>(null)
@@ -138,7 +140,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const running = jobs.find((j) => j.since !== null) || null
 
   // another picture: nothing of the last one stays in the hand
-  useEffect(() => { setPicks([]); setHeld(null); setInside(null); setHover(null); setDraft(null); setEdits([]); setSay(''); setWhole(''); setRefs([]); setSplitting(null); setTool('select'); setView({ zoom: null, cx: 0, cy: 0 }) }, [filename, sessionId])
+  useEffect(() => { setPicks([]); setHeld(null); setInside(null); setHover(null); setDraft(null); setEdits([]); setSay(''); setWhole(''); setRefs([]); setSplitting(null); setTool('select'); setSpace3(false); setView({ zoom: null, cx: 0, cy: 0 }) }, [filename, sessionId])
   // what is gone can't be picked
   useEffect(() => {
     setPicks((p) => (p.every((id) => layers.some((l) => l.id === id)) ? p : p.filter((id) => layers.some((l) => l.id === id))))
@@ -200,7 +202,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     let n = 0
     for (let i = 0; i < a.length; i++) { a[i] = d[i * 4 + 3]; if (a[i] > 200) n++ }
     const full = n > a.length * 0.985
-    solids.current.set(key, { w, h, a, full, lines: full ? [] : contour(a, w, h) })
+    solids.current.set(key, { w, h, a, full, own: { w: img.naturalWidth, h: img.naturalHeight }, lines: full ? [] : contour(a, w, h) })
     setKnown((v) => v + 1)
   }, [url])
   /** A layer that fills the picture: not picked by pointing at it, but what is in it is. */
@@ -280,11 +282,23 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     setHeld(null); setSay('')
     void pic.run(`Extracting ${label}`, { action: 'cut', subject: label, box: b, ...(layer ? { layer } : {}) }, { at: b }).then((r) => { if (r?.touched) setPicks(r.touched) })
   }
+  const doPrompt = (l: LayerState, text: string) => { const g = isGround(l), b = at01([l.id!])!; void pic.run(`${l.name}: ${text}`, { action: 'change', layer: l.id!, ...(g ? { prompt: text } : { edits: [{ label: l.name, box: b, kind: 'prompt' as const, text }] }) }, { at: b }) }
+  const doRecolour = (l: LayerState, c: string) => { const b = at01([l.id!])!; void pic.run(`${l.name}: ${c.toUpperCase()}`, { action: 'change', layer: l.id!, edits: [{ label: l.name, box: b, kind: 'color', text: c, outline: linesOf(l) }] }, { at: b }) }
+  const doUpscale = (l: LayerState) => void pic.run(`Drawing ${l.name} finer`, { action: 'upscale', layer: l.id! }, { at: at01([l.id!]) })
+  /** To an edge or the middle of the picture; several: of the box around them. */
+  const doAlign = (to: Align) => {
+    const ids = free(), all4 = ids.map((id) => ({ id, box: around(leaves(layers, [id]).map(placed)) })), r = ids.length > 1 ? around(all4.map((x) => x.box)) : { left: 0, top: 0, width: W, height: H }
+    const by = new Map(all4.map(({ id, box: b }) => [id, { x: to === 'left' ? r.left - b.left : to === 'middle' ? r.left + r.width / 2 - b.left - b.width / 2 : to === 'right' ? r.left + r.width - b.left - b.width : 0, y: to === 'top' ? r.top - b.top : to === 'centre' ? r.top + r.height / 2 - b.top - b.height / 2 : to === 'bottom' ? r.top + r.height - b.top - b.height : 0 }]))
+    pic.arrange((ls) => ls.map((l) => { const d = [...by].find(([id]) => l.id === id || isIn(ls, l, id)); return d && l.kind !== 'group' ? { ...l, left: Math.round(l.left! + d[1].x), top: Math.round(l.top! + d[1].y), web: undefined } : l }), `${names(ids)} lined up`, 250)
+  }
+  const pictureFor = (f: string, as: typeof choose) => { if (as === 'layer') addPicture(f); else if (as && typeof as === 'object') void pic.run(`Replacing by ${f}`, { action: 'replace', layer: as.replace, file: f }, { at: at01([as.replace]) }); else setRefs((l) => (l.includes(f) ? l : [...l, f].slice(-6))) }
+  const uploadFor = useRef<typeof choose>('layer')
   const addPicture = (f: string) => void pic.run(`Adding ${f}`, { action: 'image', file: f }).then((r) => { if (r?.touched) { setPicks(r.touched); setTool('select') } })
-  const addFile = async (f: File) => {
+  const addFile = async (f: File, as: typeof choose = 'layer') => {
+    uploadFor.current = as
     const body = new FormData(); body.set('file', f); body.set('sessionId', sessionId)
     const j = await fetch('/api/upload', { method: 'POST', body }).then((r) => r.json()).catch(() => null), name = j?.filename || j?.path?.split('/').pop()
-    if (name) addPicture(name); else pic.setError(j?.error || `${f.name} could not be added`)
+    if (name) pictureFor(name, uploadFor.current); else pic.setError(j?.error || `${f.name} could not be added`)
   }
   const itemsFor = (id: string): MenuItem[] => {
     const l = layers.find((x) => x.id === id)
@@ -307,7 +321,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   }
   const fetchFile = (f: string, as?: string) => { const a = document.createElement('a'); a.href = url(f); a.download = as || f.split('/').pop()!; a.click() }
   const addMenu = (e: React.MouseEvent) => setMenu({ x: e.clientX, y: e.clientY, items: [
-    { label: 'A picture of the library…', icon: 'image', do: () => setChoose('layer') }, { label: 'A file…', icon: 'upload', do: () => upload.current?.click() }, { label: 'Something new, in words…', icon: 'edit-3', do: () => { setAdding(true); setTool('select'); requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>('[data-testid="pe-whole"]')?.focus()) } },
+    { label: 'A picture of the library…', icon: 'image', do: () => setChoose('layer') }, { label: 'A file…', icon: 'upload', do: () => { uploadFor.current = 'layer'; upload.current?.click() } }, { label: 'Something new, in words…', icon: 'edit-3', do: () => { setAdding(true); setTool('select'); requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>('[data-testid="pe-whole"]')?.focus()) } },
   ] })
 
   // ── changes for the model: collected, then made in one go ──
@@ -550,7 +564,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     const writing = field && (!!(t as HTMLInputElement).value || t.tagName === 'SELECT'), cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
     const go = (f: () => void) => { e.preventDefault(); f() }
     if (cmd && e.key === 'Enter') return go(apply)
-    if (e.key === 'Escape') return go(() => { if (adding) setAdding(false); else if (colour) setColour(false); else if (splitting) setSplitting(null); else if (held || inside || picks.length) clear(); else if (tool !== 'select') setTool('select'); else t.blur?.() })
+    if (e.key === 'Escape') return go(() => { if (adding) setAdding(false); else if (colour) setColour(false); else if (splitting) setSplitting(null); else if (held || inside || picks.length) clear(); else if (space3) setSpace3(false); else if (tool !== 'select') setTool('select'); else t.blur?.() })
     if (writing) return
     if (cmd && k === 'z') return go(() => { if (!jobs.length) back(e.shiftKey ? pic.redo : pic.undo) })
     if (cmd && k === 'j') return go(doDuplicate)
@@ -574,6 +588,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     if (e.key === '[' || e.key === ']') return go(() => setBrush((b) => ({ ...b, size: clamp(Math.round(b.size * (e.key === '[' ? 0.8 : 1.25)), 4, 400) })))
     if (e.key === '+' || e.key === '=') return go(() => step(1))
     if (e.key === '-') return go(() => step(-1))
+    if (k === 'd') return go(() => setSpace3((v) => !v && shown.length > 1))
     if (e.key === '0') return go(() => zoomTo(null))
     if (e.key === '1') return go(() => zoomTo(1))
   }
@@ -594,45 +609,50 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const boxPath = (r: Placed) => { const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => { const m = middle(r), an = ((r.angle || 0) * Math.PI) / 180, dx = (a - 0.5) * r.width, dy = (b - 0.5) * r.height; return `${(m.x + dx * Math.cos(an) - dy * Math.sin(an)) * z} ${(m.y + dx * Math.sin(an) + dy * Math.cos(an)) * z}` }); return `M${c.join('L')}Z` }
   const heldMoved = !!held && (Math.abs(held.at.left - held.from.left) + Math.abs(held.at.top - held.from.top) + Math.abs(held.at.width - held.from.width) > 1 || !!held.at.angle)
   const handling = !!draft || !!(grab.current && 'moved' in grab.current && grab.current.moved)
-  const field = held ? { box: around([held.at]), name: held.own ? 'this area' : `the ${held.label.toLowerCase()}`, thing: true } : one && one.kind !== 'group' && !selGround && selBox && tool === 'select' ? { box: around([selBox]), name: one.name, thing: false } : null
-  const many = !held && tool === 'select' && selBox && (chosen.length > 1 || one?.kind === 'group') ? { box: around([selBox]) } : null
+  const field = held ? { box: around([held.at]), name: held.own ? 'this area' : `the ${held.label.toLowerCase()}`, thing: true } : !panel && one && one.kind !== 'group' && !selGround && selBox && tool === 'select' ? { box: around([selBox]), name: one.name, thing: false } : null
+  const many = !panel && !held && tool === 'select' && selBox && (chosen.length > 1 || one?.kind === 'group') ? { box: around([selBox]) } : null
   const seconds = (j: Job) => Math.max(0, Math.round((clock - (j.since || clock)) / 1000))
   const strip = useMemo(() => versions.map((v) => ({ id: v.id, path: v.thumb ? url(v.thumb) : '', filename: v.note } as SourceImage)), [versions, url])
   const handles = (free8: boolean) => <>{['nw', 'ne', 'sw', 'se', ...(free8 ? ['n', 's', 'e', 'w'] : [])].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}<i className="turn" data-how="turn" /></>
   const seg = (items: [string, boolean, () => void, string?][]) => <div className="pe-seg">{items.map(([l, a, f, tip]) => <button key={l} className={a ? 'on' : ''} onClick={f} title={tip}>{l}</button>)}</div>
   const lookNow = insideLayer ? pic.thingsOf(insideLayer) : ground ? pic.thingsOf(ground) : null
 
+  const exportItems: MenuItem[] = [{ label: 'Photoshop file, all layers', icon: 'layers', off: !isLayered, do: () => void pic.run('Writing the Photoshop file', { action: 'psd' }).then((r) => { if (r) fetchFile(r.files[0]) }) }, { label: 'The picture as it looks', icon: 'image', do: () => fetchFile(pic.picture()) }, ...(picks.length ? [{ label: `${names(tops)} to the library`, icon: 'folder-plus' as const, off: !isLayered, do: () => doExport(tops) }] : [])]
   return (
     <div className="pe" ref={root} data-testid="picture-editor">
       <style>{EDITOR_CSS}</style>
       {panel && createPortal(
         <LayerPanel
-          layers={layers} flat={!isLayered} picks={picks} pick={pick} hover={hover?.layer || null} setHover={(id) => setHover(id ? { layer: id } : null)} url={url} arrange={pic.arrange}
-          splitting={splitting} setSplitting={setSplitting} look={pic.thingsOf(splitLayer)} onThing={(t) => setHover(t ? { thing: t } : null)} onSplit={doSplit} onVector={doVector} onRaw={doRaw}
-          onAdd={addMenu} onGroup={doGroup} onDuplicate={doDuplicate} onDelete={doDelete} menu={(e, items) => setMenu({ x: e.clientX, y: e.clientY, items })} itemsFor={itemsFor} renaming={renaming} setRenaming={setRenaming} onAssets={onAssets}
+          layers={layers} flat={!isLayered} W={W} H={H} picks={picks} pick={pick} hover={hover?.layer || null} setHover={(id) => setHover(id ? { layer: id } : null)} url={url} arrange={pic.arrange}
+          within={splitLayer || ground} look={pic.thingsOf(splitLayer || ground)} heldThing={held?.name || null} hoverThing={hover?.thing?.name || null} onThing={(t) => setHover(t ? { thing: t } : null)} holdThing={(t) => { setSpace3(false); setTool('select'); hold(t, splitLayer || ground) }}
+          onSplit={doSplit} splitting={splitting} setSplitting={setSplitting} busyAt={(t) => jobs.some((j) => j.at?.join() === t.box.join())} natural={(l) => solidOf(l)?.own} prompt={doPrompt} recolour={doRecolour}
+          doing={{ fit: doFit, vector: doVector, raw: doRaw, erase: () => { setSpace3(false); setTool('erase') }, replace: (l) => setChoose({ replace: l.id! }), upscale: doUpscale, order: doOrder, align: doAlign, flip: doFlip, merge: doMerge, ungroup: doUngroup, group: doGroup, duplicate: doDuplicate, remove: doDelete, add: addMenu, download: (e) => setMenu({ x: e.clientX, y: e.clientY - 130, items: exportItems }) }}
+          menu={(e, items) => setMenu({ x: e.clientX, y: e.clientY, items })} itemsFor={itemsFor} renaming={renaming} setRenaming={setRenaming} onAssets={onAssets}
         />, panel)}
 
       <div
         ref={stageRef} className={`pe-stage t-${tool}${space ? ' pan' : ''}${hover && tool === 'select' ? ' over' : ''}`} data-testid="pe-stage"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { grab.current = null; setDraft(null); setArea(null); setStroke(null) }} onPointerLeave={() => { setPointer(null); if (!grab.current) setHover(null) }} onDoubleClick={twice} onContextMenu={context}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true) } }} onDragLeave={() => setDrop(false)} onDrop={(e) => { e.preventDefault(); setDrop(false); for (const f of e.dataTransfer.files) void addFile(f) }}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true) } }} onDragLeave={() => setDrop(false)} onDrop={(e) => { e.preventDefault(); setDrop(false); for (const f of e.dataTransfer.files) void addFile(f, 'layer') }}
       >
-        {W > 0 && (
+        {W > 0 && space3 && <Explode layers={shown} W={W} H={H} z={z * 0.82} mid={mid} depth={depth} turn={turn} setTurn={setTurn} url={url} picks={picks} hover={hover?.layer || null} setHover={(id) => setHover(id ? { layer: id } : null)} solid={(l, x, y) => { const o = solidOf(l); return !o || o.a[Math.min(o.h - 1, Math.floor(y * o.h)) * o.w + Math.min(o.w - 1, Math.floor(x * o.w))] > 40 }} outline={(l) => { const o = solidOf(l); return o?.lines.length ? o.lines : undefined }} pick={(id, e) => { if (!id) clear(); else if (e.shiftKey || e.metaKey) setPicks((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])); else pick([id]) }} menu={(id, e) => { if (!picks.includes(id)) pick([id]); setMenu({ x: e.clientX, y: e.clientY, items: itemsFor(id) }) }} />}
+        {W > 0 && !space3 && (
+          <>{shown.some((x) => x.l.feather) && <svg width={0} height={0} style={{ position: 'absolute' }}>{shown.filter((x) => x.l.feather).map(({ l }) => <filter key={l.id} id={`pe-feather-${l.id}`} x="0" y="0" width="1" height="1"><feGaussianBlur in="SourceAlpha" stdDeviation={Math.max(0.5, (l.feather! / 2) * z)} /><feComponentTransfer result="soft"><feFuncA type="linear" slope={2} intercept={-1} /></feComponentTransfer><feComposite in="SourceGraphic" in2="soft" operator="in" /></filter>)}</svg>}
           <div className={`pe-paper${tool === 'frame' ? ' open' : ''}`} style={{ left: ox, top: oy, width: W * z, height: H * z, imageRendering: zoom >= 3 ? 'pixelated' : undefined }}>
             {before && doc?.original
               ? <img src={url(doc.original)} alt="" draggable={false} style={{ left: 0, top: 0, width: W * z, height: H * z }} />
               : shown.map(({ l, opacity }) => {
-                const style: React.CSSProperties = { left: l.left! * z, top: l.top! * z, width: l.width! * z, height: l.height! * z, opacity, mixBlendMode: (l.blend as React.CSSProperties['mixBlendMode']) || undefined, transform: [turnedCss(l.angle), l.flipX || l.flipY ? `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` : ''].filter(Boolean).join(' ') || undefined }
+                const style: React.CSSProperties = { left: l.left! * z, top: l.top! * z, width: l.width! * z, height: l.height! * z, opacity, filter: l.feather ? `url(#pe-feather-${l.id})` : undefined, mixBlendMode: (l.blend as React.CSSProperties['mixBlendMode']) || undefined, transform: [turnedCss(l.angle), l.flipX || l.flipY ? `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` : ''].filter(Boolean).join(' ') || undefined }
                 const painted = eraseLayer?.id === l.id
                 return [
                   painted && <canvas key={`${l.id}-c`} ref={eraser.canvas} style={{ ...style, visibility: eraser.ready ? undefined : 'hidden' }} />,
                   !(painted && eraser.ready) && <img key={l.id} src={url(l.file)} alt={l.name} draggable={false} onLoad={(e) => void learn(l, e.currentTarget)} ref={(el) => { if (el?.complete) void learn(l, el) }} style={{ ...style, ...(l.mask ? { maskImage: `url(${url(l.mask)})`, maskSize: '100% 100%' } : {}) }} />,
                 ]
               })}
-          </div>
+          </div></>
         )}
 
-        {W > 0 && !before && (
+        {W > 0 && !before && !space3 && (
           <svg className="pe-lines" style={{ left: ox, top: oy }} width={1} height={1}>
             {hoverLayer && !picks.includes(hoverLayer.id!) && leaves(all, [hoverLayer.id!]).map((l) => <Outline key={l.id} d={layerPath(l) || boxPath(placed(l))} fill />)}
             {hoverThing && hoverThing.kind !== 'area' && <Outline d={hoverThing.lines ? pathOf(hoverThing.lines, W * z, H * z) : boxPath(px(hoverThing.box))} fill />}
@@ -646,21 +666,21 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
           </svg>
         )}
 
-        {(hoverLayer || hoverThing) && tool === 'select' && !handling && (() => { const b = around([hoverLayer ? (leaves(all, [hoverLayer.id!]).length ? around(leaves(all, [hoverLayer.id!]).map(placed)) : { left: 0, top: 0, width: 0, height: 0 }) : px(hoverThing!.box)]); return <span className="pe-nametag" style={{ left: ox + (b.left + b.width / 2) * z, top: Math.max(8, oy + b.top * z - 8) }}>{hoverLayer ? hoverLayer.name : hoverThing!.label}</span> })()}
+        {(hoverLayer || hoverThing) && tool === 'select' && !handling && !space3 && (() => { const b = around([hoverLayer ? (leaves(all, [hoverLayer.id!]).length ? around(leaves(all, [hoverLayer.id!]).map(placed)) : { left: 0, top: 0, width: 0, height: 0 }) : px(hoverThing!.box)]); return <span className="pe-nametag" style={{ left: ox + (b.left + b.width / 2) * z, top: Math.max(8, oy + b.top * z - 8) }}>{hoverLayer ? hoverLayer.name : hoverThing!.label}</span> })()}
 
-        {jobs.filter((j) => j.at && j.since).map((j) => <div key={j.id} className="pe-shimmer" style={on(px(j.at!))} />)}
+        {!space3 && jobs.filter((j) => j.at && j.since).map((j) => <div key={j.id} className="pe-shimmer" style={on(px(j.at!))} />)}
         {area && <div className="pe-area" style={on(area)} />}
 
         {held && cut?.name === held.name && heldMoved && <Cut cut={cut} from={held.from} at={held.at} z={z} ox={ox} oy={oy} />}
-        {held && !held.hand && <div className={`pe-sel${held.lines ? ' slim' : ''}`} style={{ ...on(held.at), transform: turnedCss(held.at.angle) }} data-how="move">{handles(false)}</div>}
-        {tool === 'select' && selBox && !selGround && !before && <div className={`pe-sel slim${handLock ? ' locked' : ''}`} style={{ ...on(selBox), transform: turnedCss(selBox.angle) }}>{!handLock && handles(true)}</div>}
+        {held && !held.hand && !space3 && <div className={`pe-sel${held.lines ? ' slim' : ''}`} style={{ ...on(held.at), transform: turnedCss(held.at.angle) }} data-how="move">{handles(false)}</div>}
+        {tool === 'select' && selBox && !selGround && !before && !space3 && <div className={`pe-sel slim${handLock ? ' locked' : ''}`} style={{ ...on(selBox), transform: turnedCss(selBox.angle) }}>{!handLock && handles(true)}</div>}
         {tool === 'frame' && frame && <div className="pe-sel pe-frame" style={on(frame)} data-how="move">{['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}</div>}
         {tool === 'light' && W > 0 && <><div className="pe-glow" style={{ ...on({ left: 0, top: 0, width: W, height: H }), background: `radial-gradient(circle at ${light.x}% ${light.y}%, ${kelvin(light.kelvin)}${Math.round(light.power * 1.4).toString(16).padStart(2, '0')} 0%, transparent 45%), rgba(0,0,0,${(light.contrast / 100) * 0.35})` }} /><div className="pe-sun" style={{ left: ox + (light.x / 100) * W * z, top: oy + (light.y / 100) * H * z, background: kelvin(light.kelvin) }} /></>}
         {(tool === 'brush' && !brush.lasso || tool === 'erase' && eraseLayer) && pointer && <div className="pe-round" style={{ left: ox + pointer.x * z, top: oy + pointer.y * z, width: brush.size, height: brush.size }} />}
-        {edits.filter((x) => x.kind !== 'move' && !(held && x.box.join() === box01(held.from).join())).map((x) => { const r = on(px(x.to || x.box)); return <button key={x.id} className="pe-mark pe-float" style={{ left: r.left + r.width / 2, top: r.top + r.height / 2 }} onClick={() => setEdits((l) => l.filter((y) => y.id !== x.id))} title="Drop this change">{x.kind === 'color' && <i style={{ background: x.text }} />}{chip(x)}<Feather name="x" size={10} /></button> })}
+        {!space3 && edits.filter((x) => x.kind !== 'move' && !(held && x.box.join() === box01(held.from).join())).map((x) => { const r = on(px(x.to || x.box)); return <button key={x.id} className="pe-mark pe-float" style={{ left: r.left + r.width / 2, top: r.top + r.height / 2 }} onClick={() => setEdits((l) => l.filter((y) => y.id !== x.id))} title="Drop this change">{x.kind === 'color' && <i style={{ background: x.text }} />}{chip(x)}<Feather name="x" size={10} /></button> })}
 
         {/* at the object */}
-        {field && !handling && (
+        {field && !handling && !space3 && (
           <div className="pe-float pe-field" style={spot(on(field.box), stage, colour ? 236 : 88)} data-testid="pe-field">
             <div className="pe-seg wide">
               <button className={colour ? '' : 'on'} onClick={() => { setColour(false); sayRef.current?.focus() }}>Edit</button>
@@ -684,24 +704,24 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
         )}
 
         {/* the tools */}
-        <nav className="pe-float pe-rail" aria-label="Tools">
+        {!space3 && <nav className="pe-float pe-rail" aria-label="Tools">
           {TOOLS.map((t, i) => (t ? <button key={t.id} className={tool === t.id ? 'on' : ''} onClick={() => setTool(t.id)} title={t.tip}><Feather name={t.icon} size={16} /><span>{t.label}</span></button> : <hr key={i} />))}
           <button onClick={() => { const l = one && one.kind !== 'group' ? one : ground || shown[0]?.l; if (l) doRaw(l) }} disabled={!W} title={`Camera Raw${one && one.kind !== 'group' ? ` on ${one.name}` : ''}`}><Feather name="sliders" size={16} /><span>Raw</span></button>
-        </nav>
+        </nav>}
         <div className="pe-float pe-top left">
           <div className="pe-group"><button className="pe-ic" disabled={!!jobs.length || (current <= 0 && !pic.canUndo)} onClick={() => back(pic.undo)} title="Undo (⌘Z)" aria-label="Undo"><Feather name="corner-up-left" size={14} /></button><button className="pe-ic" disabled={!!jobs.length} onClick={() => back(pic.redo)} title="Redo (⇧⌘Z)" aria-label="Redo"><Feather name="corner-up-right" size={14} /></button></div>
           <span className="pe-file" title={`${pic.picture()} · ${W} × ${H}`}>{isLayered ? pic.picture().replace(/\.[^.]+$/, '.psd') : pic.picture()}{W > 0 && <em>{W} × {H}</em>}</span>
         </div>
         <div className="pe-float pe-top right">
-          {doc?.original && versions.length > 1 && <button className="pe-pillbtn" onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original">Original</button>}
+          {shown.length > 1 && seg([['2D', !space3, () => setSpace3(false), 'The picture'], ['3D', space3, () => { setTool('select'); setSpace3(true) }, 'The layers pulled apart (D)']])}
+          {doc?.original && versions.length > 1 && !space3 && <button className="pe-pillbtn" onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original">Original</button>}
           <div className="pe-group"><button className="pe-ic" onClick={() => step(-1)} title="Zoom out (−)" aria-label="Zoom out"><Feather name="minus" size={14} /></button><button className="pe-zoom" onClick={() => zoomTo(view.zoom === null ? 1 : null)} title="All of it, or one to one (0, 1)">{zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %</button><button className="pe-ic" onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in"><Feather name="plus" size={14} /></button></div>
-          <div className="pe-group">
-            <button className="pe-ic" disabled={!doc} title="Download" aria-label="Download" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY + 8, items: [{ label: 'Photoshop file, all layers', icon: 'layers', off: !isLayered, do: () => void pic.run('Writing the Photoshop file', { action: 'psd' }).then((r) => { if (r) fetchFile(r.files[0]) }) }, { label: 'The picture as it looks', icon: 'image', do: () => fetchFile(pic.picture()) }] })}><Feather name="download" size={14} /></button>
+          {onWide && <div className="pe-group">
             {onWide && <button className="pe-ic" onClick={onWide} title={wide ? 'Bring the chat back (F)' : 'More room (F)'} aria-label={wide ? 'Bring the chat back' : 'More room'}><Feather name={wide ? 'minimize-2' : 'maximize-2'} size={14} /></button>}
-          </div>
+          </div>}
         </div>
 
-        {tool === 'select' && W > 0 && lookNow && (lookNow.blind
+        {tool === 'select' && W > 0 && !space3 && lookNow && (lookNow.blind
           ? <div className="pe-float pe-note">What is in it could not be read just now.<button className="pe-pillbtn" onClick={() => pic.look(insideLayer || ground, true)}>Look again</button></div>
           : insideLayer ? <div className="pe-float pe-note">Inside {insideLayer.name}{lookNow.looking && !lookNow.things.length ? ': looking…' : ''}<button className="pe-pillbtn" onClick={() => setInside(null)}>Leave</button></div>
           : lookNow.looking && !lookNow.things.length ? <div className="pe-note quiet">Finding what is in the picture</div> : null)}
@@ -718,7 +738,13 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
               {jobs.length > 1 && <span className="pe-dim">{jobs.length - 1} more after this</span>}
             </div>
           )}
-          {tool === 'select' || tool === 'style' ? (
+          {space3 ? (
+            <div className="pe-tooldock">
+              <label className="pe-slider"><span>Depth</span><input type="range" min={0} max={320} value={depth} onChange={(e) => setDepth(Number(e.target.value))} /><em>{depth}</em></label>
+              <button className="pe-pillbtn" onClick={() => { setTurn(FRONT); setDepth(80) }}>Reset view</button>
+              <span className="pe-dim">Drag to turn it, click a layer to pick it</span>
+            </div>
+          ) : tool === 'select' || tool === 'style' ? (
             <div className="pe-composer">
               {tool === 'style' && <div className="pe-chips">{EDITOR_STYLES.map((s) => <button key={s.label} className={`pe-chipbtn${whole === s.prompt ? ' on' : ''}`} onClick={() => setWhole((v) => (v === s.prompt ? '' : s.prompt))}>{s.label}</button>)}</div>}
               {edits.length > 0 && <div className="pe-chips">{edits.map((x) => <span key={x.id} className="pe-chip">{x.kind === 'color' && <i style={{ background: x.text }} />}<span>{chip(x)}</span><button aria-label="Drop this change" onClick={() => { setEdits((l) => l.filter((y) => y.id !== x.id)); if (x.kind === 'move') setHeld((h) => (h && box01(h.from).join() === x.box.join() ? { ...h, at: h.from } : h)) }}><Feather name="x" size={10} /></button></span>)}</div>}
@@ -768,12 +794,6 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
               <button className="pe-btn go" onClick={() => { const { x, y, kelvin: kv, power, contrast } = light; setTool('select'); void pic.run('New light', { action: 'light', light: { x, y, kelvin: kv, power, contrast } }, { at: [0, 0, 1, 1] }) }}>Apply light</button>
             </div>
           ) : null}
-          {tool === 'select' && one && one.kind !== 'group' && !selGround && isLayered && !jobs.length && !edits.length && !whole && (
-            <div className="pe-place">
-              {([['X', 'left'], ['Y', 'top'], ['W', 'width'], ['H', 'height']] as const).map(([u, k]) => <Num key={k} first value={Math.round(one[k]!)} unit={u} label={k} disabled={handLock} onSet={(v) => { if ((k === 'width' || k === 'height') && v < 1) return; const id = one.id!, q = v / one[k]!; pic.arrange((ls) => ls.map((l) => (l.id !== id ? l : k === 'left' || k === 'top' ? { ...l, [k]: Math.round(v) } : { ...l, width: Math.max(1, Math.round(l.width! * q)), height: Math.max(1, Math.round(l.height! * q)) })), `${one.name} ${k === 'left' || k === 'top' ? 'moved' : 'resized'}`, 700) }} />)}
-              <Num value={one.angle || 0} unit="°" label="Turned" disabled={handLock} onSet={(v) => { const id = one.id!; pic.arrange((ls) => ls.map((l) => (l.id === id ? { ...l, angle: normal(v) || undefined } : l)), `${one.name} turned`, 700) }} />
-            </div>
-          )}
         </div>
       </div>
 
@@ -782,13 +802,13 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
       {choose && (
         <div className="pe-choose" onClick={() => setChoose(null)}>
           <div onClick={(e) => e.stopPropagation()}>
-            <header className="pe-cardhead"><span className="pe-cardtitle"><Feather name="image" size={14} />{choose === 'layer' ? 'A picture as a layer' : 'A picture to go by'}</span><button className="pe-ic" onClick={() => setChoose(null)} aria-label="Close"><Feather name="x" size={14} /></button></header>
-            <div className="pe-grid">{pictures.filter((f) => f !== pic.picture()).map((f) => <button key={f} title={f} onClick={() => { setChoose(null); if (choose === 'layer') addPicture(f); else setRefs((l) => (l.includes(f) ? l : [...l, f].slice(-6))) }}><img src={url(f)} alt="" loading="lazy" /><span>{f}</span></button>)}</div>
+            <header className="pe-cardhead"><span className="pe-cardtitle"><Feather name="image" size={14} />{choose === 'reference' ? 'A picture to go by' : choose === 'layer' ? 'A picture as a layer' : 'A picture in its place'}</span><button className="pe-ic" onClick={() => setChoose(null)} aria-label="Close"><Feather name="x" size={14} /></button></header>
+            <div className="pe-grid"><button onClick={() => { uploadFor.current = choose; setChoose(null); upload.current?.click() }}><span className="pe-uploadtile"><Feather name="upload" size={18} />Upload</span></button>{pictures.filter((f) => f !== pic.picture()).map((f) => <button key={f} title={f} onClick={() => { const as = choose; setChoose(null); pictureFor(f, as) }}><img src={url(f)} alt="" loading="lazy" /><span>{f}</span></button>)}</div>
           </div>
         </div>
       )}
       {menu && createPortal(<Menu at={menu} onClose={() => setMenu(null)} />, document.body)}
-      <input ref={upload} type="file" accept="image/*" multiple hidden onChange={(e) => { for (const f of e.target.files || []) void addFile(f); e.target.value = '' }} />
+      <input ref={upload} type="file" accept="image/*" multiple hidden onChange={(e) => { for (const f of e.target.files || []) void addFile(f, uploadFor.current); e.target.value = '' }} />
       {raw && createPortal(<CameraRawOverlay sessionId={sessionId} filename={pic.picture()} layer={{ layers, id: raw.id!, width: W, height: H }} onClose={() => { setRaw(null); void pic.reopen(pic.picture()) }} onSaved={(f) => { setRaw(null); void pic.reopen(f) }} />, document.body)}
     </div>
   )
