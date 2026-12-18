@@ -80,7 +80,7 @@ measured alignment", "a generated checkerboard is not transparency"). Nano Banan
 
 | The skill asks for | Ask Oskar for (`generate_image` fields; prompts by `agents/CD-PROMPTING.md`) |
 |---|---|
-| A clean background plate + cut-outs of subject, foreground, atmosphere (hero-depth steps 1–2) | ONE scene, then `task: layer-decomposition` naming each plane. The plate comes back with the hidden part filled in, each plane as a full-frame layer with real alpha, aligned by construction (steps 3–4: same picture, same perspective, contact points shared). Still check the edges (step 5). |
+| A clean background plate + cut-outs of subject, foreground, atmosphere (hero-depth steps 1–2) | ONE scene, then `image_ops` `layers` {action: "split", layer: 0, prompt} naming each plane. The plate comes back with the hidden part filled in, each plane as a layer with real alpha and the picture's own pixels, at its exact place (steps 3–4: same picture, same perspective, contact points shared). Still check the edges (step 5). |
 | A cut-out of the product or a prop | `background: transparent` on the picture with the product — or from the split. |
 | The product the same in every shot (`--ref` every time) | Edit the SAME picture: `state: true` with it as `refs[0]` and "change only X, everything else stays exactly as it is", or a `mask`. The rest stays in place — this is what makes **states**: summer/winter, day/night, a door open and shut, a jar filled per variety, a lamp on. A scroll or a hover swaps states without a jump. |
 | A thing that moves across the scene | Split it out: its layer moves, the place behind it is already filled. |

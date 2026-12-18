@@ -1,112 +1,423 @@
 /**
- * G (Nano Banana 3 plan, 17 Dec 2026): a layered picture as the Layers subtab works with it.
+ * lib/layers.ts — a layered picture (rewritten 18 Dec 2026, Ralph: "the layers are stored in a psd file", "split layers
+ * into sublayers, so that we have then only the object", "convert a layer to vectors … while keeping the rest as pixels").
  *
- * On disk, one layered picture is: the flat picture (`<stem>.png`, what the website, the library tile and every tool
- * that knows nothing of layers use — rewritten whenever a layer changes or is switched off), one full-frame PNG per
- * layer (`<stem>-layer-N.png`, bottom to top, the first the filled-in background), and its LINEAGE record. The record's
- * `nb3.layerState` says which layers belong to it, their names, order, and which are switched off, moved or faded; a
- * change appends a new record for the same picture (a copy of the last one with the new state), so the library and
- * every reader take the latest. No new store. The Photoshop file is written when it is asked for, never kept up to date.
+ * One layered picture in a session folder:
+ *   <stem>.psd            the picture: layers, groups, names, eyes, opacity, blend modes, vector layers as Smart Objects.
+ *                         Written with every change; saved in Photoshop it comes back in with what was done there.
+ *   <stem>.png            the same as it looks, for pages, the library and every tool that knows nothing of layers
+ *   .layers/<stem>/       each layer's pixels at its own size, cut to what it holds (a vector layer: its SVG too), every
+ *                         state of them kept, and a small picture per version
+ *   LINEAGE.json          one record per version (`nb3.layerState`): the history. The last one is the picture as it is.
+ * A flat picture becomes one the first time it is changed here: the new `<stem>-edit`, its pixels the Background layer;
+ * the picture itself is never written over.
  *
- * Every action here is one image-op (`layers`), so Studio's Layers subtab and the agents' image_ops do the same thing.
+ * Every action is one image-op (`layers`), so the editor in IMAGE and the agents' image_ops do the same thing. Layers
+ * are named by `id` (or by name, or by place from the bottom). What the model does to layers: lib/layer-edits.ts.
  */
-import { copyFile, mkdir, unlink, writeFile } from 'fs/promises'
+import { copyFile, mkdir, readFile, rename, stat, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import sharp from 'sharp'
-import { callGemini, generateContentRaw } from './gemini'
-import { editInPlace, findAlpha } from './nb3-actions'
+import { generateContentRaw } from './gemini'
 import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 import { resolveInside } from './session-paths'
 import type { GenerationRecord, LayerState } from './types'
-import { packLayersToPsd } from './craft/psd-pack'
+import { compose, writePsd, type PsdEntry } from './craft/psd-pack'
+import { toSvg } from './craft/vector'
 import { readPsd } from './craft/psd-read'
+import type { EditStep, Light } from './layer-edits'
+
+/** A layer by its id, its name, or its place from the bottom. */
+export type LayerRef = string | number
 
 export type LayersAction =
-  | { action: 'open-psd' }
   | { action: 'state' }
-  | { action: 'set'; layers: LayerState[] }
-  | { action: 'merge'; indices: number[] }
-  | { action: 'duplicate'; index: number }
-  | { action: 'extract'; indices: number[]; outputName?: string }
+  | { action: 'open-psd' }
+  /** The whole stack as it should be: names, order, groups, eyes, places, opacity, blend, locks. `note` for the history. */
+  | { action: 'set'; layers: LayerState[]; note?: string }
+  | { action: 'merge'; layers: LayerRef[] }
+  | { action: 'duplicate'; layer: LayerRef }
+  | { action: 'group'; layers: LayerRef[]; name?: string }
+  /** A picture of the session as a new layer, in the middle, no larger than the frame. */
+  | { action: 'image'; file: string }
+  | { action: 'extract'; layers: LayerRef[]; outputName?: string }
   | { action: 'flatten'; outputName?: string }
   | { action: 'psd' }
   | { action: 'web' }
   | { action: 'name' }
-  | { action: 'edit'; indices: number[]; prompt: string; size?: '1K' | '2K' }
-  | { action: 'add'; prompt: string; size?: '1K' | '2K' }
-  /** One layer into several: the things named get their own, what is left of it stays. */
-  | { action: 'split'; index: number; prompt: string; size?: '1K' | '2K' }
-  /** One thing out of a layer (the background unless `index` says otherwise) as its own layer, the hole filled in. */
-  | { action: 'cut'; subject: string; index?: number }
+  /** One layer traced into shapes in its real colours; `preset`: one of craft-trace's own ("16 colors", "sketched art"). */
+  | { action: 'vector'; layer: LayerRef; preset?: string }
+  /** One layer as Camera Raw's stage developed it (the route's multipart save). */
+  | { action: 'develop'; layer: LayerRef; settings?: object; pixels?: { w: number; h: number; left?: number; top?: number; rgba: Buffer } }
+  /** Back to a version of the history. */
+  | { action: 'restore'; version: string }
+  // ── with Nano Banana 3 (lib/layer-edits.ts) ──
+  /** What is in the picture, or in one layer: names and boxes to click. */
+  | { action: 'objects'; layer?: LayerRef }
+  /** One layer into sublayers: the things named get their own (without a prompt: what is there), in a group. */
+  | { action: 'split'; layer: LayerRef; prompt?: string }
+  /** One thing out of a layer as its own, what was behind it filled in. */
+  | { action: 'cut'; subject: string; layer?: LayerRef; box?: [number, number, number, number] }
+  /** A new thing as a layer. */
+  | { action: 'add'; prompt: string }
+  /** Changes inside one layer: things described, recoloured, removed, moved, resized, turned; and a sentence for all. */
+  | { action: 'change'; layer?: LayerRef; edits?: EditStep[]; prompt?: string; references?: string[] }
+  /** The same moment from another camera (lib/layer-edits.ts SHOTS): the picture becomes one new layer; back in the history. */
+  | { action: 'shot'; shot: string }
+  /** New light, on one layer or on all that shows. */
+  | { action: 'light'; light: Light; prompt?: string }
+  /** Another frame, in pixels of the present one: smaller crops, larger goes on (`fill`: the new room is painted). */
+  | { action: 'frame'; left: number; top: number; width: number; height: number; fill?: boolean; prompt?: string }
 
 export interface LayersResult {
+  /** The layered picture: another name than asked for when a flat picture became one. */
+  picture: string
   layers: LayerState[]
-  /** Files written by this action, session-relative (a new picture, the PSD, the web files). */
-  files: string[]
   width: number
   height: number
+  /** The history, oldest first; `current` is the one the picture shows. */
+  versions?: { id: string; note: string; at: string; thumb?: string; current?: boolean }[]
+  /** Files written for the user, session-relative. */
+  files: string[]
   /** `web`: the picture as page markup — the frame with every layer at its place (skills/scroll-layers). */
   markup?: string
-  /** `open-psd`: what the file had that Oskar shows otherwise (adjustment layers, blend modes). */
+  /** What the user should know ("Photoshop's adjustment layers …"). */
   notes?: string[]
+  objects?: { label: string; box: [number, number, number, number]; kind?: 'part' | 'area' }[]
+  /** The layers this action made or changed, to pick them. */
+  touched?: string[]
 }
 
-type ImagesMdEntry = (filename: string, note: string, operation: string) => Promise<void>
+export type ImagesMdEntry = (filename: string, note: string, operation: string) => Promise<void>
 
 const stemOf = (f: string) => basename(f).replace(/\.[^.]+$/, '')
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'layer'
+const folderOf = (f: string) => (dirname(f) === '.' ? '' : dirname(f) + '/')
+export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'layer'
+const clip = (s: string, n = 60) => (s.trim().length > n ? s.trim().slice(0, n - 1).trimEnd() + '…' : s.trim())
 
-/** The picture's last record that has layers. */
-async function layeredRecord(sessionId: string, picture: string): Promise<GenerationRecord> {
-  const recs = (await readLineage(sessionId)).filter((r) => r.resultImage === picture && (r.nb3?.layerState?.length || r.nb3?.layers?.length))
-  const rec = recs[recs.length - 1]
-  if (!rec) throw new Error(`${picture} has no layers (split it first: Layers › Decompose Scene)`)
-  return rec
+/** A layer's pixels: straight RGBA of its box. */
+export interface Pixels { rgba: Buffer; left: number; top: number; width: number; height: number }
+
+/** A layered picture, open. */
+export interface Doc {
+  sessionId: string
+  dir: string
+  /** The flat picture's file: the layered picture's name in the library. */
+  picture: string
+  W: number
+  H: number
+  layers: LayerState[]
+  records: GenerationRecord[]
+  rec: GenerationRecord | null
+  entry: ImagesMdEntry
+  /** A flat picture being changed for the first time: its one layer, kept as the version "Original". */
+  first?: LayerState[]
 }
 
-/** The layers of a record; an older record (layers as file names only) gets plain names. */
-export function stateOf(rec: GenerationRecord): LayerState[] {
-  if (rec.nb3?.layerState?.length) return rec.nb3.layerState.map((l) => ({ ...l }))
-  return (rec.nb3?.layers || []).map((file, i) => ({ file, name: i === 0 ? 'Background' : `Layer ${i + 1}` }))
-}
+export const psdOf = (picture: string) => `${folderOf(picture)}${stemOf(picture)}.psd`
+const storeOf = (picture: string) => `${folderOf(picture)}.layers/${stemOf(picture)}`
+const hasLayers = (r: GenerationRecord) => !!(r.nb3?.layerState?.length || r.nb3?.layers?.length)
 
-/** One layer as it shows in the picture: full frame W×H, moved by dx/dy, faded by opacity — raw RGBA. */
-export async function placedLayer(path: string, l: Pick<LayerState, 'dx' | 'dy' | 'opacity'>, W: number, H: number): Promise<Buffer> {
-  const dx = Math.round(l.dx || 0), dy = Math.round(l.dy || 0)
-  let img = sharp(await sharp(path).ensureAlpha().resize(W, H, { fit: 'fill' }).png().toBuffer())
-  if (dx || dy) {
-    if (Math.abs(dx) >= W || Math.abs(dy) >= H) return Buffer.alloc(W * H * 4)
-    // two passes: sharp runs a chained extract before the extend
-    const grown = await img
-      .extend({ top: Math.max(dy, 0), bottom: Math.max(-dy, 0), left: Math.max(dx, 0), right: Math.max(-dx, 0), background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .png().toBuffer()
-    img = sharp(await sharp(grown).extract({ left: Math.max(-dx, 0), top: Math.max(-dy, 0), width: W, height: H }).png().toBuffer())
+/** A record's layers, as they are stored since 18 Dec 2026; an older record's whole-frame files get their box. */
+export async function layersOf(dir: string, rec: GenerationRecord): Promise<LayerState[]> {
+  const list: LayerState[] = rec.nb3?.layerState?.length ? rec.nb3.layerState.map((l) => ({ ...l })) : (rec.nb3?.layers || []).map((file, i) => ({ file, name: i ? `Layer ${i + 1}` : 'Background' }))
+  for (const [i, l] of list.entries()) {
+    if (l.id && (l.kind === 'group' || l.width)) continue
+    const m = await sharp(join(dir, l.file)).metadata()
+    Object.assign(l, { id: l.id || `${i + 1}`, left: Math.round(l.dx || 0), top: Math.round(l.dy || 0), width: m.width!, height: m.height! })
+    delete l.dx; delete l.dy
   }
-  const raw = await img.ensureAlpha().raw().toBuffer()
-  const op = l.opacity == null ? 1 : Math.max(0, Math.min(1, l.opacity))
-  if (op < 1) for (let i = 3; i < raw.length; i += 4) raw[i] = Math.round(raw[i] * op)
-  return raw
+  return list
 }
 
-/** Layers composited bottom to top (the switched-off ones left out) — raw RGBA W×H. */
-async function composite(sessionDir: string, layers: LayerState[], W: number, H: number): Promise<Buffer> {
-  const out = Buffer.alloc(W * H * 4)
-  for (const l of layers) {
-    if (l.hidden) continue
-    const src = await placedLayer(join(sessionDir, l.file), l, W, H)
-    for (let i = 0; i < out.length; i += 4) {
-      const a = src[i + 3] / 255
-      if (!a) continue
-      const b = out[i + 3] / 255, ao = a + b * (1 - a)
-      for (let c = 0; c < 3; c++) out[i + c] = Math.round((src[i + c] * a + out[i + c] * b * (1 - a)) / ao)
-      out[i + 3] = Math.round(ao * 255)
-    }
+/** Opens a picture: its layers, or none when it is flat. A Photoshop file changed outside comes in first. */
+export async function openDoc(dir: string, picture: string, entry: ImagesMdEntry = async () => {}): Promise<Doc> {
+  const sessionId = basename(dir)
+  const records = (await readLineage(sessionId)).filter((r) => r.resultImage === picture)
+  const rec = [...records].reverse().find(hasLayers) || null
+  const m = await sharp(join(dir, picture)).rotate().toBuffer({ resolveWithObject: true }).then((r) => r.info)
+  const doc: Doc = { sessionId, dir, picture, W: m.width, H: m.height, layers: rec ? await layersOf(dir, rec) : [], records: records.filter(hasLayers), rec, entry }
+  if (rec) await takeFromPhotoshop(doc)
+  return doc
+}
+
+/** A flat picture becomes a layered one, under a name of its own, with the first change that works (`save`). */
+async function layered(doc: Doc): Promise<Doc> {
+  if (doc.rec) return doc
+  let picture = `${folderOf(doc.picture)}${stemOf(doc.picture)}-edit.png`
+  for (let n = 2; existsSync(join(doc.dir, picture)); n++) picture = `${folderOf(doc.picture)}${stemOf(doc.picture)}-edit-${n}.png`
+  const from = doc.picture, all = await readLineage(doc.sessionId), src = join(doc.dir, from), m = await sharp(src).metadata()
+  const next: Doc = { ...doc, picture, layers: [], records: [], rec: null }
+  let l: LayerState
+  if ((m.orientation || 1) === 1 && m.space === 'srgb' && !m.hasAlpha && /^(jpeg|png|webp)$/.test(m.format || '')) {
+    // the picture's own file, byte for byte
+    const folder = storeOf(picture), file = `${folder}/1-0.${m.format === 'jpeg' ? 'jpg' : m.format}`
+    await mkdir(join(doc.dir, folder), { recursive: true })
+    await copyFile(src, join(doc.dir, file))
+    l = { id: '1', name: 'Background', file, left: 0, top: 0, width: doc.W, height: doc.H }
+  } else {
+    const { data, info } = await sharp(src).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    l = await store(next, { id: '1', name: 'Background' }, { rgba: data, left: 0, top: 0, width: info.width, height: info.height })
   }
+  next.rec = {
+    id: '', parentImage: from, sourceImages: [from], preset: 'Layers', userPrompt: '', actualPromptSent: '', resultImage: picture,
+    timestamp: '', mode: 'decompose', origin: originFrom(all, [from]),
+  }
+  next.layers = [l]
+  next.first = [l]
+  return next
+}
+
+/** The layer a reference means. */
+export function find(doc: Doc, ref: LayerRef | undefined): LayerState {
+  const all = doc.layers
+  const l = ref === undefined ? undefined
+    : typeof ref === 'number' ? all[ref]
+    : all.find((x) => x.id === ref) || all.find((x) => x.name.toLowerCase() === ref.toLowerCase())
+  if (!l) throw new Error(`no such layer: ${ref} (the picture has ${all.map((x) => x.name).join(', ') || 'none'})`)
+  return l
+}
+
+/** A layer and everything in it, in order. */
+export function within(layers: LayerState[], id: string): LayerState[] {
+  const ids = new Set([id])
+  return layers.filter((l) => { const inside = ids.has(l.id!) || (l.parent !== undefined && ids.has(l.parent)); if (inside) ids.add(l.id!); return inside })
+}
+
+const newId = (layers: LayerState[]) => String(1 + Math.max(0, ...layers.map((l) => Number(l.id) || 0)))
+
+export async function pixelsOf(doc: Doc, l: LayerState): Promise<Pixels> {
+  const { data, info } = await sharp(join(doc.dir, l.file)).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  // a layer's box may be set larger or smaller than its pixels (resized by its handles)
+  if (info.width === l.width && info.height === l.height) return { rgba: data, left: l.left!, top: l.top!, width: info.width, height: info.height }
+  const rgba = l.svg ? await renderSvg(await readFile(join(doc.dir, l.svg), 'utf8'), l.width!, l.height!)
+    : await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).resize(l.width, l.height, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer()
+  return { rgba, left: l.left!, top: l.top!, width: l.width!, height: l.height! }
+}
+
+const renderSvg = (svg: string, w: number, h: number) => sharp(Buffer.from(svg), { density: 72, limitInputPixels: false }).resize(w, h, { fit: 'fill' }).ensureAlpha().raw().toBuffer()
+export const png = (p: { rgba: Buffer; width: number; height: number }) => sharp(p.rgba, { raw: { width: p.width, height: p.height, channels: 4 } }).png({ compressionLevel: 4 })
+
+/** Whether nothing of it is see-through. */
+export function isOpaque(rgba: Buffer): boolean {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return false
+  return true
+}
+
+/** Cut to what is not clear. */
+function trimmed(p: Pixels): Pixels {
+  const { rgba, width: w, height: h } = p
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4
+    let a = 0
+    while (a < w && rgba[row + a * 4 + 3] === 0) a++
+    if (a === w) continue
+    let b = w - 1
+    while (rgba[row + b * 4 + 3] === 0) b--
+    if (a < x0) x0 = a
+    if (b > x1) x1 = b
+    if (y < y0) y0 = y
+    y1 = y
+  }
+  if (x1 < 0) return { rgba: Buffer.alloc(4), left: p.left, top: p.top, width: 1, height: 1 }
+  if (!x0 && !y0 && x1 === w - 1 && y1 === h - 1) return p
+  const W = x1 - x0 + 1, H = y1 - y0 + 1, out = Buffer.allocUnsafe(W * H * 4)
+  for (let y = 0; y < H; y++) rgba.copy(out, y * W * 4, ((y + y0) * w + x0) * 4, ((y + y0) * w + x0 + W) * 4)
+  return { rgba: out, left: p.left + x0, top: p.top + y0, width: W, height: H }
+}
+
+/** Writes a layer's pixels to a file of their own (earlier ones stay: the history shows them) → the layer with its box. */
+export async function store(doc: Doc, l: LayerState | Omit<LayerState, 'file'>, px: Pixels): Promise<LayerState> {
+  const p = trimmed(px), folder = storeOf(doc.picture)
+  await mkdir(join(doc.dir, folder), { recursive: true })
+  let n = 1
+  while (existsSync(join(doc.dir, `${folder}/${l.id}-${n}.png`))) n++
+  const file = `${folder}/${l.id}-${n}.png`
+  await writeFile(join(doc.dir, file), await png(p).toBuffer(), { flag: 'wx' })
+  const out: LayerState = { ...l, file, left: p.left, top: p.top, width: p.width, height: p.height }
+  delete out.web; delete out.svg
+  if (out.kind === 'vector') delete out.kind
   return out
 }
 
-const png = (raw: Buffer, W: number, H: number) => sharp(raw, { raw: { width: W, height: H, channels: 4 } }).png()
+/** The names of a record's layers, groups left out. */
+export const layerNames = (rec: GenerationRecord): string[] =>
+  rec.nb3?.layerState?.length ? rec.nb3.layerState.filter((l) => l.kind !== 'group').map((l) => l.name) : (rec.nb3?.layers || []).map((_, i) => (i ? `Layer ${i + 1}` : 'Background'))
+
+/** The layers that show, bottom to top, each with its groups' eye and opacity. */
+export function shown(layers: LayerState[]): LayerState[] {
+  const byId = new Map(layers.map((l) => [l.id!, l]))
+  return layers.filter((l) => l.kind !== 'group').flatMap((l) => {
+    let opacity = l.opacity ?? 1, hidden = !!l.hidden
+    for (let g = l.parent ? byId.get(l.parent) : undefined; g; g = g.parent ? byId.get(g.parent) : undefined) { opacity *= g.opacity ?? 1; hidden ||= !!g.hidden }
+    return hidden ? [] : [{ ...l, opacity }]
+  })
+}
+
+/** The picture as it looks (or only some of its layers): raw RGBA of the whole frame. */
+export async function flat(doc: Doc, layers = doc.layers, cache = new Map<string, Pixels>()): Promise<Buffer> {
+  const on = shown(layers)
+  const px = await Promise.all(on.map(async (l) => cache.get(l.id!) || pixelsOf(doc, l)))
+  return compose(doc.W, doc.H, on.map((l, i) => ({ ...px[i], opacity: l.opacity, blend: l.blend })))
+}
+
+// ── saving ──────────────────────────────────────────────────────────────────
+
+const stampOf = async (file: string) => { const s = await stat(file); return `${s.size}-${Math.round(s.mtimeMs)}` }
+const psdJobs = new Map<string, { again?: () => Promise<void>; run: Promise<void> }>()
+
+/** Waits until a picture's Photoshop file is written. */
+export const psdWritten = async (dir: string, picture: string) => { for (let j; (j = psdJobs.get(join(dir, psdOf(picture)))); ) await j.run }
+
+/** Writes the Photoshop file after a change, one at a time per picture, always the newest state. */
+function queuePsd(doc: Doc, layers: LayerState[]) {
+  const key = join(doc.dir, psdOf(doc.picture))
+  const write = async () => {
+    const px = new Map<string, Pixels>()
+    for (const l of layers) if (l.kind !== 'group') px.set(l.id!, await pixelsOf(doc, l))
+    const entries: PsdEntry[] = []
+    const add = async (parent: string | undefined): Promise<void> => {
+      for (const l of layers.filter((x) => x.parent === parent)) {
+        const common = { id: Number(l.id) || undefined, name: l.name, opacity: Math.round(255 * (l.opacity ?? 1)), visible: !l.hidden, blendMode: l.blend }
+        if (l.kind === 'group') { entries.push({ kind: 'group', ...common }); await add(l.id); entries.push({ kind: 'end' }) }
+        else entries.push({ kind: 'layer', ...common, ...px.get(l.id!)!, ...(l.svg ? { svg: await readFile(join(doc.dir, l.svg), 'utf8') } : {}) })
+      }
+    }
+    await add(undefined)
+    await writePsd(key, doc.W, doc.H, entries, await flat(doc, layers, px))
+    await writeFile(join(doc.dir, storeOf(doc.picture), 'psd-written'), await stampOf(key))
+  }
+  const job = psdJobs.get(key)
+  if (job) { job.again = write; return }
+  const j: { again?: () => Promise<void>; run: Promise<void> } = { run: Promise.resolve() }
+  j.run = (async () => {
+    let next: (() => Promise<void>) | undefined = write
+    while (next) {
+      await next().catch((e) => console.error(`[layers] ${key}:`, e instanceof Error ? e.message : e))
+      next = j.again; j.again = undefined
+    }
+    psdJobs.delete(key)
+  })()
+  psdJobs.set(key, j)
+}
+
+/** A version: the flat picture, its small picture, its record, and the Photoshop file behind it. */
+export async function save(doc: Doc, layers: LayerState[], note: string, o: { sent?: string; version?: string } = {}): Promise<void> {
+  for (const l of layers) if (l.kind !== 'group' && (!resolveInside(doc.dir, l.file) || !existsSync(join(doc.dir, l.file)))) throw new Error(`no such layer file: ${l.file}`)
+  const folder = storeOf(doc.picture)
+  await mkdir(join(doc.dir, folder), { recursive: true })
+  if (doc.first) {
+    const first = doc.first, from = doc.rec!.parentImage!, id = newGenerationId(), m = await sharp(join(doc.dir, first[0].file)).metadata()
+    await sharp(join(doc.dir, first[0].file)).resize(480, 480, { fit: 'inside' }).webp({ quality: 85 }).toFile(join(doc.dir, `${folder}/v-${id}.webp`))
+    const rec: GenerationRecord = { ...doc.rec!, id, timestamp: new Date().toISOString(), preset: 'Original', nb3: { layers: [first[0].file], layerState: first, frame: [m.width!, m.height!], psdFile: psdOf(doc.picture) } }
+    await withSessionLock(doc.sessionId, () => appendLineageLocked(doc.sessionId, rec))
+    await doc.entry(doc.picture, `${from} opened for editing in layers (${psdOf(doc.picture)})`, 'layers')
+    doc.first = undefined; doc.rec = rec; doc.records.push(rec)
+  }
+  const id = newGenerationId(), whole = await flat(doc, layers)
+  const opaque = isOpaque(whole)
+  const pic = sharp(whole, { raw: { width: doc.W, height: doc.H, channels: 4 } }), tmp = join(doc.dir, `${folder}/flat-${id}.png`)
+  await Promise.all([
+    (opaque ? pic.clone().removeAlpha() : pic.clone()).png({ compressionLevel: 4 }).toFile(tmp).then(() => rename(tmp, join(doc.dir, doc.picture))),
+    o.version ? null : pic.clone().resize(480, 480, { fit: 'inside' }).webp({ quality: 85 }).toFile(join(doc.dir, `${folder}/v-${id}.webp`)),
+  ])
+  const prev = doc.rec!
+  const rec: GenerationRecord = {
+    ...prev, id, timestamp: new Date().toISOString(), preset: note, userPrompt: o.sent ?? '', actualPromptSent: o.sent ?? '', versionOf: o.version,
+    nb3: { ...prev.nb3, layers: layers.filter((l) => l.file).map((l) => l.file), layerState: layers, frame: [doc.W, doc.H], psdFile: psdOf(doc.picture) },
+  }
+  await withSessionLock(doc.sessionId, () => appendLineageLocked(doc.sessionId, rec))
+  doc.layers = layers; doc.rec = rec; doc.records.push(rec)
+  queuePsd(doc, layers)
+}
+
+function versions(doc: Doc): LayersResult['versions'] {
+  const current = doc.rec?.versionOf || doc.rec?.id
+  return doc.records.filter((r) => !r.versionOf).map((r) => {
+    const thumb = `${storeOf(doc.picture)}/v-${r.id}.webp`
+    return { id: r.id, note: r.preset || 'Layers', at: r.timestamp, ...(existsSync(join(doc.dir, thumb)) ? { thumb } : {}), ...(r.id === current ? { current: true } : {}) }
+  })
+}
+
+// ── Photoshop files ─────────────────────────────────────────────────────────
+
+/** Layers of a Photoshop file into a picture's store → its layers. */
+async function layersFromPsd(doc: Doc, file: string): Promise<{ layers: LayerState[]; notes: string[]; merged: Buffer | null }> {
+  const p = await readPsd(file), notes: string[] = []
+  if (p.layers.length > 400) throw new Error(`${p.layers.length} layers: merge some in Photoshop first (400 at most)`)
+  doc.W = p.width; doc.H = p.height
+  const used = new Set<string>(), ids = new Map<number, string>()
+  let free = 1 + Math.max(0, ...p.layers.map((l) => (l.id < 1e6 ? l.id : 0)))
+  const layers: LayerState[] = []
+  for (const l of p.layers) {
+    const id = l.id > 0 && l.id < 1e6 && !used.has(String(l.id)) ? String(l.id) : String(free++)
+    used.add(id); ids.set(l.n, id)
+    const blend = l.blend.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()
+    const common = {
+      id, name: (l.name || 'Layer').trim().slice(0, 60), ...(l.parent ? { parent: ids.get(l.parent) } : {}), ...(l.visible ? {} : { hidden: true }),
+      ...(l.opacity < 254 ? { opacity: +(l.opacity / 255).toFixed(3) } : {}), ...(['normal', 'pass-through'].includes(blend) ? {} : { blend }),
+    }
+    if (l.group) { layers.push({ ...common, kind: 'group', file: '' }); continue }
+    if (l.svg) { layers.push(await storeSvg(doc, common, l.svg, l)); continue }
+    const rgba = await sharp(await p.toPng(l.rgba, l.width, l.height)).ensureAlpha().raw().toBuffer()
+    layers.push(await store(doc, common, { rgba, left: l.left, top: l.top, width: l.width, height: l.height }))
+  }
+  if (p.skipped.length) notes.push(`Without pixels of their own, so not layers here: ${p.skipped.slice(0, 6).join(', ')}${p.skipped.length > 6 ? ` and ${p.skipped.length - 6} more` : ''}.`)
+  return { layers, notes, merged: p.merged ? await sharp(await p.toPng(p.merged, p.width, p.height)).ensureAlpha().raw().toBuffer() : null }
+}
+
+/** A vector layer: its SVG and the SVG's rendering at the box's size, both files. */
+async function storeSvg(doc: Doc, l: LayerState | Omit<LayerState, 'file'>, svg: string, box: { left: number; top: number; width: number; height: number }): Promise<LayerState> {
+  const folder = storeOf(doc.picture)
+  await mkdir(join(doc.dir, folder), { recursive: true })
+  let n = 1
+  while (existsSync(join(doc.dir, `${folder}/${l.id}-${n}.png`))) n++
+  const file = `${folder}/${l.id}-${n}.png`, out = file.replace(/png$/, 'svg')
+  await writeFile(join(doc.dir, out), svg)
+  await writeFile(join(doc.dir, file), await png({ rgba: await renderSvg(svg, box.width, box.height), width: box.width, height: box.height }).toBuffer())
+  return { ...l, kind: 'vector', file, svg: out, left: box.left, top: box.top, width: box.width, height: box.height, web: undefined }
+}
+
+/** The Photoshop file was saved outside Oskar: what was done there becomes a version. */
+async function takeFromPhotoshop(doc: Doc) {
+  const file = join(doc.dir, psdOf(doc.picture)), written = join(doc.dir, storeOf(doc.picture), 'psd-written')
+  if (psdJobs.has(file)) return
+  if (!existsSync(file)) { queuePsd(doc, doc.layers); return }
+  const ours = await readFile(written, 'utf8').catch(() => null)
+  if (ours === null) { if (doc.records.some((r) => r.nb3?.psdFile === psdOf(doc.picture))) return; await keepOriginal(file); queuePsd(doc, doc.layers); return }
+  if (ours === await stampOf(file)) return
+  const { layers } = await layersFromPsd(doc, file)
+  if (layers.some((l) => l.kind !== 'group')) await save(doc, layers, 'Saved in Photoshop')
+}
+
+/** A Photoshop file from outside is never written over: it stays as `<stem>-original.psd`. */
+async function keepOriginal(file: string) {
+  let to = file.replace(/(\.ps[db])$/i, '-original$1')
+  for (let n = 2; existsSync(to); n++) to = file.replace(/(\.ps[db])$/i, `-original-${n}$1`)
+  await rename(file, to)
+}
+
+/** An uploaded Photoshop file opens as a layered picture. */
+export async function openPsd(dir: string, psd: string, entry: ImagesMdEntry = async () => {}): Promise<LayersResult> {
+  const file = resolveInside(dir, psd)
+  if (!file || !existsSync(file)) throw new Error(`no such file: ${psd}`)
+  let picture = `${folderOf(psd)}${stemOf(psd)}.png`
+  for (let n = 2; existsSync(join(dir, picture)); n++) picture = `${folderOf(psd)}${stemOf(psd)}-${n}.png`
+  const doc: Doc = { sessionId: basename(dir), dir, picture, W: 0, H: 0, layers: [], records: [], rec: null, entry }
+  const { layers, notes, merged } = await layersFromPsd(doc, file)
+  if (!layers.some((l) => l.kind !== 'group')) {
+    if (!merged) throw new Error(`${psd} has neither layers nor a saved picture`)
+    layers.push(await store(doc, { id: '1', name: 'Background' }, { rgba: merged, left: 0, top: 0, width: doc.W, height: doc.H }))
+  }
+  if (psdOf(picture) === psd) await keepOriginal(file)
+  doc.rec = { id: '', parentImage: psd, sourceImages: [psd], preset: '', userPrompt: '', actualPromptSent: '', resultImage: picture, timestamp: '', mode: 'decompose', origin: 'client' }
+  await save(doc, layers, 'Photoshop file')
+  return { picture, layers, notes, width: doc.W, height: doc.H, files: [picture], versions: versions(doc) }
+}
+
+// ── pages ───────────────────────────────────────────────────────────────────
 
 const pct = (n: number, of: number) => `${+((n / of) * 100).toFixed(3)}%`
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
@@ -116,12 +427,11 @@ const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
  * place in percent, the depth evenly from back to front (the page's author tunes it). Switched-off layers stay out.
  */
 export function layersMarkup(picture: string, layers: LayerState[], W: number, H: number): string {
-  const shown = layers.filter((l) => l.web && !l.hidden)
-  const stem = slug(stemOf(picture))
+  const on = layers.filter((l) => l.web && !l.hidden), stem = slug(stemOf(picture))
   return [
     `<div class="ol-frame" style="--ol-w:${W};--ol-h:${H}">`,
-    ...shown.map((l, i) => {
-      const w = l.web!, depth = i === 0 ? 0 : +(0.15 + 0.85 * (i / (shown.length - 1))).toFixed(2)
+    ...on.map((l, i) => {
+      const w = l.web!, depth = i === 0 ? 0 : +(0.15 + 0.85 * (i / (on.length - 1))).toFixed(2)
       return `  <img src="${attr(w.file)}" alt="" width="${w.w}" height="${w.h}" style="left:${pct(w.x, W)};top:${pct(w.y, H)};width:${pct(w.w, W)}" data-ol-depth="${depth}" data-slot="${stem}-${slug(l.name)}" data-usage="${i === 0 ? 'background' : 'layer'}"> <!-- ${l.name.replace(/--/g, '-')} -->`
     }),
     '</div>',
@@ -129,374 +439,203 @@ export function layersMarkup(picture: string, layers: LayerState[], W: number, H
 }
 
 /** A free name beside the picture: `<stem>-<what>.png`, `-2`, … */
-function freeName(sessionDir: string, picture: string, what: string, ext = 'png'): string {
-  const dir = dirname(picture) === '.' ? '' : dirname(picture) + '/'
+function freeName(dir: string, picture: string, what: string): string {
   for (let n = 1; ; n++) {
-    const name = `${dir}${stemOf(picture)}-${what}${n > 1 ? '-' + n : ''}.${ext}`
-    if (!existsSync(join(sessionDir, name))) return name
+    const name = `${folderOf(picture)}${stemOf(picture)}-${what}${n > 1 ? '-' + n : ''}.png`
+    if (!existsSync(join(dir, name))) return name
   }
 }
 
-/** Writes the flat picture of the state and appends the picture's record with it. */
-async function save(sessionId: string, sessionDir: string, picture: string, prev: GenerationRecord, layers: LayerState[], W: number, H: number) {
-  for (const l of layers) if (!resolveInside(sessionDir, l.file) || !existsSync(join(sessionDir, l.file))) throw new Error(`no such layer file: ${l.file}`)
-  await png(await composite(sessionDir, layers, W, H), W, H).toFile(join(sessionDir, picture))
-  await withSessionLock(sessionId, () => appendLineageLocked(sessionId, {
-    ...prev,
-    id: newGenerationId(),
-    timestamp: new Date().toISOString(),
-    nb3: { ...prev.nb3, layers: layers.map((l) => l.file), layerState: layers, psdFile: undefined },
+/** Some layers as a picture of their own in the library. */
+async function asPicture(doc: Doc, layers: LayerState[], outputName: string | undefined, what: string, note: string): Promise<string> {
+  const out = outputName || freeName(doc.dir, doc.picture, what)
+  if (!resolveInside(doc.dir, out)) throw new Error(`not a file inside the session folder: ${out}`)
+  await png({ rgba: await flat(doc, layers), width: doc.W, height: doc.H }).toFile(join(doc.dir, out))
+  await doc.entry(out, note, 'layers')
+  await withSessionLock(doc.sessionId, async () => appendLineageLocked(doc.sessionId, {
+    id: newGenerationId(), parentImage: doc.picture, sourceImages: [doc.picture], preset: 'Layer as picture', userPrompt: note, actualPromptSent: note,
+    resultImage: out, timestamp: new Date().toISOString(), mode: 'edit', origin: originFrom(await readLineage(doc.sessionId), [doc.picture]),
   }))
-}
-
-/** A picture made from layers goes into the library: IMAGES.md and a record that it came from the layered picture. */
-async function recordPicture(sessionId: string, picture: string, out: string, preset: string, note: string, entry: ImagesMdEntry) {
-  await entry(out, note, 'layers')
-  await withSessionLock(sessionId, async () => appendLineageLocked(sessionId, {
-    id: newGenerationId(), parentImage: picture, sourceImages: [picture], preset, userPrompt: note, actualPromptSent: note,
-    resultImage: out, timestamp: new Date().toISOString(), mode: 'edit',
-    origin: originFrom(await readLineage(sessionId), [picture]),
-  }))
-}
-
-/** A layer that fills the frame (a background), not a thing on a clear one. */
-function covers(raw: Buffer): boolean {
-  let solid = 0, seen = 0
-  for (let k = 3; k < raw.length; k += 4 * 97) { seen++; if (raw[k] > 250) solid++ }
-  return solid > seen * 0.97
-}
-
-/** A model answer → RGBA PNG at W×H. */
-async function answerLayer(dataUrl: string, W: number, H: number): Promise<Buffer> {
-  return sharp(Buffer.from(dataUrl.split(',')[1], 'base64')).ensureAlpha().resize(W, H, { fit: 'fill' }).png().toBuffer()
+  return out
 }
 
 /** Oskar's text model names the layers: one or two words each, what the thing is ("Coffee", "Napkin"). */
-export async function nameLayers(sessionDir: string, layers: LayerState[], W: number, H: number): Promise<string[]> {
-  const scale = Math.min(1, 512 / Math.max(W, H))
-  const w = Math.round(W * scale), h = Math.round(H * scale)
-  const parts: any[] = [{ text: `Here are the ${layers.length} layers of one picture, bottom to top. Name each layer by the thing it holds, in one or two plain English words ("Coffee", "Napkin", "Back wall"). The first is the background behind everything. Answer with a JSON array of ${layers.length} strings, nothing else.` }]
-  for (const l of layers) {
-    const shown = await sharp(await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H), { raw: { width: W, height: H, channels: 4 } })
-      .resize(w, h).flatten({ background: '#808080' }).jpeg({ quality: 80 }).toBuffer()
-    parts.push({ inlineData: { mimeType: 'image/jpeg', data: shown.toString('base64') } })
-  }
-  const r = await generateContentRaw({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 2048, responseMimeType: 'application/json' } }, process.env.OSKAR_TEXT_MODEL || 'gemini-3.8-flash')
-  if (!r.ok) throw new Error(`naming the layers: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
-  const data = await r.json()
-  const text = (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('')
-  const names = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1)) as string[]
-  if (!Array.isArray(names) || names.length !== layers.length) throw new Error(`naming the layers: the text model answered ${text.slice(0, 120)}`)
+export async function nameLayers(files: { path: string }[]): Promise<string[]> {
+  const parts: any[] = [{ text: `Here are the ${files.length} layers of one picture, bottom to top. Name each layer by the thing it holds, in one or two plain English words ("Coffee", "Napkin", "Back wall"). The first is the background behind everything. Answer with a JSON array of ${files.length} strings, nothing else.` }]
+  for (const f of files) parts.push({ inlineData: { mimeType: 'image/jpeg', data: (await sharp(f.path).resize(512, 512, { fit: 'inside' }).flatten({ background: '#808080' }).jpeg({ quality: 80 }).toBuffer()).toString('base64') } })
+  const names = await askJson<string[]>(parts)
+  if (!Array.isArray(names) || names.length !== files.length) throw new Error('naming the layers: the text model answered something else')
   return names.map((n) => String(n).trim().slice(0, 40))
 }
 
-/** The edit prompt for one picked layer — after Nano Banana 3's own wording for its layer actions (study, 10 Dec 2026). */
-const editPrompt = (name: string, instruction: string) =>
-  `The first image is one layer ("${name}") of the layered scene in the second image. In it: ${instruction.trim()} ` +
-  'Change only this layer. Keep its exact scale, position, bounds, orientation and perspective; match the light, colour and texture of the scene. ' +
-  'Return ONLY this layer, isolated on a completely transparent background, as the full frame at the same size, the thing exactly where it was.'
-
-const splitPrompt = (name: string, instruction: string) =>
-  `This image is one layer ("${name}") of a layered scene, on a transparent background. Split it into layers: ${instruction.trim().replace(/^layers:\s*/i, '')}. ` +
-  'Each named thing on its own layer, full frame at the same size, exactly where it is, with clean edges; what one thing hid of another is filled in. Change nothing else.'
-
-const addPrompt = (instruction: string) =>
-  `Into the scene in this image, add ${instruction.trim()}. Place it where it belongs, at a natural scale, lit like the scene. ` +
-  'Return ONLY the new thing, isolated on a completely transparent background, as the full frame at the same size, at its place in the frame.'
-
-/** More layers than this and a Photoshop file comes in by its outermost groups: one layer per group. */
-const MAX_PSD_LAYERS = 24
-
-/**
- * A Photoshop file of the session becomes a layered picture (18 Dec 2026): `<stem>.png` as Photoshop saved it, one
- * full-frame PNG per layer, and the record that makes it open in Layers like a split one. The file itself stays.
- */
-export async function openPsd(sessionDir: string, psd: string): Promise<{ picture: string; layers: LayerState[]; notes: string[]; width: number; height: number }> {
-  const sessionId = basename(sessionDir), file = resolveInside(sessionDir, psd)
-  if (!file || !existsSync(file)) throw new Error(`no such file: ${psd}`)
-  const p = await readPsd(file), W = p.width, H = p.height, notes: string[] = []
-  const dir = dirname(psd) === '.' ? '' : dirname(psd) + '/'
-  let picture = `${dir}${stemOf(psd)}.png`
-  for (let n = 2; existsSync(join(sessionDir, picture)); n++) picture = `${dir}${stemOf(psd)}-${n}.png`
-
-  const full = async (l: (typeof p.layers)[number]) => sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite([{ input: await p.toPng(l.rgba, l.width, l.height), left: l.left, top: l.top }]).png().toBuffer()
-  // one entry per layer, or per outermost group when there are too many
-  type Part = { name: string; from: typeof p.layers; whole: boolean }
-  let parts: Part[] = p.layers.map((l) => ({ name: l.name || 'Layer', from: [l], whole: false }))
-  if (parts.length > MAX_PSD_LAYERS) {
-    const top = (l: (typeof p.layers)[number]) => l.group.split(' / ')[0]
-    parts = []
-    for (const l of p.layers) {
-      const last = parts[parts.length - 1], g = top(l)
-      if (g && last?.whole && last.name === g) last.from.push(l)
-      else parts.push({ name: g || l.name || 'Layer', from: [l], whole: !!g })
-    }
-    notes.push(`${p.layers.length} layers came in as ${parts.length}: each outer group is one layer.`)
-    if (parts.length > 60) throw new Error(`${p.layers.length} layers in ${parts.length} outer groups: group or merge them in Photoshop first (60 at most).`)
-  }
-  const layers: LayerState[] = []
-  for (const part of parts) {
-    const out = freeName(sessionDir, picture, `layer-${slug(part.name)}`)
-    if (!part.whole) await writeFile(join(sessionDir, out), await full(part.from[0]))
-    else {
-      const on = part.from.some((l) => l.visible) ? part.from.filter((l) => l.visible) : part.from
-      await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-        .composite(await Promise.all(on.map(async (l) => ({ input: await (async () => {
-          const raw = Buffer.from(l.rgba); if (l.opacity < 255) for (let i = 3; i < raw.length; i += 4) raw[i] = Math.round(raw[i] * l.opacity / 255)
-          return p.toPng(raw, l.width, l.height)
-        })(), left: l.left, top: l.top })))).png().toFile(join(sessionDir, out))
-    }
-    const op = part.whole ? 1 : part.from[0].opacity / 255
-    layers.push({ file: out, name: part.name.trim().slice(0, 40), ...(part.from.some((l) => l.visible) ? {} : { hidden: true }), ...(op < 0.998 ? { opacity: +op.toFixed(3) } : {}) })
-  }
-  if (p.skipped.length) notes.push(`Without pixels of their own, so not layers here: ${p.skipped.slice(0, 6).join(', ')}${p.skipped.length > 6 ? ` and ${p.skipped.length - 6} more` : ''}. Their effect is in the picture, not in the layers.`)
-  const modes = [...new Set(p.layers.filter((l) => !['Normal', 'PassThrough'].includes(l.blend)).map((l) => `${l.name} (${l.blend})`))]
-  if (modes.length) notes.push(`Laid on plainly here, not blended: ${modes.slice(0, 6).join(', ')}.`)
-  if (!layers.length && !p.merged) throw new Error(`${psd} has neither layers nor a saved picture`)
-
-  await writeFile(join(sessionDir, picture), p.merged ? await p.toPng(p.merged, W, H) : await png(await composite(sessionDir, layers, W, H), W, H).toBuffer())
-  await withSessionLock(sessionId, () => appendLineageLocked(sessionId, {
-    id: newGenerationId(), parentImage: psd, sourceImages: [psd], preset: 'Photoshop file', userPrompt: '', actualPromptSent: '',
-    resultImage: picture, timestamp: new Date().toISOString(), mode: 'decompose', origin: 'client',
-    ...(layers.length > 1 ? { nb3: { layers: layers.map((l) => l.file), layerState: layers } } : {}),
-  }))
-  return { picture, layers, notes, width: W, height: H }
+/** A question to Oskar's text model that is answered in JSON. */
+export async function askJson<T>(parts: any[], quick = false): Promise<T> {
+  const r = await generateContentRaw({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json', ...(quick ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}) } }, process.env.OSKAR_TEXT_MODEL || 'gemini-3.8-flash')
+  if (!r.ok) throw new Error(`Oskar's text model: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
+  const text = ((await r.json()).candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('')
+  const a = Math.min(...['[', '{'].map((c) => text.indexOf(c)).filter((i) => i >= 0))
+  return JSON.parse(text.slice(a, Math.max(text.lastIndexOf(']'), text.lastIndexOf('}')) + 1)) as T
 }
 
-export async function runLayersAction(sessionDir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
-  const sessionId = basename(sessionDir)
+// ── the actions ─────────────────────────────────────────────────────────────
+
+const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'vector', 'develop', 'split', 'cut', 'add', 'change', 'shot', 'light', 'frame', 'set', 'name'])
+
+export async function runLayersAction(dir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
   if (a.action === 'open-psd') {
-    const o = await openPsd(sessionDir, picture)
+    const o = await openPsd(dir, picture, entry)
     await entry(o.picture, `${picture} opened: ${o.layers.length} layers`, 'layers')
-    return { layers: o.layers, files: [o.picture], width: o.width, height: o.height, notes: o.notes }
+    return o
   }
-  if (a.action === 'state') {
-    // a flat picture is a normal answer: no layers (the Layers subtab offers to split it)
-    const has = (await readLineage(sessionId)).some((r) => r.resultImage === picture && (r.nb3?.layerState?.length || r.nb3?.layers?.length))
-    if (!has) { const m = await sharp(join(sessionDir, picture)).metadata(); return { layers: [], files: [], width: m.width || 0, height: m.height || 0 } }
-  }
-  const prev = await layeredRecord(sessionId, picture)
-  let layers = stateOf(prev)
-  const meta = await sharp(join(sessionDir, layers[0].file)).metadata()
-  const W = meta.width!, H = meta.height!
+  let doc = await openDoc(dir, picture, entry)
   const files: string[] = []
-  const pick = (indices: number[]) => {
-    const ix = [...new Set(indices)].sort((x, y) => x - y)
-    if (!ix.length || ix.some((i) => i < 0 || i >= layers.length)) throw new Error(`no such layers: ${indices.join(', ')} (the picture has ${layers.length})`)
-    return ix
+  let touched: string[] | undefined
+  const done = (more: Partial<LayersResult> = {}): LayersResult => ({ picture: doc.picture, layers: doc.layers, width: doc.W, height: doc.H, versions: versions(doc), files, touched, ...more })
+  if (a.action === 'state') return done()
+  if (a.action === 'objects') {
+    const { objectsIn } = await import('./layer-edits')
+    return done({ objects: await objectsIn(doc, a.layer === undefined ? undefined : find(doc, a.layer)) })
   }
-  const done = (): LayersResult => ({ layers, files, width: W, height: H })
+  if (CHANGES.has(a.action)) doc = await layered(doc)
+  if (!doc.rec) throw new Error(`${picture} has no layers yet (split it, or change something in it first)`)
+  const put = (list: LayerState[], i: number, ...items: LayerState[]) => [...list.slice(0, i), ...items, ...list.slice(i)]
 
   switch (a.action) {
-    case 'state':
-      return done()
-
     case 'set':
-      layers = a.layers
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
+      await save(doc, a.layers, clip(a.note || 'Layers arranged'))
       return done()
 
     case 'merge': {
-      const ix = pick(a.indices)
-      if (ix.length < 2) throw new Error('merge needs two layers or more')
-      const merged = await composite(sessionDir, ix.map((i) => ({ ...layers[i], hidden: false })), W, H)
-      const out = freeName(sessionDir, picture, `layer-${slug(ix.map((i) => layers[i].name).join('-'))}`)
-      await png(merged, W, H).toFile(join(sessionDir, out))
-      const top = ix[ix.length - 1]
-      const one: LayerState = { file: out, name: ix.map((i) => layers[i].name).join(' + ').slice(0, 40) }
-      layers = layers.flatMap((l, i) => (i === top ? [one] : ix.includes(i) ? [] : [l]))
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
-      files.push(out)
+      const ids = new Set(a.layers.flatMap((r) => within(doc.layers, find(doc, r).id!).map((l) => l.id!)))
+      const list = doc.layers.filter((l) => ids.has(l.id!)), px = list.filter((l) => l.kind !== 'group')
+      if (px.length < 2) throw new Error('merge needs two layers or more')
+      const top = px[px.length - 1], outer = list.find((l) => !l.parent || !ids.has(l.parent))!
+      const rgba = await flat(doc, list.map((l) => (l.parent && !ids.has(l.parent) ? { ...l, parent: undefined } : l)))
+      const one = await store(doc, { id: newId(doc.layers), name: clip(a.layers.length === 1 ? find(doc, a.layers[0]).name : px.map((l) => l.name).join(' + '), 40), parent: outer.parent }, { rgba, left: 0, top: 0, width: doc.W, height: doc.H })
+      const layers = doc.layers.flatMap((l) => (l.id === top.id ? [one] : ids.has(l.id!) ? [] : [l]))
+      await save(doc, layers, `Merged: ${one.name}`)
+      touched = [one.id!]
       return done()
     }
 
     case 'duplicate': {
-      const [i] = pick([a.index])
-      const out = freeName(sessionDir, picture, `layer-${slug(layers[i].name)}-copy`)
-      await copyFile(join(sessionDir, layers[i].file), join(sessionDir, out))
-      layers.splice(i + 1, 0, { ...layers[i], file: out, name: `${layers[i].name} copy`.slice(0, 40), web: undefined })
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
-      files.push(out)
+      const l = find(doc, a.layer), block = within(doc.layers, l.id!), ids = new Map<string, string>()
+      let n = Number(newId(doc.layers))
+      for (const b of block) ids.set(b.id!, String(n++))
+      const copies = block.map((b) => ({ ...b, id: ids.get(b.id!)!, parent: b.parent && ids.has(b.parent) ? ids.get(b.parent) : b.parent, name: b === block[0] ? clip(`${b.name} copy`, 40) : b.name, web: undefined }))
+      await save(doc, put(doc.layers, doc.layers.indexOf(block[block.length - 1]) + 1, ...copies), `Duplicated: ${l.name}`)
+      touched = [copies[0].id]
+      return done()
+    }
+
+    case 'group': {
+      const picked = a.layers.map((r) => find(doc, r)), blocks = new Set(picked.flatMap((l) => within(doc.layers, l.id!).map((x) => x.id!)))
+      const g: LayerState = { id: newId(doc.layers), name: a.name?.trim().slice(0, 40) || 'Group', kind: 'group', file: '', parent: picked[0].parent }
+      const inside = doc.layers.filter((l) => blocks.has(l.id!)).map((l) => (picked.includes(l) ? { ...l, parent: g.id } : l))
+      const last = Math.max(...picked.map((l) => doc.layers.indexOf(l)))
+      const before = doc.layers.slice(0, last + 1).filter((l) => !blocks.has(l.id!)), after = doc.layers.slice(last + 1).filter((l) => !blocks.has(l.id!))
+      await save(doc, [...before, g, ...inside, ...after], `Grouped: ${g.name}`)
+      touched = [g.id!]
+      return done()
+    }
+
+    case 'image': {
+      const file = resolveInside(doc.dir, a.file)
+      if (!file || !existsSync(file)) throw new Error(`no such picture: ${a.file}`)
+      const svg = /\.svg$/i.test(a.file) ? await readFile(file, 'utf8') : null
+      const m = await sharp(file).rotate().toBuffer({ resolveWithObject: true }).then((r) => r.info)
+      const k = svg ? Math.min(1, doc.W * 0.5 / m.width, doc.H * 0.5 / m.height) : Math.min(1, doc.W / m.width, doc.H / m.height), w = Math.round(m.width * k), h = Math.round(m.height * k)
+      const box = { left: Math.round((doc.W - w) / 2), top: Math.round((doc.H - h) / 2), width: w, height: h }, named = { id: newId(doc.layers), name: clip(stemOf(a.file), 40) }
+      const l = svg ? await storeSvg(doc, named, svg, box)
+        : await store(doc, named, { ...box, rgba: await sharp(file).rotate().resize(w, h, { fit: 'fill' }).toColourspace('srgb').ensureAlpha().raw().toBuffer() })
+      await save(doc, [...doc.layers, l], `Added: ${l.name}`)
+      touched = [l.id!]
       return done()
     }
 
     case 'extract': {
-      const ix = pick(a.indices)
-      const out = a.outputName || freeName(sessionDir, picture, slug(ix.map((i) => layers[i].name).join('-')))
-      if (!resolveInside(sessionDir, out)) throw new Error(`not a file inside the session folder: ${out}`)
-      await png(await composite(sessionDir, ix.map((i) => ({ ...layers[i], hidden: false })), W, H), W, H).toFile(join(sessionDir, out))
-      await recordPicture(sessionId, picture, out, 'Layer as picture', `${ix.map((i) => layers[i].name).join(' + ')} from ${picture}`, entry)
-      files.push(out)
+      const picked = a.layers.map((r) => find(doc, r)), ids = new Set(picked.flatMap((l) => within(doc.layers, l.id!).map((x) => x.id!)))
+      const names = picked.map((l) => l.name)
+      files.push(await asPicture(doc, doc.layers.filter((l) => ids.has(l.id!)).map((l) => (picked.includes(l) ? { ...l, hidden: false, parent: undefined } : l)), a.outputName, slug(names.join('-')), `${names.join(' + ')} from ${doc.picture}`))
       return done()
     }
 
-    case 'flatten': {
-      const out = a.outputName || freeName(sessionDir, picture, 'flat')
-      if (!resolveInside(sessionDir, out)) throw new Error(`not a file inside the session folder: ${out}`)
-      await png(await composite(sessionDir, layers, W, H), W, H).toFile(join(sessionDir, out))
-      await recordPicture(sessionId, picture, out, 'Flatten', `${picture} flattened (the layers that are on)`, entry)
-      files.push(out)
+    case 'flatten':
+      files.push(await asPicture(doc, doc.layers, a.outputName, 'flat', `${doc.picture} flattened (the layers that are on)`))
       return done()
-    }
 
-    case 'psd': {
-      // written now, from the layers as they are: never older than the picture (Ralph's study, 10 Dec 2026)
-      let out = join(dirname(picture) === '.' ? '' : dirname(picture), `${stemOf(picture)}.psd`)
-      // a Photoshop file that came from outside is never written over
-      if ((await readLineage(sessionId)).some((r) => r.preset === 'Photoshop file' && r.sourceImages.includes(out))) out = out.replace(/\.psd$/, '-oskar.psd')
-      await packLayersToPsd(
-        await Promise.all(layers.map(async (l) => ({
-          buffer: await png(await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H), W, H).toBuffer(),
-          name: l.name, visible: !l.hidden, opacity: Math.round(255 * (l.opacity == null ? 1 : l.opacity)),
-        }))),
-        join(sessionDir, out),
-      )
-      files.push(out)
+    case 'psd':
+      await psdWritten(doc.dir, doc.picture)
+      if (!existsSync(join(doc.dir, psdOf(doc.picture)))) { queuePsd(doc, doc.layers); await psdWritten(doc.dir, doc.picture) }
+      if (!existsSync(join(doc.dir, psdOf(doc.picture)))) throw new Error('the Photoshop file could not be written (see the server log)')
+      files.push(psdOf(doc.picture))
       return done()
-    }
 
     case 'web': {
-      // per layer: WebP cut to what it holds, with its place in the frame — a page moves them at different speeds
-      const dir = join(dirname(picture) === '.' ? '' : dirname(picture), `${stemOf(picture)}-web`)
-      await mkdir(join(sessionDir, dir), { recursive: true })
-      for (let i = 0; i < layers.length; i++) {
-        const l = layers[i]
-        const raw = await placedLayer(join(sessionDir, l.file), l, W, H)
-        let x0 = W, y0 = H, x1 = -1, y1 = -1
-        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (raw[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
-        if (x1 < 0) { layers[i] = { ...l, web: undefined }; continue }
-        if (i === 0) { x0 = 0; y0 = 0; x1 = W - 1; y1 = H - 1 } // the background: the whole frame
-        const box = { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }
-        const file = `${dir}/${String(i + 1).padStart(2, '0')}-${slug(l.name)}.webp`
-        await sharp(raw, { raw: { width: W, height: H, channels: 4 } }).extract(box).webp({ quality: 82, alphaQuality: 90 }).toFile(join(sessionDir, file))
-        layers[i] = { ...l, web: { file, x: box.left, y: box.top, w: box.width, h: box.height } }
+      // per layer: WebP cut to what it holds (a vector layer: its SVG), with its place in the frame
+      const out = `${folderOf(doc.picture)}${stemOf(doc.picture)}-web`
+      await mkdir(join(doc.dir, out), { recursive: true })
+      const layers = [...doc.layers]
+      let n = 0
+      for (const [i, l] of layers.entries()) {
+        if (l.kind === 'group') continue
+        const file = `${out}/${String(++n).padStart(2, '0')}-${slug(l.name)}.${l.svg ? 'svg' : 'webp'}`
+        if (l.svg) await copyFile(join(doc.dir, l.svg), join(doc.dir, file))
+        else { const p = await pixelsOf(doc, l); await png(p).webp({ quality: 88, alphaQuality: 95 }).toFile(join(doc.dir, file)) }
+        layers[i] = { ...l, web: { file, x: l.left!, y: l.top!, w: l.width!, h: l.height! } }
         files.push(file)
       }
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
-      return { ...done(), markup: layersMarkup(picture, layers, W, H) }
+      const on = new Map(shown(layers).map((l) => [l.id!, l]))
+      const rec = { ...doc.rec, nb3: { ...doc.rec.nb3, layerState: layers } }
+      await withSessionLock(doc.sessionId, () => appendLineageLocked(doc.sessionId, { ...rec, versionOf: doc.rec!.versionOf || doc.rec!.id, id: newGenerationId(), timestamp: new Date().toISOString() }))
+      doc.layers = layers
+      return done({ markup: layersMarkup(doc.picture, layers.map((l) => (on.has(l.id!) ? { ...l, hidden: false } : { ...l, hidden: true })), doc.W, doc.H) })
     }
 
     case 'name': {
-      const names = await nameLayers(sessionDir, layers, W, H)
-      layers = layers.map((l, i) => ({ ...l, name: names[i] || l.name }))
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
+      const px = doc.layers.filter((l) => l.kind !== 'group'), names = await nameLayers(px.map((l) => ({ path: join(doc.dir, l.file) })))
+      await save(doc, doc.layers.map((l) => (px.includes(l) ? { ...l, name: names[px.indexOf(l)] || l.name } : l)), 'Layers named')
       return done()
     }
 
-    case 'edit': {
-      const ix = pick(a.indices)
-      if (!a.prompt?.trim()) throw new Error('say what should change in the picked layers')
-      const flat = await sharp(join(sessionDir, picture)).png().toBuffer()
-      // at most two at once (lib/gemini.ts gate): each picked layer is its own call
-      const made = await Promise.all(ix.map(async (i) => {
-        const l = layers[i]
-        const layerPng = await png(await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H), W, H).toBuffer()
-        const r = await callGemini({
-          prompt: editPrompt(l.name, a.prompt),
-          sourceImages: [{ data: layerPng.toString('base64'), mimeType: 'image/png' }, { data: flat.toString('base64'), mimeType: 'image/png' }],
-          background: i === 0 ? undefined : 'transparent',
-          imageSize: a.size || '2K',
-        })
-        const out = freeName(sessionDir, picture, `layer-${slug(l.name)}`)
-        await writeFile(join(sessionDir, out), await answerLayer((r.outputs.find((o) => o.role !== 'svg') || r.outputs[0]).dataUrl, W, H))
-        return { i, out }
-      }))
-      for (const { i, out } of made) { layers[i] = { ...layers[i], file: out, dx: 0, dy: 0, web: undefined }; files.push(out) }
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
+    case 'vector': {
+      const l = find(doc, a.layer)
+      if (l.kind === 'group') throw new Error('merge the group first: one layer becomes one drawing')
+      const p = await pixelsOf(doc, l), { svg } = await toSvg(p.rgba, p.width, p.height, a.preset)
+      const made = await storeSvg(doc, l, svg, p)
+      await save(doc, doc.layers.map((x) => (x.id === l.id ? made : x)), `Vector: ${l.name}`)
+      touched = [l.id!]
       return done()
     }
 
-    case 'add': {
-      if (!a.prompt?.trim()) throw new Error('say what to add')
-      const flat = await sharp(join(sessionDir, picture)).png().toBuffer()
-      const r = await callGemini({
-        prompt: addPrompt(a.prompt),
-        sourceImages: [{ data: flat.toString('base64'), mimeType: 'image/png' }],
-        background: 'transparent',
-        imageSize: a.size || '2K',
-      })
-      const out = freeName(sessionDir, picture, 'layer-added')
-      await writeFile(join(sessionDir, out), await answerLayer((r.outputs.find((o) => o.role !== 'svg') || r.outputs[0]).dataUrl, W, H))
-      layers.push({ file: out, name: 'New layer' })
-      // named like the others, by the text model; the names the layers have keep theirs
-      const names = await nameLayers(sessionDir, layers, W, H).catch(() => null)
-      if (names?.[layers.length - 1]) layers[layers.length - 1].name = names[layers.length - 1]
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
-      files.push(out)
+    case 'develop': {
+      const l = find(doc, a.layer)
+      if (l.kind === 'group') throw new Error('Camera Raw works on one layer: pick a layer of the group, or merge it')
+      if (!a.pixels?.rgba || a.pixels.rgba.length !== a.pixels.w * a.pixels.h * 4) throw new Error('the developed pixels are missing')
+      const made = await store(doc, { ...l }, { rgba: a.pixels.rgba, left: a.pixels.left ?? l.left!, top: a.pixels.top ?? l.top!, width: a.pixels.w, height: a.pixels.h })
+      await save(doc, doc.layers.map((x) => (x.id === l.id ? made : x)), `Camera Raw: ${l.name}`, { sent: JSON.stringify(a.settings || {}) })
+      touched = [l.id!]
       return done()
     }
 
-    case 'split': {
-      const [i] = pick([a.index])
-      if (!a.prompt?.trim()) throw new Error('name the things this layer should be split into')
-      const l = layers[i], own = await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H)
-      const r = await callGemini({
-        prompt: splitPrompt(l.name, a.prompt),
-        sourceImages: [{ data: (await png(own, W, H).toBuffer()).toString('base64'), mimeType: 'image/png' }],
-        task: 'layer-decomposition', imageSize: a.size || '2K',
-      })
-      const got = await Promise.all(r.outputs.filter((o) => o.ext !== 'svg').map(async (o) => sharp(await answerLayer(o.dataUrl, W, H)).raw().toBuffer()))
-      const parts = got.filter((g) => !covers(g)), taken = new Uint8Array(W * H)
-      if (!parts.length) throw new Error(`Nano Banana 3 found nothing to take out of "${l.name}"`)
-      for (const g of parts) for (let k = 0; k < taken.length; k++) if (g[k * 4 + 3] > taken[k]) taken[k] = g[k * 4 + 3]
-      const made: LayerState[] = []
-      // what is left: a background keeps the model's filled-in plate; a clear layer its own pixels minus the parts
-      const plate = got.find(covers)
-      let rest: Buffer | null = null
-      if (i === 0) rest = plate || own
-      else {
-        rest = Buffer.from(own); let left = 0, had = 0
-        for (let k = 0; k < taken.length; k++) { if (own[k * 4 + 3] > 40) had++; rest[k * 4 + 3] = Math.round(own[k * 4 + 3] * (1 - taken[k] / 255)); if (rest[k * 4 + 3] > 40) left++ }
-        if (left < had * 0.03) rest = null
-      }
-      for (const [k, raw] of [...(rest ? [rest] : []), ...parts].entries()) {
-        const out = freeName(sessionDir, picture, `layer-${slug(l.name)}-part`)
-        await png(raw, W, H).toFile(join(sessionDir, out))
-        files.push(out)
-        made.push({ file: out, name: rest && k === 0 ? l.name : 'New layer', ...(l.hidden ? { hidden: true } : {}), ...(l.opacity != null ? { opacity: l.opacity } : {}) })
-      }
-      layers.splice(i, 1, ...made)
-      const names = await nameLayers(sessionDir, layers, W, H).catch(() => null)
-      if (names) for (const m of made) if (m.name === 'New layer') m.name = names[layers.indexOf(m)] || m.name
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
+    case 'restore': {
+      const r = doc.records.find((x) => x.id === a.version)
+      if (!r) throw new Error('no such version')
+      doc.rec = r
+      if (r.nb3?.frame) [doc.W, doc.H] = r.nb3.frame
+      await save(doc, await layersOf(doc.dir, r), r.preset, { sent: r.userPrompt, version: r.versionOf || r.id })
       return done()
     }
 
-    case 'cut': {
-      if (!a.subject?.trim()) throw new Error('say what to cut out')
-      const [i] = pick([a.index ?? 0]), l = layers[i], subject = a.subject.trim()
-      const own = await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H)
-      const src = join(sessionDir, freeName(sessionDir, picture, 'cut-source'))
-      try {
-        await png(own, W, H).toFile(src)
-        const { alpha } = await findAlpha(src, subject)
-        const thing = Buffer.from(own), hole = Buffer.alloc(W * H); let n = 0
-        for (let k = 0; k < hole.length; k++) { thing[k * 4 + 3] = Math.round(own[k * 4 + 3] * alpha[k] / 255); if (thing[k * 4 + 3] > 24) { hole[k] = 255; n++ } }
-        if (n < 40) throw new Error(`"${subject}" was not found in "${l.name}"`)
-        // behind it: a background is filled in by the model inside the thing's place, everything else keeps its pixels
-        const soft = await sharp(hole, { raw: { width: W, height: H, channels: 1 } }).blur(Math.max(2, Math.min(W, H) * 0.004)).extractChannel(0).raw().toBuffer()
-        let behind: Buffer
-        if (covers(own)) {
-          for (let k = 0; k < hole.length; k++) hole[k] = soft[k] >= 10 ? 255 : 0
-          const r = await editInPlace({
-            prompt: `Remove ${subject} completely, with its shadow and reflection. Continue what is behind it: the same surfaces, pattern, light and grain. Add nothing new.`,
-            sourceImages: [{ data: (await png(own, W, H).removeAlpha().png().toBuffer()).toString('base64'), mimeType: 'image/png' }],
-            maskImage: { data: (await sharp(hole, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()).toString('base64'), mimeType: 'image/png' },
-          })
-          behind = await sharp(await answerLayer(r.outputs[0].dataUrl, W, H)).raw().toBuffer()
-        } else {
-          behind = Buffer.from(own)
-          for (let k = 0; k < hole.length; k++) behind[k * 4 + 3] = Math.round(own[k * 4 + 3] * (1 - alpha[k] / 255))
-        }
-        const out = freeName(sessionDir, picture, `layer-${slug(subject)}`)
-        await png(thing, W, H).toFile(join(sessionDir, out))
-        const under = freeName(sessionDir, picture, `layer-${slug(l.name)}`)
-        await png(behind, W, H).toFile(join(sessionDir, under))
-        layers.splice(i, 1, { ...l, file: under, dx: 0, dy: 0, web: undefined }, { file: out, name: subject.replace(/^(the|a|an)\s+/i, '').replace(/^./, (c) => c.toUpperCase()).slice(0, 40) })
-        files.push(out, under)
-      } finally { await unlink(src).catch(() => {}) }
-      await save(sessionId, sessionDir, picture, prev, layers, W, H)
+    case 'split': case 'cut': case 'add': case 'change': case 'shot': case 'light': case 'frame': {
+      const e = await import('./layer-edits')
+      touched = a.action === 'split' ? await e.split(doc, find(doc, a.layer), a.prompt)
+        : a.action === 'cut' ? await e.cut(doc, a.layer === undefined ? doc.layers.find((l) => l.kind !== 'group')! : find(doc, a.layer), a.subject, a.box)
+        : a.action === 'add' ? await e.add(doc, a.prompt)
+        : a.action === 'shot' ? await e.shot(doc, a.shot)
+        : a.action === 'light' ? await e.relight(doc, a.light, a.prompt)
+        : a.action === 'frame' ? await e.reframe(doc, a)
+        : await e.change(doc, a.layer === undefined ? undefined : find(doc, a.layer), a)
       return done()
     }
   }

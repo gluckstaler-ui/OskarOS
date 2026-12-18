@@ -176,8 +176,7 @@ export async function persistNb3Outputs(opts: PersistNb3Options): Promise<Persis
     // Names, not numbers: the model sends none, so Oskar's text model looks at the layers and names them (~13 s).
     let layerState = layerFiles.map((file, i) => ({ file, name: i === 0 ? 'Background' : `Layer ${i + 1}` }))
     try {
-      const meta = await sharp(layerAbsPaths[0]).metadata()
-      const names = await nameLayers(outputDir, layerState.map((l, i) => ({ ...l, file: path.basename(layerAbsPaths[i]) })), meta.width!, meta.height!)
+      const names = await nameLayers(layerAbsPaths.map((path) => ({ path })))
       layerState = layerState.map((l, i) => ({ ...l, name: names[i] || l.name }))
     } catch (err) {
       console.warn('[nb3] naming the layers failed; they keep plain names:', err)

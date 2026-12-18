@@ -155,7 +155,7 @@ function CanvasPreviewImpl({
   }, [selectedImage, sourceImages, isLayoutMode])
 
   // not over the Layers tab's picture: it covered Download there
-  const showSidebar = versionChain.length > 0 && !(activeTab === 'layers' && imageOpsSplitView)
+  const showSidebar = versionChain.length > 0
 
   return (
     <div

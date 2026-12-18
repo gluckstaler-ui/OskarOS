@@ -5,6 +5,7 @@
  * IMAGES.md entry.
  */
 
+import { refusedInARow } from '@/lib/gemini'
 import { NextResponse } from 'next/server'
 import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 import { join } from 'path'
@@ -34,6 +35,22 @@ async function describe(sessionDir: string, filename: string): Promise<OutputInf
     if (m.width && m.height) dimensions = `${m.width}x${m.height}`
   } catch {}
   return { filename, dimensions, sizeKB }
+}
+
+/**
+ * Steps with the image model can take minutes when Google is full, longer than a connection is kept open (a browser's,
+ * LiteSpeed's on the hub). A request with `job: true` is answered at once with the job's id; GET ?job=<id> says how it
+ * goes and, once it is done, gives what the request would have. Kept for ten minutes after the end.
+ */
+interface Job { at: number; done?: { status: number; body: unknown } }
+const jobs: Map<string, Job> = ((globalThis as any).__oskarImageJobs ??= new Map())
+
+export async function GET(request: Request) {
+  const id = new URL(request.url).searchParams.get('job')
+  if (!id) return NextResponse.json({ refused: refusedInARow() })
+  const job = jobs.get(id)
+  if (!job) return NextResponse.json({ error: 'This step is gone: the server was restarted. The picture is as it was before it.' }, { status: 404 })
+  return job.done ? NextResponse.json({ done: true, ...(job.done.body as object) }, { status: 200 }) : NextResponse.json({ done: false, refused: refusedInARow() })
 }
 
 export async function POST(request: Request) {
@@ -86,6 +103,16 @@ export async function POST(request: Request) {
   const tag = String(body.tag || 'B-ROLL').trim() || 'B-ROLL'
 
   const op = { operation, params } as ImageOp
+  if (body.job === true) {
+    for (const [k, j] of jobs) if (j.done && Date.now() - j.at > 600_000) jobs.delete(k)
+    const id = crypto.randomUUID(), job: Job = { at: Date.now() }
+    jobs.set(id, job)
+    void runImageOp(sessionDir, filename, op, tag)
+      .then((r) => { job.done = r.ok ? { status: 200, body: { ok: true, layers: r.layers, outputs: r.outputs.map((f) => ({ filename: f })) } } : { status: 400, body: { ok: false, error: r.error } } })
+      .catch((e) => { job.done = { status: 500, body: { ok: false, error: e instanceof Error ? e.message : String(e) } } })
+      .finally(() => { job.at = Date.now() })
+    return NextResponse.json({ job: id })
+  }
   const result = await runImageOp(sessionDir, filename, op, tag)
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 })

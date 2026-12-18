@@ -2,7 +2,7 @@
  * lib/craft/psd-read.ts — a Photoshop file's layers as pixels (PhotoCraft's `craft-psd`, 18 Dec 2026).
  *
  * The native program on the MacBook, the WebAssembly module on the hub (as psd-pack.ts). Every layer comes bottom to top
- * with its box in the canvas, its mask and clipping already in the alpha, and its group's eye and opacity applied.
+ * with its box in the canvas, its mask and clipping already in the alpha; a group comes before what lies in it.
  */
 import sharp from 'sharp'
 import { execFile } from 'child_process'
@@ -18,7 +18,15 @@ const WASM_CLI = join(process.cwd(), 'scripts/craft-image/develop.cjs')
 /** The hub (2 GB for everything) opens files up to this size. */
 const MAX_WASM_MB = Number(process.env.OSKAR_PSD_READ_MAX_MB) || 120
 
-export interface PsdLayerRead { name: string; group: string; visible: boolean; opacity: number; blend: string; left: number; top: number; width: number; height: number; rgba: Buffer }
+export interface PsdLayerRead {
+  /** A group of layers (no pixels); `n` is its number here, `parent` the number of the group it lies in (0: none). */
+  group: boolean; n: number; parent: number
+  /** Photoshop's own number of the layer. */
+  id: number
+  /** The SVG of a Smart Object that shows one. */
+  svg: string | null
+  name: string; visible: boolean; opacity: number; blend: string; left: number; top: number; width: number; height: number; rgba: Buffer
+}
 export interface PsdRead {
   width: number; height: number; depth: number; colorMode: string
   layers: PsdLayerRead[]

@@ -8,7 +8,7 @@
 import sharp from 'sharp'
 import { execFile } from 'child_process'
 import { existsSync } from 'fs'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises'
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, extname, join } from 'path'
 import { promisify } from 'util'
@@ -19,24 +19,11 @@ const WASM_CLI = join(process.cwd(), 'scripts/craft-image/develop.cjs')
 /** Max combined megapixels across all layers on the 2 GB hub WASM path (override via env). */
 const MAX_WASM_TOTAL_MP = Number(process.env.OSKAR_PSD_WASM_MAX_MP) || 36
 
-export interface PsdLayerInput {
-  /** Absolute path to a PNG/JPEG/WebP/SVG file OR an in-memory PNG/JPEG buffer. */
-  path?: string
-  buffer?: Buffer
-  name: string
-  opacity?: number // 0..255 (or 0..1 when <= 1 and not 0/1? Always pass 0..255; helper clamps)
-  visible?: boolean
-  blendMode?: string
-}
-
-export interface PsdPackResult {
-  width: number
-  height: number
-  layerCount: number
-  bytes: number
-  renderer: 'native' | 'wasm'
-  ms: number
-}
+/** One entry of a Photoshop file, bottom to top: a layer with its pixels, a group's start, or its end. */
+export type PsdEntry =
+  | { kind: 'layer'; id?: number; name: string; opacity?: number; visible?: boolean; blendMode?: string; left: number; top: number; width: number; height: number; rgba: Buffer; svg?: string }
+  | { kind: 'group'; id?: number; name: string; opacity?: number; visible?: boolean; blendMode?: string }
+  | { kind: 'end' }
 
 async function execCraft(args: string[]): Promise<{ stdout: string; renderer: 'native' | 'wasm' }> {
   const native = existsSync(NATIVE)
@@ -46,95 +33,84 @@ async function execCraft(args: string[]): Promise<{ stdout: string; renderer: 'n
   return { stdout, renderer: native ? 'native' : 'wasm' }
 }
 
-/**
- * Pack an ordered list of layers (bottom-to-top, Layer 0 = background plate) into a standards-compliant
- * Photoshop `.psd` (or `.psb` above 30,000 px) with RLE compression, Unicode layer names, and a real
- * pre-composited merged image (`ImageData`) so Finder QuickLook, Photoshop, and Lightroom preview it cleanly.
- */
-export async function packLayersToPsd(
-  layers: PsdLayerInput[],
-  outPath: string,
-  opts: { dpi?: number; forcePsb?: boolean; width?: number; height?: number } = {},
-): Promise<PsdPackResult> {
-  if (!layers.length) throw new Error('packLayersToPsd requires at least one layer')
+/** Writes a Photoshop file: `entries` bottom to top (opacity 0–255), `flat` the picture as it looks (RGBA, whole frame). */
+export async function writePsd(outPath: string, width: number, height: number, entries: PsdEntry[], flat: Buffer, dpi = 72): Promise<{ bytes: number; renderer: 'native' | 'wasm'; ms: number }> {
   const t0 = Date.now()
-  const native = existsSync(NATIVE)
-
-  // Determine canonical document canvas size from the first layer unless overridden.
-  const firstInput = layers[0].buffer ?? layers[0].path!
-  const firstMeta = await sharp(firstInput).rotate().metadata()
-  const width = opts.width || firstMeta.width || 1024
-  const height = opts.height || firstMeta.height || 1024
-  const totalMp = ((width * height) / 1e6) * layers.length
-  if (!native && totalMp > MAX_WASM_TOTAL_MP) {
-    throw new Error(
-      `This ${layers.length}-layer PSD totals ${totalMp.toFixed(1)} MP; the hub WASM packer caps at ${MAX_WASM_TOTAL_MP} MP. Pack it on the MacBook (native) or lower layer resolution.`,
-    )
+  const px = entries.flatMap((e) => (e.kind === 'layer' ? [e.rgba] : []))
+  const mp = [...px, flat].reduce((n, b) => n + b.length, 0) / 4e6
+  if (!existsSync(NATIVE) && mp > MAX_WASM_TOTAL_MP) {
+    throw new Error(`these layers hold ${mp.toFixed(1)} MP; this server writes Photoshop files up to ${MAX_WASM_TOTAL_MP} MP. Open the picture on the MacBook.`)
   }
-
   const dir = await mkdtemp(join(tmpdir(), 'oskar-psd-pack-'))
   try {
-    const rawPaths: string[] = []
-    const layerMetas: Array<{
-      name: string
-      opacity: number
-      visible: boolean
-      blendMode: string
-      width: number
-      height: number
-      left: number
-      top: number
-    }> = []
+    const files = await Promise.all([...px, flat].map(async (b, i) => { const f = join(dir, `${i}.rgba`); await writeFile(f, b); return f }))
+    const spec = join(dir, 'spec.json'), tmp = `${outPath}.tmp-${process.pid}-${Date.now()}`
+    await writeFile(spec, JSON.stringify({ width, height, dpi, layers: entries.map((e) => (e.kind === 'layer' ? { ...e, rgba: undefined } : e)) }))
+    const { renderer } = await execCraft(['pack-psd', spec, tmp, ...files])
+    await rename(tmp, outPath)
+    return { bytes: (await stat(outPath)).size, renderer, ms: Date.now() - t0 }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
-    for (let i = 0; i < layers.length; i++) {
-      const l = layers[i]
-      const src = l.buffer ?? l.path
-      if (!src) throw new Error(`Layer ${i} (${l.name}) missing path/buffer`)
-      const { data } = await sharp(src)
-        .rotate()
-        .resize(width, height, { fit: 'fill' })
-        .toColourspace('srgb')
-        .ensureAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true })
-      const rawFile = join(dir, `layer-${i}.rgba`)
-      await writeFile(rawFile, data)
-      rawPaths.push(rawFile)
-      const op = typeof l.opacity === 'number' ? Math.max(0, Math.min(255, Math.round(l.opacity))) : 255
-      layerMetas.push({
-        name: l.name || (l.path ? basename(l.path, extname(l.path)) : `Layer ${i + 1}`),
-        opacity: op,
-        visible: l.visible !== false,
-        blendMode: l.blendMode || 'normal',
-        width,
-        height,
-        left: 0,
-        top: 0,
-      })
-    }
+export interface PsdLayerInput {
+  /** A PNG/JPEG/WebP/SVG file, or one in memory. */
+  path?: string
+  buffer?: Buffer
+  name: string
+  opacity?: number // 0..255
+  visible?: boolean
+  blendMode?: string
+}
 
-    const specPath = join(dir, 'spec.json')
-    await writeFile(
-      specPath,
-      JSON.stringify({
-        width,
-        height,
-        dpi: opts.dpi ?? 72,
-        forcePsb: Boolean(opts.forcePsb),
-        layers: layerMetas,
-      }),
-    )
+/** A Photoshop file from whole pictures, bottom to top, each stretched to the first one's size (agents' pack-psd). */
+export async function packLayersToPsd(layers: PsdLayerInput[], outPath: string, opts: { dpi?: number; width?: number; height?: number } = {}): Promise<{ width: number; height: number; layerCount: number; bytes: number; renderer: 'native' | 'wasm'; ms: number }> {
+  if (!layers.length) throw new Error('packLayersToPsd requires at least one layer')
+  const source = (l: PsdLayerInput, i: number) => { const s = l.buffer ?? l.path; if (!s) throw new Error(`Layer ${i} (${l.name}) missing path/buffer`); return s }
+  const first = await sharp(source(layers[0], 0)).rotate().metadata()
+  const width = opts.width || first.width || 1024, height = opts.height || first.height || 1024
+  const entries = await Promise.all(layers.map(async (l, i): Promise<PsdEntry & { kind: 'layer' }> => ({
+    kind: 'layer', id: i + 1, name: l.name || (l.path ? basename(l.path, extname(l.path)) : `Layer ${i + 1}`), left: 0, top: 0, width, height,
+    opacity: typeof l.opacity === 'number' ? Math.max(0, Math.min(255, Math.round(l.opacity))) : 255, visible: l.visible !== false, blendMode: l.blendMode || 'normal',
+    rgba: await sharp(source(l, i)).rotate().resize(width, height, { fit: 'fill' }).toColourspace('srgb').ensureAlpha().raw().toBuffer(),
+  })))
+  const flat = await compose(width, height, entries.map((e) => ({ ...e, hidden: !e.visible, opacity: (e.opacity ?? 255) / 255, blend: e.blendMode })))
+  const r = await writePsd(outPath, width, height, entries, flat, opts.dpi ?? 72)
+  return { width, height, layerCount: layers.length, ...r }
+}
 
-    const { renderer } = await execCraft(['pack-psd', specPath, outPath, ...rawPaths])
-    const st = await stat(outPath)
-    return {
-      width,
-      height,
-      layerCount: layers.length,
-      bytes: st.size,
-      renderer,
-      ms: Date.now() - t0,
-    }
+/** Photoshop's blend modes as libvips has them. */
+const BLENDS: Record<string, string> = {
+  multiply: 'multiply', screen: 'screen', overlay: 'overlay', darken: 'darken', lighten: 'lighten', colordodge: 'colour-dodge', colorburn: 'colour-burn',
+  hardlight: 'hard-light', softlight: 'soft-light', difference: 'difference', exclusion: 'exclusion',
+}
+
+/** Layers laid over each other, bottom to top, each at its place: raw RGBA of the whole frame. */
+export async function compose(W: number, H: number, layers: { rgba: Buffer; left: number; top: number; width: number; height: number; hidden?: boolean; opacity?: number; blend?: string }[]): Promise<Buffer> {
+  const inputs = []
+  for (const l of layers) {
+    const op = l.opacity == null ? 1 : Math.max(0, Math.min(1, l.opacity))
+    const x0 = Math.max(0, l.left), y0 = Math.max(0, l.top), x1 = Math.min(W, l.left + l.width), y1 = Math.min(H, l.top + l.height)
+    if (l.hidden || op === 0 || x1 <= x0 || y1 <= y0) continue
+    let img = sharp(l.rgba, { raw: { width: l.width, height: l.height, channels: 4 } })
+    if (x1 - x0 !== l.width || y1 - y0 !== l.height) img = img.extract({ left: x0 - l.left, top: y0 - l.top, width: x1 - x0, height: y1 - y0 })
+    let raw = await img.raw().toBuffer()
+    if (op < 1) { raw = Buffer.from(raw); for (let i = 3; i < raw.length; i += 4) raw[i] = Math.round(raw[i] * op) }
+    inputs.push({ input: raw, raw: { width: x1 - x0, height: y1 - y0, channels: 4 as const }, left: x0, top: y0, blend: (BLENDS[(l.blend || '').toLowerCase().replace(/[^a-z]/g, '')] || 'over') as sharp.Blend })
+  }
+  const base = sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  return (inputs.length ? base.composite(inputs) : base).raw().toBuffer()
+}
+
+/** A picture's shapes as an SVG of the same size (craft-trace): "flat logo" for a logo, "auto color" for a drawing. */
+export async function traceSvg(rgba: Buffer, width: number, height: number, preset: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'oskar-trace-'))
+  try {
+    const [inRaw, out] = [join(dir, 'in.rgba'), join(dir, 'out.svg')]
+    await writeFile(inRaw, rgba)
+    await execCraft(['trace', inRaw, String(width), String(height), preset, out]).catch((e) => { throw new Error(String(e.stderr || e.message).replace(/^craft-image: /, '').trim().slice(0, 300)) })
+    return await readFile(out, 'utf8')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

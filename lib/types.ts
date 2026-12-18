@@ -14,20 +14,36 @@ export type ThinkingLevel = 'MINIMAL' | 'MEDIUM' | 'HIGH'
 export type AspectRatio = '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9'
 
 /** Nano Banana 3 structured artifact metadata persisted in LINEAGE.json and hydrated onto SourceImage. */
-/** One layer of a layered picture (lib/layers.ts). */
+/** One layer, or a group of sublayers, of a layered picture (lib/layers.ts). Bottom to top; a group comes right before
+ *  (below) what lies in it. */
 export interface LayerState {
-  /** Full-frame RGBA PNG, session-relative. */
-  file: string
-  /** What it holds ("Coffee", "Napkin"); Oskar's text model names them after a split. */
+  /** Stays with the layer through names, order, edits and the Photoshop file. (Absent in records before 18 Dec 2026.) */
+  id?: string
+  /** What it holds ("Coffee", "Logo"). */
   name: string
+  /** `vector`: `svg` is the layer, `file` its rendering. `group`: no file. Pixels when absent. */
+  kind?: 'pixels' | 'vector' | 'group'
+  /** RGBA PNG of its box, session-relative. */
+  file: string
+  /** Its box in the picture's pixels. (Absent in older records: the file is the whole frame, moved by dx/dy.) */
+  left?: number
+  top?: number
+  width?: number
+  height?: number
+  /** The group it lies in. */
+  parent?: string
+  svg?: string
   /** Switched off (the eye): left out of the flat picture. */
   hidden?: boolean
-  /** Moved, in pixels of the picture. */
-  dx?: number
-  dy?: number
+  locked?: boolean
   /** 0–1; 1 when absent. */
   opacity?: number
-  /** Its web export: a WebP cut to what it holds and its place in the frame. */
+  /** Photoshop's blend mode ("multiply"); normal when absent. */
+  blend?: string
+  /** Older records only: moved, in pixels of the picture. */
+  dx?: number
+  dy?: number
+  /** Its web export: a WebP (a vector layer: its SVG) and its place in the frame. */
   web?: { file: string; x: number; y: number; w: number; h: number }
 }
 
@@ -40,8 +56,10 @@ export interface Nb3Lineage {
   layers?: string[]
   /** The layers as the Layers subtab left them (G, 17 Dec 2026), bottom to top — the same files as `layers`, with
    *  names, switched off, moved, faded, and the web export of each. The picture's latest record holds the truth. */
+  /** Layered pictures: the frame of this version, in pixels (a crop or an expansion changes it). */
+  frame?: [number, number];
   layerState?: LayerState[]
-  /** Packed Photoshop PSD/PSB filename in the session folder. */
+  /** The Photoshop file that holds the layers (`<stem>.psd`, written with every change). */
   psdFile?: string
   /** Editable layered SVG filename (from SVG_LAYERING) paired with the PNG preview. */
   svgFile?: string
@@ -205,6 +223,8 @@ export interface GenerationRecord {
   origin?: 'client' | 'generated'
   /** A STATE of this picture: the same frame, one thing changed (a masked edit, or generate_image `state`). */
   variantOf?: string
+  /** Layered pictures: this record makes an earlier version (that record's id) the picture again, or adds its web files. */
+  versionOf?: string
   /** Video records only (Image mode → VIDEO / VID → VID). userPrompt and
    *  actualPromptSent hold the tab's whole prompt (with its ✂ cuts). */
   video?: VideoLineage

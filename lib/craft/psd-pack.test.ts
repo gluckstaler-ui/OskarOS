@@ -235,9 +235,9 @@ describe('PhotoCraft PSD / Defringe / Mask + Nano Banana 3 Pipeline', () => {
 
   it('declares valid NB3 preset categories and brand deliverable defaults', () => {
     const genWebReady = getPresetsForMode('generate').find((c) => c.label.includes('Web-Ready'))
-    const editLayers = getPresetsForMode('edit').find((c) => c.label.includes('Layers & Prep'))
     expect(genWebReady?.presets.length).toBeGreaterThanOrEqual(3)
-    expect(editLayers?.presets.length).toBeGreaterThanOrEqual(5)
+    // what is a tool of the picture editor (split, cut out, vector, remove, another camera) is no preset (18 Dec 2026)
+    for (const c of getPresetsForMode('edit')) for (const p of c.presets) expect([p.label, p.nb3]).toEqual([p.label, undefined])
     expect(findDeliverable('logo')?.nb3?.task).toBe('svg-layering')
     expect(findDeliverable('website-hero')?.nb3?.thinkingLevel).toBe('HIGH')
   })

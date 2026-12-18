@@ -4,6 +4,7 @@
 //!   craft-image develop <in.rgba> <w> <h> <settings.json> <out.rgba> [seed]
 //!   craft-image pack-psd <spec.json> <out.psd> <layer0.rgba> [layer1.rgba ...]
 //!   craft-image read-psd <in.psd> <out.bin>
+//!   craft-image trace <in.rgba> <w> <h> <preset> <out.svg>
 //!   craft-image defringe <in.rgba> <w> <h> <mode:decontaminate|white|black> <radius> <amount> <out.rgba>
 //!   craft-image refine-mask <in.rgba> <w> <h> <expand_px> <feather_px> <out.rgba>
 fn main() {
@@ -40,6 +41,14 @@ fn main() {
             Some("read-psd") if a.len() >= 4 => {
                 let bytes = std::fs::read(&a[2]).map_err(|e| format!("{}: {e}", a[2]))?;
                 std::fs::write(&a[3], craft_image::psd::read_psd(&bytes)?).map_err(|e| format!("{}: {e}", a[3]))?;
+                println!("{}", craft_image::core::version());
+                Ok(())
+            }
+            Some("trace") if a.len() >= 7 => {
+                let rgba = std::fs::read(&a[2]).map_err(|e| format!("{}: {e}", a[2]))?;
+                let w: u32 = a[3].parse().map_err(|_| "width".to_string())?;
+                let h: u32 = a[4].parse().map_err(|_| "height".to_string())?;
+                std::fs::write(&a[6], craft_image::trace::svg(&rgba, w, h, &a[5])?).map_err(|e| format!("{}: {e}", a[6]))?;
                 println!("{}", craft_image::core::version());
                 Ok(())
             }

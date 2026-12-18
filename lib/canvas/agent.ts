@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { svgFontFaces } from '../svg-fonts'
-import { runLayersAction } from '../layers'
+import { runLayersAction, shown as layersShown } from '../layers'
 import { resolveInside, resolveSessionDir, resolveSessionFile } from '../session-paths'
 import { publish } from '../event-bus'
 import { openWorkingCopy, runWorker, workingCopyPath } from './open'
@@ -183,7 +183,7 @@ export async function canvasPlaceLayers(sessionId: string, page: string, picture
   const made = await runLayersAction(dir, picture, { action: 'web' }, async () => {})
   const k = opts.width ? opts.width / made.width : 1
   const ox = opts.x ?? 0, oy = opts.y ?? 0
-  const shown = made.layers.filter((l) => !l.hidden && l.web)
+  const shown = layersShown(made.layers).filter((l) => l.web)
   if (!shown.length) throw new Error(`${picture} has no layer that is on`)
   const placed = await canvasEdit(sessionId, page, shown.map((l) => ({
     command: 'image.place',

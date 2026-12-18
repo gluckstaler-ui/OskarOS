@@ -9,6 +9,7 @@
 use wasm_bindgen::prelude::*;
 
 pub mod psd;
+pub mod trace;
 
 pub mod core {
     use craft_develop::camera_raw::{self as cr, CameraRaw, DevelopInputs};
@@ -163,6 +164,12 @@ pub fn pack_psd(spec_json: &str, concat_rgba: &[u8]) -> Result<Vec<u8>, JsError>
 #[wasm_bindgen]
 pub fn read_psd(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
     psd::read_psd(bytes).map_err(err)
+}
+
+/// Traces a picture into an SVG (`trace::svg`).
+#[wasm_bindgen]
+pub fn trace_svg(rgba: &[u8], w: u32, h: u32, preset: &str) -> Result<String, JsError> {
+    trace::svg(rgba, w, h, preset).map_err(err)
 }
 
 /// Alpha edge color decontamination for transparent cutouts & decomposed foreground layers.

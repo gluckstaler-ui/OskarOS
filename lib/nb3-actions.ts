@@ -13,11 +13,12 @@
 import { createWriteStream } from 'fs'
 import { rename, rm, stat } from 'fs/promises'
 import sharp from 'sharp'
+import { placeAlpha, placeAnswer, register } from './craft/register'
 import { acceptedAspectRatios, callGemini, generateContentRaw, IMAGE_MODEL, SAFETY_OFF, type CallGeminiRequest, type GeminiImageResult } from './gemini'
 import { defringeImage } from './craft/psd-pack'
 
 /** The accepted ratio nearest to w:h, as "a:b" and as a number. */
-function nearestRatio(w: number, h: number): { name: string; value: number } {
+export function nearestRatio(w: number, h: number): { name: string; value: number } {
   const r = w / h
   let best = { name: '1:1', value: 1 }
   for (const name of acceptedAspectRatios()) {
@@ -32,7 +33,7 @@ function nearestRatio(w: number, h: number): { name: string; value: number } {
  * draws it on a clear background in the same frame (extended to the nearest accepted ratio and cut back), and only
  * its alpha is kept. Measured 17 Dec: within 1–2 px of the thing in the original.
  */
-export async function findAlpha(srcPath: string, subject?: string): Promise<{ alpha: Buffer; rgb: Buffer; width: number; height: number; model: string }> {
+export async function findAlpha(srcPath: string | Buffer, subject?: string): Promise<{ alpha: Buffer; rgb: Buffer; answer: Buffer; match: number; width: number; height: number; model: string }> {
   const src = sharp(srcPath).rotate() // as it is seen (EXIF orientation)
   const { data: rgb, info } = await src.clone().removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const W = info.width, H = info.height
@@ -55,9 +56,14 @@ export async function findAlpha(srcPath: string, subject?: string): Promise<{ al
     imageSize: Math.max(W, H) >= 3000 ? '4K' : '2K',
   })
   const answer = Buffer.from((r.outputs.find((o) => o.ext !== 'svg') || r.outputs[0]).dataUrl.split(',')[1], 'base64')
-  const alpha = await sharp(answer).ensureAlpha().extractChannel(3).resize(PW, PH, { fit: 'fill', kernel: 'lanczos3' })
+  const rgba = await sharp(await sharp(answer).ensureAlpha().resize(PW, PH, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer(), { raw: { width: PW, height: PH, channels: 4 } })
     .extract({ left: ox, top: oy, width: W, height: H }).raw().toBuffer()
-  return { alpha, rgb, width: W, height: H, model: r.model }
+  const alpha = Buffer.allocUnsafe(W * H)
+  for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]
+  // drawn a little off, or at another size: its outline goes where the photo has the thing (lib/craft/register.ts)
+  const at = await register(rgba, rgb, 3, W, H)
+  if (at.score < 0.6) return { alpha, rgb, answer: rgba, match: at.score, width: W, height: H, model: r.model }
+  return { alpha: await placeAlpha(alpha, W, H, at), rgb, answer: await placeAnswer(rgba, W, H, at), match: at.score, width: W, height: H, model: r.model }
 }
 
 export async function cutOut(srcPath: string, outPath: string, subject?: string): Promise<{ model: string; width: number; height: number }> {

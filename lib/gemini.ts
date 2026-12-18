@@ -21,16 +21,20 @@ const VERTEX_LOCATION = 'global'
 // A 429 on Vertex means Google's shared capacity for the model is busy, not a project quota
 // (all quotas at 0 % on 2026-10-22); it comes in bursts. In Nano Banana 3's launch week it came 52 times around
 // 21 answers, and more than 2 image calls at once always drew it (study, 10 Dec 2026). So: at most 2 image calls
-// in flight, and a busy answer is waited out for up to 90 s (3, 6, 12, 24, 30 s, each ±30 %).
-const VERTEX_BUSY_BUDGET_MS = 90_000
+// in flight. Room comes back in short windows (18 Dec: asked every 5 s for a minute, 1 of 11 got through; a refusal
+// takes 0.2 s and costs nothing), so a busy answer is asked again every 3–6 s for up to 3 minutes: waits of 15–30 s
+// between tries slept through the windows.
+const VERTEX_BUSY_BUDGET_MS = 180_000
 const IMAGE_CALLS_AT_ONCE = 2
 /** The model a plain picture is made with when Nano Banana 3 stays busy: the one Oskar used before (A, 17 Dec 2026).
  *  What only Nano Banana 3 does (clear background, layers, vector, upscale, a mask, 8K) never falls back. */
 export const FALLBACK_IMAGE_MODEL = process.env.OSKAR_IMAGE_FALLBACK_MODEL || 'gemini-nano-banana-2.1'
 
 /** Image calls in flight, across every route bundle of this server process. */
-const imageGate: { active: number; waiting: (() => void)[] } =
+const imageGate: { active: number; waiting: (() => void)[]; refused?: number } =
   ((globalThis as any).__oskarImageGate ??= { active: 0, waiting: [] })
+/** How often Google has answered "busy" in a row: the editor says so instead of only waiting. */
+export const refusedInARow = () => imageGate.refused || 0
 async function inImageSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (imageGate.active < IMAGE_CALLS_AT_ONCE) imageGate.active++
   else await new Promise<void>((r) => imageGate.waiting.push(r)) // the slot is handed over, never re-counted
@@ -157,7 +161,8 @@ async function postGenerateContent(body: any, model: string = IMAGE_MODEL): Prom
         headers: await vertexHeaders(),
         body: payload,
       })
-      const wait = Math.min(30_000, 3000 * 2 ** (attempt - 1)) * (0.7 + Math.random() * 0.6)
+      const wait = (attempt === 1 ? 2000 : 4500) * (0.7 + Math.random() * 0.6)
+      if (model !== TEXT_MODEL) imageGate.refused = response.status === 429 ? (imageGate.refused || 0) + 1 : 0
       if (response.status !== 429 || Date.now() - t0 + wait > VERTEX_BUSY_BUDGET_MS) return response
       console.warn(`[gemini] ${model} busy (429, attempt ${attempt}), waiting ${(wait / 1000).toFixed(1)} s...`)
       await new Promise(r => setTimeout(r, wait))

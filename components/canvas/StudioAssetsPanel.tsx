@@ -7,6 +7,7 @@
 // fills images directly onto the live FigCraft canvas via `image.place` /
 // `image.replace`.
 // ============================================================================
+import { PSD_BLUE, PSD_INK } from '@/lib/psd-name'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { GenerationRecord } from '@/lib/types'
 
@@ -45,7 +46,7 @@ function useLayered(sessionId: string, assets: StudioAssetItem[]) {
         const layers = new Map<string, { name: string; file: string }[]>(), parts = new Set<string>()
         for (const r of records) {
           for (const f of [...(r.nb3?.layers || []), ...(r.nb3?.layerState || []).map((l) => l.file)]) parts.add(f)
-          const ls = r.nb3?.layerState?.filter((l) => !l.hidden) || []
+          const ls = r.nb3?.layerState?.filter((l) => !l.hidden && l.kind !== 'group') || []
           if (ls.length) layers.set(r.resultImage, ls.map((l) => ({ name: l.name, file: l.file })))
         }
         setMade({ layers, parts })
@@ -376,7 +377,7 @@ export function StudioAssetsPanel({
                   {/* Metadata + Actions */}
                   <div style={{ padding: '7px 8px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
                     <div
-                      title={asset.filename}
+                      title={own ? `${asset.filename.replace(/\.[^.]+$/, '.psd')}: a Photoshop file with ${own.length} layers` : asset.filename}
                       style={{
                         fontSize: 11,
                         fontWeight: 600,
@@ -386,7 +387,8 @@ export function StudioAssetsPanel({
                         textOverflow: 'ellipsis',
                       }}
                     >
-                      {asset.filename}
+                      {own && <span style={{ marginRight: 5, padding: '1px 4px', borderRadius: 3, background: PSD_BLUE, color: PSD_INK, fontSize: 9, fontWeight: 800 }}>PSD</span>}
+                      {own ? asset.filename.replace(/\.[^.]+$/, '.psd') : asset.filename}
                     </div>
                     {own && openLayers === asset.filename && [...own].reverse().map((l) => (
                       <button key={l.file} type="button" title={`Place only ${l.name}`} onClick={() => onPlaceOnCanvas({ filename: l.file, path: `/${sessionId}/${l.file}`, kind: 'image' })}

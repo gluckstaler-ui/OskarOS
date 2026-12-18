@@ -257,51 +257,9 @@ const GENERATE_CREATIVE: PresetCategory = {
 }
 
 // ============================================================================
-// Edit Presets (27) — Object Edits +Motion Blur +Home Staging; Art Direction +Cinematic Noir,
-// +Pixel Art, +Exploded Diagram; Advanced +Camera Angle (user-prunable list)
+// Edit Presets: the Style tool of the picture editor (EDITOR_STYLES below). What is a tool there is no preset (Ralph,
+// 18 Dec 2026): splitting, cutting out, vectors, removing, recolouring, another camera.
 // ============================================================================
-
-const EDIT_LAYERS_PREP: PresetCategory = {
-  label: 'Layers & Prep (NB3)',
-  presets: [
-    {
-      kind: 'edit',
-      label: 'Decompose to PSD',
-      nb3: { task: 'layer-decomposition', thinkingLevel: 'HIGH', packPsd: true, defringe: true, badge: 'PSD' },
-      editFn: (d) => `Decompose this scene into 3–6 full-canvas registered raster layers in back-to-front order: first an opaque inpainted background plate with all foreground elements removed, then each distinct foreground subject, prop group, and text/logo overlay on its own transparent RGBA layer, preserving exact pixel alignment.${d ? `\n\n${d}` : ''}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Transparent Cutout',
-      nb3: { background: 'transparent', thinkingLevel: 'MEDIUM', defringe: true, badge: 'RGBA' },
-      editFn: (d) => `Isolate and extract the main subject cleanly onto a completely transparent RGBA background. Preserve hair, fine edges, glass, and natural shadows cleanly without any solid backdrop box.${d ? `\n\n${d}` : ''}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Upscale 4K / 8K',
-      nb3: { task: 'upscale', defaultSize: '4K', thinkingLevel: 'MINIMAL', badge: '4K+' },
-      editFn: () => 'Direct generative upscale — preserves exact composition, colors, and alpha while reconstructing crisp 4K/8K detail (switch Res pill to 8K for print).',
-    },
-    {
-      kind: 'edit',
-      label: 'Vectorize to SVG',
-      nb3: { task: 'svg-layering', thinkingLevel: 'HIGH', badge: 'SVG' },
-      editFn: (d) => `Convert this graphic into a clean, self-contained layered SVG with named <g> groups and live editable <text> nodes preserving typography, layout, and colors.${d ? `\n\n${d}` : ''}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Fix / Localize Text',
-      nb3: { thinkingLevel: 'HIGH', requiresMask: true, badge: 'MASK' },
-      editFn: (d) => `Replace or correct the text inside the image (paint a mask over the text region to lock every other pixel): change "[OLD TEXT]" to "[NEW TEXT]". Match the exact font style, perspective, surface curvature, lighting, and shadow integration.${d ? `\n\n${d}` : ''}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Masked Edit',
-      nb3: { thinkingLevel: 'MEDIUM', requiresMask: true, badge: 'MASK' },
-      editFn: (d) => `Modify ONLY the painted white mask region while keeping all unmasked pixels strictly unchanged: [describe the exact replacement or edit here]. Match surrounding lighting, shadows, and grain seamlessly.${d ? `\n\n${d}` : ''}`,
-    },
-  ],
-}
 
 // Edit › Filters (Vibrant, Brighten, Dramatic Contrast, Vintage Film) and Edit › Color Grade are Camera Raw looks
 // now (H, Nano Banana 3 plan, 17 Dec 2026, lib/craft/looks.ts): slider values on the photo's own pixels, instant and
@@ -317,20 +275,8 @@ const EDIT_OBJECT: PresetCategory = {
     },
     {
       kind: 'edit',
-      label: 'Change Color',
-      nb3: { requiresMask: true, badge: 'MASK' },
-      editFn: (d) => `Change the primary color of the main object in this image (or paint a mask to lock everything else). Swap it to a different hue while preserving texture, lighting, reflections, and all surrounding context.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
       label: 'Change Scene',
       editFn: (d) => `Keep the main subject but replace the entire background with a new environment. Integrate the subject naturally — match lighting direction, color temperature, and shadow angles.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Remove Object',
-      nb3: { requiresMask: true, badge: 'MASK' },
-      editFn: (d) => `Remove the unwanted person or object from the scene (paint a mask over it to protect every other pixel). Fill the space with a clean, plausible extension of the surrounding background. Seamless — no trace of removal.\n\n${d}`,
     },
     {
       kind: 'edit',
@@ -386,12 +332,6 @@ const EDIT_ADVANCED: PresetCategory = {
   presets: [
     {
       kind: 'edit',
-      label: 'Ultra-HD',
-      nb3: { task: 'upscale', defaultSize: '4K', thinkingLevel: 'MINIMAL', badge: '4K+' },
-      editFn: (d) => `Generate an ultra-high-definition, hyper-photorealistic 4K/8K upscale preserving exact composition and textures.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
       label: 'Golden Hour',
       editFn: (d) => `Enhance with dramatic golden hour lighting. Deep warm amber light, long raking shadows, rays through atmospheric haze. Rich warmth on all surfaces.\n\n${d}`,
     },
@@ -412,11 +352,6 @@ const EDIT_ADVANCED: PresetCategory = {
     },
     {
       kind: 'edit',
-      label: 'Aerial View',
-      editFn: (d) => `Transform to dramatic aerial perspective. Reveal full spatial layout, surroundings, and scale from a drone vantage point.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
       label: 'Portrait Enhance',
       editFn: (d) => `Subtle portrait enhancement. Soften skin texture naturally, brighten eyes, even out skin tone, add gentle warmth. Keep it realistic — magazine-quality retouching, not plastic. Preserve the person's identity and character.\n\n${d}`,
     },
@@ -429,20 +364,6 @@ const EDIT_ADVANCED: PresetCategory = {
       kind: 'edit',
       label: 'Product Shot',
       editFn: (d) => `Generate a flawless, commercial product advertisement shot. Presented angled perfectly on a clean, light grey minimalist concrete pedestal. Unified soft, diffused professional studio light from the front-right, creating subtle, defined shadows. Sharp focus on product texture and logos. 8K, photorealistic, clean composition.\n\n${d}`,
-    },
-    {
-      kind: 'edit',
-      label: 'Camera Angle',
-      editFn: (d) => `Regenerate this exact moment from a new camera angle. [DELETE all angles below except the ONE you want, then generate.]
-
-— Low angle: camera looking up at the subject, heroic framing, dramatic sky or ceiling filling the background.
-— Over the shoulder: camera positioned behind and slightly above one subject, looking past their shoulder at the scene.
-— Wide drone: high aerial perspective revealing full spatial context and surroundings.
-— Close-up: tight framing on the subject's face or key detail, shallow depth of field, background falls away.
-
-Preserve subject identity, lighting, time of day, wardrobe, and atmosphere — only the camera position changes.
-
-${d}`,
     },
   ],
 }
@@ -882,7 +803,7 @@ ${brandDataBlock(b)}`,
 const PRESETS_BY_MODE: Record<string, PresetCategory[]> = {
   view: [],
   generate: [GENERATE_WEB_READY, GENERATE_FUNCTIONAL, GENERATE_CREATIVE],
-  edit: [EDIT_LAYERS_PREP, EDIT_OBJECT, EDIT_ART_DIRECTION, EDIT_ADVANCED],
+  edit: [EDIT_OBJECT, EDIT_ART_DIRECTION, EDIT_ADVANCED],
   compose: [COMPOSE_PRESETS],
   layout: [LAYOUT_PRESETS],
   brand: [BRAND_PRESETS],
@@ -923,3 +844,7 @@ export function getTotalPresetCount(): number {
     0
   )
 }
+
+/** The Style tool of the picture editor: each look's words, for the field. */
+export const EDITOR_STYLES: { label: string; prompt: string }[] = [EDIT_ART_DIRECTION, EDIT_ADVANCED, EDIT_OBJECT]
+  .flatMap((c) => c.presets).flatMap((p) => (p.kind === 'edit' ? [{ label: p.label, prompt: p.editFn('').trim() }] : []))

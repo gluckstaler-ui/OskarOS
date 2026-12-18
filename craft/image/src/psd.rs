@@ -2,28 +2,32 @@
 //! helpers for Nano Banana 3 layered & transparent outputs.
 
 use craft_psd::blend::BlendMode;
-use craft_psd::builder::{LayerSpec, PixelData, PsdBuilder};
+use craft_psd::builder::{GroupSpec, LayerSpec, PixelData, PsdBuilder};
 use craft_psd::compression::Compression;
 use craft_psd::header::Version;
+use craft_psd::smart::{PlacedLayerOptions, SmartObject, encode_embedded_file};
+use craft_psd::tagged::TaggedBlock;
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PsdLayerMeta {
+/// One entry of a file, bottom to top: a layer, the start of a group (what follows lies in it), or its end.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Entry {
+    /// `layer` (when absent), `group` or `end`.
+    pub kind: String,
+    /// Stays with the layer through every save (`lyid`).
+    pub id: u32,
     pub name: String,
-    #[serde(default = "default_opacity")]
-    pub opacity: u8,
-    #[serde(default = "default_visible")]
-    pub visible: bool,
-    #[serde(default)]
+    pub opacity: Option<u8>,
+    pub visible: Option<bool>,
     pub blend_mode: String,
-    /// Optional explicit width/height/offset (defaults to full document canvas).
+    /// The layer's box in the picture; the whole picture when absent.
     pub width: Option<u32>,
     pub height: Option<u32>,
-    #[serde(default)]
     pub left: i32,
-    #[serde(default)]
     pub top: i32,
+    /// A vector layer: its SVG, embedded as a Smart Object; the pixels are its rendering.
+    pub svg: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -33,17 +37,10 @@ pub struct PsdPackSpec {
     pub height: u32,
     #[serde(default = "default_dpi")]
     pub dpi: f64,
-    #[serde(default)]
-    pub force_psb: bool,
-    pub layers: Vec<PsdLayerMeta>,
+    /// Bottom to top.
+    pub layers: Vec<Entry>,
 }
 
-fn default_opacity() -> u8 {
-    255
-}
-fn default_visible() -> bool {
-    true
-}
 fn default_dpi() -> f64 {
     72.0
 }
@@ -65,167 +62,105 @@ fn parse_blend_mode(raw: &str) -> BlendMode {
     }
 }
 
-fn blend_channel(mode: BlendMode, b: f32, s: f32) -> f32 {
-    match mode {
-        BlendMode::Multiply => b * s,
-        BlendMode::Screen => 1.0 - (1.0 - b) * (1.0 - s),
-        BlendMode::Overlay => {
-            if b < 0.5 {
-                2.0 * b * s
-            } else {
-                1.0 - 2.0 * (1.0 - b) * (1.0 - s)
-            }
-        }
-        BlendMode::SoftLight => (1.0 - 2.0 * s) * b * b + 2.0 * s * b,
-        BlendMode::HardLight => {
-            if s < 0.5 {
-                2.0 * b * s
-            } else {
-                1.0 - 2.0 * (1.0 - b) * (1.0 - s)
-            }
-        }
-        BlendMode::Darken => b.min(s),
-        BlendMode::Lighten => b.max(s),
-        BlendMode::Difference => (b - s).abs(),
-        BlendMode::Exclusion => b + s - 2.0 * b * s,
-        _ => s,
-    }
+/// A Smart Object's ids, the same for the same layer at every save.
+fn object_id(id: u32, salt: u64) -> String {
+    let h = (u64::from(id) ^ salt).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let g = h.rotate_left(29).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    format!("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", (h >> 32) as u32, (h >> 16) as u16, 0x4000 | (h as u16 & 0x0fff), 0x8000 | ((g >> 48) as u16 & 0x3fff), g & 0xffff_ffff_ffff)
 }
 
-/// Composite visible layers bottom-to-top onto a straight RGBA8 canvas so Photoshop / Finder
-/// QuickLook / Lightroom always get a faithful merged composite (`ImageData`).
-fn composite_merged(w: usize, h: usize, layers: &[(&PsdLayerMeta, &[u8])]) -> Vec<u8> {
-    let mut dst = vec![0.0f32; w * h * 4]; // premultiplied RGB + alpha
-    for (meta, rgba) in layers {
-        if !meta.visible || meta.opacity == 0 {
-            continue;
-        }
-        let lw = meta.width.unwrap_or(w as u32) as usize;
-        let lh = meta.height.unwrap_or(h as u32) as usize;
-        let op = f32::from(meta.opacity) / 255.0;
-        let mode = parse_blend_mode(&meta.blend_mode);
-        for ly in 0..lh {
-            let dy = meta.top + ly as i32;
-            if dy < 0 || dy >= h as i32 {
-                continue;
-            }
-            let dy = dy as usize;
-            for lx in 0..lw {
-                let dx = meta.left + lx as i32;
-                if dx < 0 || dx >= w as i32 {
-                    continue;
-                }
-                let dx = dx as usize;
-                let si = (ly * lw + lx) * 4;
-                let sa = (f32::from(rgba[si + 3]) / 255.0) * op;
-                if sa <= 0.0 {
-                    continue;
-                }
-                let sr = f32::from(rgba[si]) / 255.0;
-                let sg = f32::from(rgba[si + 1]) / 255.0;
-                let sb = f32::from(rgba[si + 2]) / 255.0;
-
-                let di = (dy * w + dx) * 4;
-                let da = dst[di + 3];
-                let out_a = sa + da * (1.0 - sa);
-                if out_a <= 0.0 {
-                    continue;
-                }
-                if da <= 0.0 || matches!(mode, BlendMode::Normal) {
-                    dst[di] = sr * sa + dst[di] * (1.0 - sa);
-                    dst[di + 1] = sg * sa + dst[di + 1] * (1.0 - sa);
-                    dst[di + 2] = sb * sa + dst[di + 2] * (1.0 - sa);
-                    dst[di + 3] = out_a;
-                } else {
-                    let dr = (dst[di] / da).clamp(0.0, 1.0);
-                    let dg = (dst[di + 1] / da).clamp(0.0, 1.0);
-                    let db = (dst[di + 2] / da).clamp(0.0, 1.0);
-                    let br = blend_channel(mode, dr, sr);
-                    let bg = blend_channel(mode, dg, sg);
-                    let bb = blend_channel(mode, db, sb);
-                    dst[di] = (1.0 - da) * sr * sa + (1.0 - sa) * dst[di] + sa * da * br;
-                    dst[di + 1] = (1.0 - da) * sg * sa + (1.0 - sa) * dst[di + 1] + sa * da * bg;
-                    dst[di + 2] = (1.0 - da) * sb * sa + (1.0 - sa) * dst[di + 2] + sa * da * bb;
-                    dst[di + 3] = out_a;
-                }
-            }
-        }
-    }
-    let mut out = vec![0u8; w * h * 4];
-    for (p, o) in dst.chunks_exact(4).zip(out.chunks_exact_mut(4)) {
-        let a = p[3].clamp(0.0, 1.0);
-        if a > 1e-6 {
-            o[0] = ((p[0] / a).clamp(0.0, 1.0) * 255.0).round() as u8;
-            o[1] = ((p[1] / a).clamp(0.0, 1.0) * 255.0).round() as u8;
-            o[2] = ((p[2] / a).clamp(0.0, 1.0) * 255.0).round() as u8;
-            o[3] = (a * 255.0).round() as u8;
-        }
-    }
-    out
-}
-
-/// Packs one or more straight RGBA8 layers (ordered bottom-to-top) into a Photoshop PSD/PSB binary
-/// using PhotoCraft's `craft-psd` crate.
-pub fn pack_psd_from_buffers(spec_json: &str, layer_buffers: Vec<Vec<u8>>) -> Result<Vec<u8>, String> {
+/// Packs a layered picture into a Photoshop file: groups, names, eyes, opacity, blend modes, each layer its own box.
+/// `buffers`: one straight RGBA8 buffer per layer entry in order, then the flat picture (the whole frame), which
+/// Finder, Lightroom and every viewer show.
+pub fn pack_psd_from_buffers(spec_json: &str, buffers: Vec<Vec<u8>>) -> Result<Vec<u8>, String> {
     let spec: PsdPackSpec = serde_json::from_str(spec_json).map_err(|e| format!("psd spec: {e}"))?;
-    if spec.width == 0 || spec.height == 0 {
+    let (w, h) = (spec.width, spec.height);
+    if w == 0 || h == 0 {
         return Err("PSD width and height must be positive".into());
     }
-    if spec.layers.is_empty() {
-        return Err("PSD requires at least one layer".into());
+    let layers = spec.layers.iter().filter(|e| e.kind.is_empty() || e.kind == "layer").count();
+    if layers == 0 || buffers.len() != layers + 1 {
+        return Err(format!("{layers} layers need {} pixel buffers (the last is the flat picture), got {}", layers + 1, buffers.len()));
     }
-    if spec.layers.len() != layer_buffers.len() {
-        return Err(format!("layer count mismatch: {} metadata entries vs {} buffers", spec.layers.len(), layer_buffers.len()));
-    }
-    for (i, (meta, buf)) in spec.layers.iter().zip(layer_buffers.iter()).enumerate() {
-        let lw = meta.width.unwrap_or(spec.width) as usize;
-        let lh = meta.height.unwrap_or(spec.height) as usize;
-        let expected = lw.checked_mul(lh).and_then(|n| n.checked_mul(4)).ok_or("layer dimension overflow")?;
-        if buf.len() != expected {
-            return Err(format!("layer {i} ({}): expected {expected} RGBA bytes ({lw}x{lh}), got {}", meta.name, buf.len()));
+    let size = |w: u32, h: u32| (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)).ok_or("layer dimension overflow");
+    let total: usize = buffers.iter().map(Vec::len).sum();
+    // a PSD's layers take at most 4 GB, its sides 30,000 pixels; a PSB has no such limit
+    let version = if w > 30_000 || h > 30_000 || total > 3_500_000_000 { Version::Psb } else { Version::Psd };
+    let mut builder = PsdBuilder::new(w, h).version(version).compression(Compression::Rle).resolution(if spec.dpi > 0.0 { spec.dpi } else { 72.0 });
+    let mut embedded: Vec<u8> = Vec::new();
+    let mut buffers = buffers.into_iter();
+    // the file's records in order: a layer its own, a group a divider below and its header on top
+    let (mut ids, mut open): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
+    for e in spec.layers {
+        match e.kind.as_str() {
+            "group" => {
+                let mut g = GroupSpec::new(e.name);
+                g.opacity = e.opacity.unwrap_or(255);
+                g.visible = e.visible.unwrap_or(true);
+                if !matches!(e.blend_mode.as_str(), "" | "normal" | "pass-through") {
+                    g.blend_mode = parse_blend_mode(&e.blend_mode);
+                }
+                builder.begin_group(g);
+                ids.push(0);
+                open.push(e.id);
+            }
+            "end" => {
+                builder.end_group().map_err(|e| format!("psd groups: {e}"))?;
+                ids.push(open.pop().unwrap_or(0));
+            }
+            _ => {
+                let (lw, lh) = (e.width.unwrap_or(w), e.height.unwrap_or(h));
+                let px = buffers.next().ok_or("a layer without pixels")?;
+                if px.len() != size(lw, lh)? {
+                    return Err(format!("layer \"{}\": {lw} × {lh} needs {} bytes, got {}", e.name, size(lw, lh)?, px.len()));
+                }
+                let mut layer = LayerSpec::new(e.name.clone(), e.left, e.top, lw, lh, PixelData::Rgba8(px));
+                layer.opacity = e.opacity.unwrap_or(255);
+                layer.visible = e.visible.unwrap_or(true);
+                layer.blend_mode = parse_blend_mode(&e.blend_mode);
+                ids.push(e.id);
+                if let Some(svg) = &e.svg {
+                    let (file, placed) = (object_id(e.id, 1), object_id(e.id, 2));
+                    let (x0, y0, x1, y1) = (f64::from(e.left), f64::from(e.top), f64::from(e.left) + f64::from(lw), f64::from(e.top) + f64::from(lh));
+                    let object = SmartObject { uuid: file.clone(), quad: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], size: Some([f64::from(lw), f64::from(lh)]), warp: None };
+                    let data = object.to_placed_layer_data(&PlacedLayerOptions { placed: &placed, resolution: spec.dpi, filter_fx: None, template: None });
+                    layer.extra_blocks.push(TaggedBlock::new(*b"SoLd", data));
+                    embedded.extend(encode_embedded_file(&file, &format!("{}.svg", e.name), svg.as_bytes()));
+                }
+                builder.push_layer(layer);
+            }
         }
     }
-
-    let refs: Vec<(&PsdLayerMeta, &[u8])> = spec.layers.iter().zip(layer_buffers.iter()).map(|(m, b)| (m, b.as_slice())).collect();
-    let merged = composite_merged(spec.width as usize, spec.height as usize, &refs);
-
-    let needs_psb = spec.force_psb || spec.width > 30_000 || spec.height > 30_000;
-    let version = if needs_psb { Version::Psb } else { Version::Psd };
-
-    let mut builder = PsdBuilder::new(spec.width, spec.height)
-        .version(version)
-        .compression(Compression::Rle)
-        .resolution(if spec.dpi > 0.0 { spec.dpi } else { 72.0 });
-
-    for (meta, buf) in spec.layers.into_iter().zip(layer_buffers.into_iter()) {
-        let lw = meta.width.unwrap_or(spec.width);
-        let lh = meta.height.unwrap_or(spec.height);
-        let mut layer = LayerSpec::new(meta.name, meta.left, meta.top, lw, lh, PixelData::Rgba8(buf));
-        layer.opacity = meta.opacity;
-        layer.visible = meta.visible;
-        layer.blend_mode = parse_blend_mode(&meta.blend_mode);
-        builder.push_layer(layer);
+    let flat = buffers.next().ok_or("no flat picture")?;
+    if flat.len() != size(w, h)? {
+        return Err(format!("the flat picture needs {} bytes, got {}", size(w, h)?, flat.len()));
     }
-
-    builder.composite(PixelData::Rgba8(merged));
-    let psd = builder.build().map_err(|e| format!("psd build: {e}"))?;
+    builder.composite(PixelData::Rgba8(flat));
+    let mut psd = builder.build().map_err(|e| format!("psd build: {e}"))?;
+    // the builder numbers the records 1, 2, 3 …; a layer keeps its own number through every save
+    if let Some(info) = psd.layer_info.as_mut() {
+        for (n, (rec, id)) in info.layers.iter_mut().zip(&ids).enumerate() {
+            let id = if *id > 0 { *id } else { 1_000_000 + n as u32 };
+            if let Some(b) = rec.blocks.iter_mut().find(|b| b.key == *b"lyid") {
+                *b = TaggedBlock::layer_id(id);
+            }
+        }
+    }
+    if !embedded.is_empty() {
+        psd.global_blocks.push(TaggedBlock::new(*b"lnk2", embedded));
+    }
     psd.to_bytes().map_err(|e| format!("psd encode: {e}"))
 }
 
-/// Convenience wrapper for wasm_bindgen: single concatenated buffer of full-canvas RGBA8 layers.
+/// For the WebAssembly module: the buffers one after the other, in the same order.
 pub fn pack_psd_concat(spec_json: &str, concat_rgba: &[u8]) -> Result<Vec<u8>, String> {
     let spec: PsdPackSpec = serde_json::from_str(spec_json).map_err(|e| format!("psd spec: {e}"))?;
-    let mut offset = 0usize;
-    let mut bufs = Vec::with_capacity(spec.layers.len());
-    for meta in &spec.layers {
-        let lw = meta.width.unwrap_or(spec.width) as usize;
-        let lh = meta.height.unwrap_or(spec.height) as usize;
-        let len = lw.checked_mul(lh).and_then(|n| n.checked_mul(4)).ok_or("layer dimension overflow")?;
-        if offset + len > concat_rgba.len() {
-            return Err(format!("concat_rgba truncated at layer '{}' (need {}, have {})", meta.name, offset + len, concat_rgba.len()));
-        }
-        bufs.push(concat_rgba[offset..offset + len].to_vec());
-        offset += len;
+    let sizes = spec.layers.iter().filter(|e| e.kind.is_empty() || e.kind == "layer").map(|e| (e.width.unwrap_or(spec.width), e.height.unwrap_or(spec.height))).chain([(spec.width, spec.height)]);
+    let (mut at, mut bufs) = (0usize, Vec::new());
+    for (w, h) in sizes {
+        let len = w as usize * h as usize * 4;
+        bufs.push(concat_rgba.get(at..at + len).ok_or("the pixel buffers are too short")?.to_vec());
+        at += len;
     }
     pack_psd_from_buffers(spec_json, bufs)
 }
@@ -447,8 +382,15 @@ pub fn refine_mask(mask_rgba: &[u8], w: u32, h: u32, expand_px: i32, feather_px:
 
 /// One picture layer of the file as Oskar takes it: its pixels inside the canvas, mask and clipping already in the alpha.
 struct ReadLayer {
+    /// A group: no pixels; the layers with its number as `parent` lie in it.
+    group: bool,
+    id: u32,
+    /// Its place in the answer (from 1), and its group's (0: none).
+    n: usize,
+    parent: usize,
     name: String,
-    group: String,
+    /// A Smart Object that shows an SVG.
+    svg: Option<Vec<u8>>,
     visible: bool,
     opacity: u8,
     blend: String,
@@ -469,18 +411,20 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    /// Nodes bottom to top. A group's eye and opacity act on what is in it, as Photoshop shows it.
-    fn walk(&mut self, nodes: &[craft_psd::tree::LayerNode], group: &str, visible: bool, opacity: f32) -> Result<(), String> {
+    /// Nodes bottom to top, a group before what lies in it.
+    fn walk(&mut self, nodes: &[craft_psd::tree::LayerNode], parent: usize) -> Result<(), String> {
         let mut base: Option<usize> = None; // the layer a clipped one is clipped to
         for node in nodes {
             let Some(layer) = self.file.layer(node.index()) else { continue };
             let rec = layer.record;
-            let on = visible && rec.is_visible();
-            let op = opacity * f32::from(rec.opacity) / 255.0;
+            let id = rec.layer_id().unwrap_or(0);
             if node.is_group() {
-                let name = layer.name();
-                let path = if group.is_empty() { name } else { format!("{group} / {name}") };
-                self.walk(node.children(), &path, on, op)?;
+                let n = self.out.len() + 1;
+                self.out.push(ReadLayer {
+                    group: true, id, n, parent, name: layer.name(), svg: None, visible: rec.is_visible(), opacity: rec.opacity,
+                    blend: format!("{:?}", rec.blend_mode), left: 0, top: 0, width: 0, height: 0, rgba: Vec::new(),
+                });
+                self.walk(node.children(), n)?;
                 base = None;
                 continue;
             }
@@ -521,11 +465,19 @@ impl Reader<'_> {
                 }
             }
             let fill = f32::from(rec.fill_opacity()) / 255.0;
+            let svg = rec.smart_object().and_then(|o| self.file.linked_data(&o.uuid).ok().flatten()).filter(|d| {
+                let head = String::from_utf8_lossy(&d[..d.len().min(600)]).to_lowercase();
+                head.contains("<svg") || head.contains("<!doctype svg")
+            });
             self.out.push(ReadLayer {
+                group: false,
+                id,
+                n: self.out.len() + 1,
+                parent,
                 name,
-                group: group.to_string(),
-                visible: on,
-                opacity: (op * fill * 255.0).round() as u8,
+                svg: svg.map(std::borrow::Cow::into_owned),
+                visible: rec.is_visible(),
+                opacity: (f32::from(rec.opacity) * fill).round() as u8,
                 blend: format!("{:?}", rec.blend_mode),
                 left: x0,
                 top: y0,
@@ -547,7 +499,7 @@ pub fn read_psd(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let file = craft_psd::file::PsdFile::from_bytes(bytes).map_err(|e| format!("not a Photoshop file Oskar can read: {e}"))?;
     let (w, h) = (file.header.width, file.header.height);
     let mut r = Reader { file: &file, w: w as i32, h: h as i32, out: Vec::new(), skipped: Vec::new() };
-    r.walk(&file.layer_tree(), "", true, 1.0)?;
+    r.walk(&file.layer_tree(), 0)?;
     let rgb = matches!(file.header.color_mode, craft_psd::header::ColorMode::Rgb);
     let icc = if rgb { file.icc_profile().unwrap_or(&[]) } else { &[] };
     // without a real merged picture (Maximize Compatibility off) the caller composites the layers itself
@@ -555,7 +507,7 @@ pub fn read_psd(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let layers: Vec<serde_json::Value> = r
         .out
         .iter()
-        .map(|l| serde_json::json!({"name": l.name, "group": l.group, "visible": l.visible, "opacity": l.opacity, "blend": l.blend, "left": l.left, "top": l.top, "width": l.width, "height": l.height}))
+        .map(|l| serde_json::json!({"group": l.group, "id": l.id, "n": l.n, "parent": l.parent, "name": l.name, "svg": l.svg.as_ref().map(|s| String::from_utf8_lossy(s)), "visible": l.visible, "opacity": l.opacity, "blend": l.blend, "left": l.left, "top": l.top, "width": l.width, "height": l.height}))
         .collect();
     let meta = serde_json::json!({
         "width": w, "height": h, "depth": file.header.depth, "colorMode": format!("{:?}", file.header.color_mode),
@@ -579,23 +531,38 @@ pub fn read_psd(bytes: &[u8]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
+    fn read(psd: &[u8]) -> (serde_json::Value, Vec<u8>) {
+        let out = read_psd(psd).unwrap();
+        let n = u32::from_le_bytes(out[..4].try_into().unwrap()) as usize;
+        (serde_json::from_slice(&out[4..4 + n]).unwrap(), out[4 + n..].to_vec())
+    }
+
     #[test]
     fn what_is_packed_is_read() {
-        let spec = r#"{"width":4,"height":2,"layers":[{"name":"Grund"},{"name":"Biene","visible":false,"opacity":128,"width":2,"height":1,"left":1,"top":1}]}"#;
-        let ground = [10u8, 20, 30, 255].repeat(8);
-        let bee = vec![200, 100, 0, 255, 0, 0, 0, 0];
-        let psd = pack_psd_from_buffers(spec, vec![ground.clone(), bee.clone()]).unwrap();
-        let out = read_psd(&psd).unwrap();
-        let n = u32::from_le_bytes(out[..4].try_into().unwrap()) as usize;
-        let meta: serde_json::Value = serde_json::from_slice(&out[4..4 + n]).unwrap();
-        assert_eq!((meta["width"].as_u64(), meta["height"].as_u64()), (Some(4), Some(2)));
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><path d="M0 0h2v1H0z"/></svg>"#;
+        let spec = serde_json::json!({"width": 4, "height": 2, "layers": [
+            {"id": 7, "name": "Grund"},
+            {"kind": "group", "id": 8, "name": "Garten", "opacity": 200},
+            {"id": 9, "name": "Biene", "visible": false, "opacity": 128, "width": 2, "height": 1, "left": 1, "top": 1, "blendMode": "multiply"},
+            {"id": 11, "name": "Logo", "width": 2, "height": 1, "svg": svg},
+            {"kind": "end"}]})
+        .to_string();
+        let (ground, bee, logo) = ([10u8, 20, 30, 255].repeat(8), vec![200, 100, 0, 255, 0, 0, 0, 0], vec![0, 0, 0, 255, 0, 0, 0, 255]);
+        let flat = [1u8, 2, 3, 255].repeat(8);
+        let psd = pack_psd_from_buffers(&spec, vec![ground.clone(), bee.clone(), logo, flat]).unwrap();
+        let (meta, px) = read(&psd);
         let l = &meta["layers"];
-        assert_eq!((l[0]["name"].as_str(), l[1]["name"].as_str()), (Some("Grund"), Some("Biene")));
-        assert_eq!((l[1]["visible"].as_bool(), l[1]["opacity"].as_u64(), l[1]["left"].as_i64(), l[1]["top"].as_i64()), (Some(false), Some(128), Some(1), Some(1)));
-        assert_eq!(&out[4 + n..4 + n + 32], &ground[..]);
-        let w = l[1]["width"].as_u64().unwrap() as usize * l[1]["height"].as_u64().unwrap() as usize * 4;
-        assert_eq!(&out[4 + n + 32..4 + n + 36], &bee[..4]);
-        assert_eq!(meta["merged"].as_u64(), Some(32));
-        assert_eq!(&out[4 + n + 32 + w..4 + n + 36 + w], &[10, 20, 30, 255]); // the bee is off in the merged picture
+        assert_eq!(l.as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Grund", "Garten", "Biene", "Logo"]);
+        assert_eq!(l[1]["id"].as_u64(), Some(8));
+        assert_eq!((l[0]["id"].as_u64(), l[2]["id"].as_u64(), l[1]["group"].as_bool(), l[2]["parent"].as_u64()), (Some(7), Some(9), Some(true), l[1]["n"].as_u64()));
+        assert_eq!((l[1]["opacity"].as_u64(), l[2]["visible"].as_bool(), l[2]["opacity"].as_u64(), l[2]["blend"].as_str()), (Some(200), Some(false), Some(128), Some("Multiply")));
+        assert_eq!((l[2]["left"].as_i64(), l[2]["top"].as_i64()), (Some(1), Some(1)));
+        assert_eq!(l[3]["svg"].as_str(), Some(svg));
+        assert_eq!(&px[..32], &ground[..]);
+        assert_eq!(&px[32..36], &bee[..4]);
+        assert_eq!(&px[px.len() - 32..px.len() - 28], &[1, 2, 3, 255]);
+        // the module's way in gives the same file
+        let concat = [ground, bee, vec![0, 0, 0, 255, 0, 0, 0, 255], [1u8, 2, 3, 255].repeat(8)].concat();
+        assert_eq!(pack_psd_concat(&spec, &concat).unwrap(), psd);
     }
 }

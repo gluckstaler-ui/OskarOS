@@ -35,9 +35,8 @@ describe.skipIf(!native)('a Photoshop file becomes a layered picture', () => {
     expect(o.picture).toBe('kunde.png')
     expect(o.layers.map((l) => [l.name, !!l.hidden, l.opacity ?? 1])).toEqual([['Hintergrund', false, 1], ['Glas', false, 0.502], ['Löffel', true, 1]])
     const glass = await sharp(join(dir, o.layers[1].file)).raw().toBuffer({ resolveWithObject: true })
-    expect([glass.info.width, glass.info.height]).toEqual([40, 30])
-    expect([...glass.data.subarray((6 * 40 + 5) * 4, (6 * 40 + 5) * 4 + 4)]).toEqual([255, 0, 0, 255])
-    expect(glass.data[(5 * 40 + 5) * 4 + 3]).toBe(0)
+    expect([glass.info.width, glass.info.height, o.layers[1].left, o.layers[1].top]).toEqual([10, 8, 5, 6])
+    expect([...glass.data.subarray(0, 4)]).toEqual([255, 0, 0, 255])
 
     // it is a layered picture like a split one: state, web markup, and a .psd of its own beside the client's
     const noEntry = async () => {}
@@ -46,8 +45,8 @@ describe.skipIf(!native)('a Photoshop file becomes a layered picture', () => {
     expect(web.markup).toContain('--ol-w:40;--ol-h:30')
     expect(web.markup).toContain('left:12.5%;top:20%;width:25%')
     expect(web.markup).not.toContain('ffel') // the spoon is off
-    expect((await runLayersAction(dir, 'kunde.png', { action: 'psd' }, noEntry)).files).toEqual(['kunde-oskar.psd'])
-    expect(readFileSync(file).equals(before)).toBe(true)
+    expect((await runLayersAction(dir, 'kunde.png', { action: 'psd' }, noEntry)).files).toEqual(['kunde.psd'])
+    expect(readFileSync(join(dir, 'kunde-original.psd')).equals(before)).toBe(true)
   })
 
   it('says what is wrong with a file that is none', async () => {

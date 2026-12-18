@@ -57,13 +57,18 @@ export async function POST(req: NextRequest) {
 
     // A split picture's own files: every layer it ever had, and its web layers — unless another picture has them too.
     const own = new Set<string>(), others = new Set<string>()
-    for (const r of await readLineage(sessionId)) {
+    const records = await readLineage(sessionId)
+    for (const r of records) {
       const into = r.resultImage === filename ? own : others
       for (const l of r.nb3?.layers || []) into.add(l)
       for (const l of r.nb3?.layerState || []) { into.add(l.file); if (l.web) into.add(l.web.file) }
       if (r.resultImage !== filename) others.add(r.resultImage)
     }
-    const parts = [...own].filter((f) => !others.has(f) && resolveSessionFile(sessionId, f))
+    const parts = [...own].filter((f) => f && !others.has(f) && resolveSessionFile(sessionId, f))
+    // a layered picture's Photoshop file and its layers' folder (lib/layers.ts) go with it; what an uploaded file was
+    // before (`-original.psd`) stays
+    const stem = filename.replace(/\.[^.]+$/, ''), layered = records.some((r) => r.resultImage === filename && r.nb3?.psdFile === `${stem}.psd`)
+    if (layered && resolveSessionFile(sessionId, `${stem}.psd`)) parts.push(`${stem}.psd`)
 
     // ── Scan for references ──
     const references: Array<{

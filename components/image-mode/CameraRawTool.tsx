@@ -25,12 +25,13 @@ import {
   type CameraRawSettings, type GradeWheel, type MixerTab, type PointCurve, type SliderRow,
 } from '@/lib/craft/camera-raw'
 import { LOOKS } from '@/lib/craft/looks'
+import type { LayerState } from '@/lib/types'
 
 /** Room around the photo at Fit, in CSS pixels. */
 const FIT_MARGIN = 20
 /** Zoom steps of + and −, screen pixels per photo pixel. */
 const ZOOMS = [0.05, 0.1, 0.17, 0.25, 0.33, 0.5, 0.67, 1, 2, 3, 4, 8, 16]
-const FLAGS = { before: 1, shadows: 2, highlights: 4 }
+const FLAGS = { before: 1, shadows: 2, highlights: 4, alone: 8 }
 
 interface Stats {
   pixels: number
@@ -46,13 +47,50 @@ export interface CameraRawOverlayProps {
   /** The photo the user opened (a Camera Raw save re-opens on the photo it was made from). */
   filename: string
   onClose: () => void
-  /** After a save: the file written. */
-  onSaved: (filename: string) => void
+  /** After a save: the file written; `layered` when it went into one layer of a picture. */
+  onSaved: (filename: string, layered?: boolean) => void
+  /** One layer of a picture (`filename`): it alone is developed, the others stand around it as they are. */
+  layer?: { layers: LayerState[]; id: string; width: number; height: number }
 }
 
 type Update = (fn: (s: CameraRawSettings) => CameraRawSettings) => void
 
-export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: CameraRawOverlayProps) {
+/**
+ * One layer, at its place in the picture, and the layers below and above it: three pictures of the same size, the frame
+ * and whatever of the layer reaches beyond it. Every pixel as it is in the files.
+ */
+async function layerStage(sessionId: string, { layers, id, width, height }: NonNullable<CameraRawOverlayProps['layer']>) {
+  const me = layers.find((l) => l.id === id)!, left = Math.min(0, me.left || 0), top = Math.min(0, me.top || 0)
+  const w = Math.max(width, me.left! + me.width!) - left, h = Math.max(height, me.top! + me.height!) - top
+  const at = layers.indexOf(me)
+  const paint = async (ls: LayerState[], alone = false) => {
+    const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!
+    let any = false
+    for (const l of ls) {
+      if (l.kind === 'group') continue
+      let on = alone || !l.hidden, opacity = alone ? 1 : l.opacity ?? 1
+      for (let g = alone ? undefined : layers.find((x) => x.id === l.parent); g; g = layers.find((x) => x.id === g!.parent)) { on &&= !g.hidden; opacity *= g.opacity ?? 1 }
+      if (!on) continue
+      const res = await fetch(`/${sessionId}/${l.file}`)
+      if (!res.ok) throw new Error(`${l.name}: ${res.status}`)
+      const bmp = await createImageBitmap(await res.blob())
+      ctx.globalAlpha = opacity
+      ctx.globalCompositeOperation = (!alone && l.blend && l.blend !== 'normal' ? l.blend : 'source-over') as GlobalCompositeOperation
+      ctx.drawImage(bmp, l.left! - left, l.top! - top, l.width!, l.height!)
+      bmp.close()
+      any = true
+    }
+    return any ? ctx.getImageData(0, 0, w, h).data.buffer : undefined
+  }
+  const [rgba, below, above] = await Promise.all([paint([me], true), paint(layers.slice(0, at)), paint(layers.slice(at + 1))])
+  return { w, h, rgba: rgba!, below, above, left, top, opacity: me.opacity ?? 1 }
+}
+
+export function CameraRawOverlay({ sessionId, filename, onClose, onSaved, layer }: CameraRawOverlayProps) {
+  const me = layer?.layers.find((l) => l.id === layer.id)
+  // the layer as it was when the filter opened
+  const layerRef = useRef(layer), placeRef = useRef({ left: 0, top: 0 })
+  const [alone, setAlone] = useState(false)
   const [settings, setSettings] = useState<CameraRawSettings>(defaultSettings)
   const [src, setSrc] = useState<{ file: string; replace?: string } | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
@@ -96,10 +134,10 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
   useEffect(() => {
     if (!natural || !cw || !ch) return
     workerRef.current?.postMessage({
-      type: 'view', cw, ch, step: 1 / zoom, x: at.cx - cw / zoom / 2, y: at.cy - ch / zoom / 2, opacity: 1,
-      flags: (before ? FLAGS.before : 0) | (clip.shadows ? FLAGS.shadows : 0) | (clip.highlights ? FLAGS.highlights : 0),
+      type: 'view', cw, ch, step: 1 / zoom, x: at.cx - cw / zoom / 2, y: at.cy - ch / zoom / 2, opacity: alone ? 1 : layerRef.current?.layers.find((l) => l.id === layerRef.current!.id)?.opacity ?? 1,
+      flags: (alone ? FLAGS.alone : 0) | (before ? FLAGS.before : 0) | (clip.shadows ? FLAGS.shadows : 0) | (clip.highlights ? FLAGS.highlights : 0),
     })
-  }, [natural, cw, ch, zoom, at.cx, at.cy, before, clip])
+  }, [natural, cw, ch, zoom, at.cx, at.cy, before, clip, alone])
 
   /** Zooms to `z` (null: Fit) with the photo's point under the stage's point (x, y), CSS pixels, staying there. */
   const zoomTo = useCallback((z: number | null, x = stage.w / 2, y = stage.h / 2) => {
@@ -165,7 +203,8 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
     stageRef.current?.prepend(canvas)
     ;(async () => {
       try {
-        const lineage = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/lineage`).then((r) => r.json()).catch(() => ({ records: [] }))
+        const one = layerRef.current
+        const lineage = one ? { records: [] } : await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/lineage`).then((r) => r.json()).catch(() => ({ records: [] }))
         const rec = (lineage.records ?? []).filter((r: { mode?: string; resultImage?: string }) => r.mode === 'camera-raw' && r.resultImage === filename).pop()
         let file = filename
         let replace: string | undefined
@@ -179,7 +218,7 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
             setSettings(fromJson(rec.cameraRaw?.settings))
           }
         }
-        if (!blob) {
+        if (!blob && !one) {
           const res = await fetch(`/${sessionId}/${filename}`)
           if (!res.ok) throw new Error(`${filename}: ${res.status}`)
           blob = await res.blob()
@@ -190,7 +229,7 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
         if (!v) throw new Error('the Camera Raw module is not built here (craft/build.sh image-gpu)')
         worker = new Worker(`/__craft_image_gpu__/worker.js?v=${v}`, { type: 'module' })
         // listened to from the first moment: it says `loaded` while the photo is still being decoded
-        const photo = createImageBitmap(blob).then((bmp) => {
+        const photo: Promise<{ w: number; h: number; rgba: ArrayBuffer; below?: ArrayBuffer; above?: ArrayBuffer }> = one ? layerStage(sessionId, one).then(({ left, top, opacity: _o, ...p }) => { placeRef.current = { left, top }; return p }) : createImageBitmap(blob!).then((bmp) => {
           const { width: w, height: h } = bmp
           const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!
           ctx.drawImage(bmp, 0, 0)
@@ -206,7 +245,7 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
           } else if (m.type === 'ready') {
             try {
               const p = await photo
-              worker!.postMessage({ type: 'open', ...p }, [p.rgba])
+              worker!.postMessage({ type: 'open', ...p }, [p.rgba, p.below, p.above].filter((b): b is ArrayBuffer => !!b))
             } catch (err) { setPhase('error'); setMessage((err as Error).message) }
           } else if (m.type === 'opened') {
             const { w, h } = await photo
@@ -242,7 +281,11 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
         workerRef.current!.postMessage({ type: 'pixels' })
       })
       const form = new FormData()
-      form.set('body', JSON.stringify({
+      const one = layerRef.current
+      form.set('body', JSON.stringify(one ? {
+        sessionId, filename, operation: 'layers',
+        params: { action: 'develop', layer: one.id, settings: nonDefaults(settingsRef.current), pixels: { w: px.w, h: px.h, ...placeRef.current } },
+      } : {
         sessionId, filename: src.file, operation: 'camera-raw', tag: 'B-ROLL',
         params: { settings: nonDefaults(settingsRef.current), replace: src.replace, pixels: { w: px.w, h: px.h } },
       }))
@@ -250,12 +293,13 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
       const res = await fetch('/api/mcp/image-ops', { method: 'POST', body: form })
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body.ok) throw new Error(body.error || `save failed (${res.status})`)
-      onSaved(body.outputs[0].filename)
+      if (one) onSaved(body.layers.picture, true)
+      else onSaved(body.outputs[0].filename)
     } catch (e) {
       setPhase('ready')
       setMessage((e as Error).message)
     }
-  }, [src, phase, sessionId, onSaved])
+  }, [src, phase, sessionId, filename, onSaved])
 
   // Esc cancels (as Photoshop's), P shows the photo before
   useEffect(() => {
@@ -284,7 +328,7 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
       <div className="cr-head">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, minWidth: 0 }}>
           <span className="cr-title">Camera Raw</span>
-          <span className="cr-file" title={src?.file ?? filename}>{src?.file ?? filename}</span>
+          <span className="cr-file" title={src?.file ?? filename}>{me ? `${me.name} · ${filename}` : src?.file ?? filename}</span>
           {natural && <span className="cr-dim">{natural.w} × {natural.h}</span>}
           {src?.replace && <span className="cr-dim">re-editing {src.replace}</span>}
         </div>
@@ -306,6 +350,12 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
             <button onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in">+</button>
             <span className="cr-zoom">{natural ? `${zoom * 100 < 10 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %` : ''}</span>
           </div>
+          {layer && layer.layers.filter((l) => l.kind !== 'group').length > 1 && (
+            <div className="cr-seg">
+              <button className={!alone ? 'on' : ''} onClick={() => setAlone(false)} title="With the other layers around it, as they are">In the picture</button>
+              <button className={alone ? 'on' : ''} onClick={() => setAlone(true)}>Layer alone</button>
+            </div>
+          )}
           <div className="cr-seg">
             <button className={!before ? 'on' : ''} onClick={() => setBefore(false)}>After</button>
             <button className={before ? 'on' : ''} onClick={() => setBefore(true)} title="P toggles">Before</button>
@@ -352,7 +402,7 @@ export function CameraRawOverlay({ sessionId, filename, onClose, onSaved }: Came
         </div>
         <div className="cr-foot">
           <div className="cr-dim cr-target" title={target}>
-            {message && phase !== 'error' ? <span className="cr-err">{message}</span> : src?.replace ? `Save updates ${target}` : `Save writes ${target} beside ${src?.file ?? filename}`}
+            {message && phase !== 'error' ? <span className="cr-err">{message}</span> : me ? `Only “${me.name}” changes` : src?.replace ? `Save updates ${target}` : `Save writes ${target} beside ${src?.file ?? filename}`}
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button className="cr-btn" onClick={onClose}>Cancel</button>

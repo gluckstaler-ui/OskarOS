@@ -15,6 +15,7 @@
  * - Upload tile + drop zone at the top.
  */
 
+import { PSD_BLUE, PSD_INK, libraryName, pictureLayers } from '@/lib/psd-name'
 import { Fragment, memo, useRef, useState, useMemo } from 'react'
 import type { LayerState, SourceImage } from '@/lib/types'
 import { PdfTilePreview } from '@/components/PdfTilePreview'
@@ -393,10 +394,8 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
           const isSvg = /\.svg($|\?)/i.test(img.path || img.filename || '')
           const hasAlphaBg = isSvg || img.nb3?.background === 'transparent'
           const nb3Badges: Array<{ label: string; color: string }> = []
-          // a layered picture shows its count (a button, below), no PSD badge: the Photoshop file is written on Download
-          const tileLayers: LayerState[] = img.nb3?.layerState?.length
-            ? img.nb3.layerState
-            : (img.nb3?.layers || []).map((file, i) => ({ file, name: i === 0 ? 'Background' : `Layer ${i + 1}` }))
+          // a layered picture is a Photoshop file: marked PSD with its count (a button, below), under its .psd name
+          const tileLayers: LayerState[] = pictureLayers(img)
           const layersOpen = openLayers.has(img.id)
           if (img.nb3?.svgFile || isSvg) {
             nb3Badges.push({ label: 'SVG', color: '#8B5CF6' })
@@ -666,16 +665,16 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
                       e.stopPropagation()
                       setOpenLayers((o) => { const n = new Set(o); if (n.has(img.id)) n.delete(img.id); else n.add(img.id); return n })
                     }}
-                    title={layersOpen ? 'Close the layers' : `${tileLayers.length} layers: open them here`}
+                    title={layersOpen ? 'Close the layers' : `Photoshop file with ${tileLayers.length} layer${tileLayers.length > 1 ? 's' : ''}: open them here`}
                     aria-label={`${tileLayers.length} layers`}
                     style={{
                       position: 'absolute', top: 3, left: 3, height: 16, padding: '0 5px', borderRadius: 4,
-                      border: 'none', background: layersOpen ? '#F97316' : 'rgba(0,0,0,0.65)', color: '#fff',
-                      fontSize: 9, fontWeight: 700, fontFamily: 'var(--font-mono, monospace)', cursor: 'pointer',
+                      border: 'none', background: PSD_BLUE, color: PSD_INK,
+                      fontSize: 9, fontWeight: 800, fontFamily: 'var(--font-mono, monospace)', cursor: 'pointer',
                       display: 'inline-flex', alignItems: 'center', gap: 2, lineHeight: 1,
                     }}
                   >
-                    {tileLayers.length} {layersOpen ? '▾' : '▸'}
+                    PSD · {tileLayers.length} {layersOpen ? '▾' : '▸'}
                   </button>
                 )}
                 {/* WP-11A: Delete button — visible on hover via CSS class */}
@@ -758,18 +757,18 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                 }}
-                title={img.filename}
+                title={libraryName(img)}
               >
-                {cleanName(img.filename)}
+                {cleanName(libraryName(img))}
               </div>
             </div>
             {layersOpen && (
-              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', minHeight: 92, padding: '4px 2px 6px', borderLeft: '2px solid #F97316', paddingLeft: 8 }}>{/* a scrolling grid cell takes no height of its own: minHeight */}
+              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', minHeight: 92, padding: '4px 2px 6px', borderLeft: `2px solid ${PSD_BLUE}`, paddingLeft: 8 }}>{/* a scrolling grid cell takes no height of its own: minHeight */}
                 {[...tileLayers.keys()].reverse().map((i) => {
                   const l = tileLayers[i]
-                  const dir = img.path.slice(0, img.path.lastIndexOf('/') + 1)
+                  const base = img.path.slice(0, Math.max(0, img.path.indexOf(img.filename)))
                   const layerImg: SourceImage = {
-                    id: `${img.id}::${l.file}`, filename: l.file, path: `${dir}${l.file.split('/').pop()}`,
+                    id: `${img.id}::${l.file}`, filename: l.file, path: `${base}${l.file}`,
                     uploadedAt: img.uploadedAt, origin: img.origin, parentImage: img.filename, isGenerated: img.isGenerated,
                     nb3: { background: i === 0 ? undefined : 'transparent' },
                   }

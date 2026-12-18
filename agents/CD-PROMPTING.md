@@ -31,7 +31,7 @@ these into the prompt text:
 | Field | Values | When |
 |---|---|---|
 | `background` | `transparent` | a cut-out, a logo, a sticker, a web layer: real alpha, no backdrop |
-| `task` | `layer-decomposition` | split a picture (`refs[0]`) into an inpainted background plate + one layer per thing |
+| `task` | `layer-decomposition` | a NEW scene drawn as layers in one go. A picture that exists is split with `image_ops` `layers` {action: "split"}: this task draws its things anew, at other sizes and places |
 | | `svg-layering` | a vector logo, icon or badge: an SVG with live `<text>` + a PNG preview |
 | | `upscale` | 2K/4K/8K from `refs[0]` — **generated pictures only** (§ CLIENT PHOTOS STAY REAL) |
 | `mask` | a black-and-white PNG in the session, white = may change | edit inside an area; everything outside keeps its pixels |
@@ -210,24 +210,30 @@ states when you plan a hero or a scroll scene, then ask for the pictures that wa
 
 | What the page does | What you ask Nano Banana 3 for |
 |---|---|
-| **Depth hero**: background, subject, foreground and atmosphere move at different speeds | ONE scene, then `layer-decomposition` naming each plane ("the mountains, the clouds, the woman, the rocks in front"). The plate behind is filled in; nothing is cut out by hand. |
+| **Depth hero**: background, subject, foreground and atmosphere move at different speeds | ONE scene, then `image_ops` `layers` {action: "split", layer: 0, prompt} naming each plane ("the clouds, the woman, the rocks in front"). Each keeps the picture's own pixels; what it hid is filled in. |
 | **States**: summer ↔ winter, day → night, door open → closed, the jar's contents per variety | `generate_image` with the picture as `refs[0]`, `state: true` and "Change only X. Everything else stays exactly as it is: same camera, same frame, same objects in the same places" (or a `mask`): the page cross-fades, opens it under the finger or swaps it on scroll without a jump |
 | **A thing moves** across the scene | a split (the thing is its own layer, its place behind it filled in); the page moves the layer |
 | **Exploded product**: watch movement, chocolate, a keyboard's parts | split the product photo into its parts, or generate the parts as clear cut-outs from the product photo |
 | **The same object in many sections** (a bottle, branches) | cut it out once (`background: transparent`) and reuse the file |
-| **Logo, icons, badges** | `svg-layering`: words stay words, colours stay editable |
+| **Logo, icons, badges** | a new one: `svg-layering` (words stay words, colours stay editable); one that is in a picture: split it out, then `layers` {action: "vector", layer} |
 | **Desktop and phone** | a 16:9 and a 9:16 version of the scene — art-directed, not cropped |
 
 **Naming:** ask for layers by what they are; Oskar names the files (`hero-layer-sky.png` …). Tell WebDev which files are
 planes of one scene and which are states of one picture (the record says `variantOf`).
 
-**After a split** (`generate_image` task `layer-decomposition`), the picture is one layered picture; work on it with
-`image_ops` operation `layers` (filename = its flat picture): `state` lists the layers with their names (Oskar's text
-model names them); `edit` {indices, prompt} changes ONLY those layers, the rest stays pixel-identical; `add` {prompt}
-puts a new thing in as its own layer; `set` moves, fades, switches off, renames, reorders; `web` writes each layer as a
-WebP cut to what it holds and answers with the page markup, every layer at its place — WebDev calls it for a depth hero
-or a scroll scene; your spec only names the picture. `canvas_place_image` with `layers: true` puts the picture on the canvas as one group of its layers.
-Ralph does the same by hand in IMAGE › Layers.
+**A picture with layers** is a Photoshop file (`<name>.psd`, its `.png` beside it is how it looks). Work on it with
+`image_ops` operation `layers` (filename = the `.png`, or any flat picture: the first change makes `<name>-edit`). `split`
+gives things their own layer with the picture's own pixels, and splits a sublayer again; `change` {layer, prompt, edits}
+touches ONLY that layer and only where you say, everything else stays to the pixel; `add`, `vector`, `light`, `shot`
+(another camera), `frame` (crop or go on), `set` (move, fade, switch off, rename, reorder), `restore` (the history).
+`web` writes each layer for a page and answers with the markup, every layer at its place — WebDev calls it for a depth
+hero or a scroll scene; your spec only names the picture. `canvas_place_image` with `layers: true` puts the picture on
+the canvas as one group of its layers. Ralph does the same by hand in IMAGE › Edit.
+
+**How to write a change** (Ralph, 18 Dec 2026, from a day in Google Flow): one small change per step. Say first what it is
+about, then only that. Tie a size to something in the picture ("as tall as the lamp"), never to a number. Name nothing you
+do not want to see: "no house" draws a house. Read it once more for what could be misunderstood, and take out every word
+that does nothing. When a result is wrong, go back (`restore`) and say it better; repairing a wrong result makes it worse.
 
 **The page craft is a skill:** `skills/scroll-craft/` (+ read first: `skills/references/scroll-craft-oskar.md`, which has the
 table of scenes and `skills/scroll-layers/`, the effects made for layers and states). It plans

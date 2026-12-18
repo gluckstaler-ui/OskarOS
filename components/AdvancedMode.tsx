@@ -48,14 +48,12 @@ import { CameraRawOverlay } from './image-mode/CameraRawTool'
 import { CropMarqueeOverlay } from './image-mode/CropTool'
 import { SliceGridOverlay } from './image-mode/SliceTool'
 import { EyedropperOverlay, type EyedropperPick } from './image-mode/EyedropperOverlay'
-import { MaskOverlay } from './image-mode/MaskOverlay'
 import { PreviewSplitView } from './image-mode/PreviewSplitView'
 import { type ImageOpsState, makeInitialImageOpsState } from './image-mode/types'
 import type { ConversationMessage } from '@/lib/types'
 import { findPreset as findPresetByLabel } from '@/lib/image-presets'
-import { useLayers } from './image-mode/layers/useLayers'
 import { ScanCornersOverlay, StraightenOverlay, defaultScanCorners } from './image-mode/FinishTools'
-import { LayerCanvas, LayerPrompt, LayerStack, LAYERS_ACCENT } from './image-mode/layers/LayersPanels'
+import { PictureEditor } from './image-mode/editor/PictureEditor'
 import type { Preset, ComposeData, LayoutData } from '@/lib/image-presets'
 import { brandDataFromVibe, type BrandData } from '@/lib/brand-data'
 import { resolvePrompt, type PromptSource } from '@/lib/image-prompt-resolver'
@@ -74,7 +72,7 @@ import {
 // Types
 // ============================================================================
 
-export type AdvancedTab = 'view' | 'generate' | 'edit' | 'layers' | 'camera-raw' | 'compose' | 'layout' | 'brand' | 'image-ops' | 'video' | 'vid2vid'
+export type AdvancedTab = 'view' | 'generate' | 'edit' | 'camera-raw' | 'compose' | 'layout' | 'brand' | 'image-ops' | 'video' | 'vid2vid'
 
 /** Compose staging: scene image + ordered subject images. */
 export interface ComposeStaging {
@@ -170,13 +168,15 @@ export interface AdvancedModeProps {
 // Constants
 // ============================================================================
 
+/** What the picture editor opens. */
+const EDITABLE = /\.(jpe?g|png|webp|avif|tiff?|gif|heic|heif|svg)$/i
+
 const TABS: { id: AdvancedTab; label: string }[] = [
   { id: 'view', label: 'View' },
   { id: 'generate', label: 'Generate' },
+  // Ralph 2026-12-18: the picture editor, after Google Flow's: a click on a picture opens it over the whole window, with
+  // its layers, its history and the tools (image-mode/editor/). It took over Edit's prompt and the Layers tab.
   { id: 'edit', label: 'Edit' },
-  // G (Nano Banana 3, 17 Dec 2026): a picture as layers — pick, move, switch off, change only the pick
-  // (image-mode/layers/, lib/layers.ts), as Ralph's study prototype of 10 Dec lays it out.
-  { id: 'layers', label: 'Layers' },
   // Ralph 2026-12-01: Camera Raw is its own tab in IMAGE, like Generate or Edit. A click on a photo in the
   // library opens PhotoCraft's Camera Raw filter over the whole window (image-mode/CameraRawTool.tsx).
   { id: 'camera-raw', label: 'Camera Raw' },
@@ -196,7 +196,6 @@ const TAB_COLORS: Record<AdvancedTab, string> = {
   view: 'var(--text-dim)',
   generate: '#F59E0B',
   edit: '#3B82F6',
-  layers: LAYERS_ACCENT,
   'camera-raw': '#64748B', // slate — a photographer's neutral, no other tab uses it
   compose: '#8B5CF6',
   layout: '#10B981',
@@ -209,8 +208,7 @@ const TAB_COLORS: Record<AdvancedTab, string> = {
 const TAB_HELP: Record<AdvancedTab, string> = {
   view: 'Full-size preview. Click any image in the library on the left to view it.',
   generate: 'Create images from scratch using presets. No source image needed — describe what you want and Nano Banana generates it.',
-  edit: 'Select an image from the library, then choose a preset to transform it. The image description is automatically included in your prompt.',
-  layers: 'Split a picture into layers, or open a layered one. Pick layers on the left; move them here; change only what is picked.',
+  edit: 'Click a picture in the library: it opens in the editor, with its layers, its history and the tools.',
   'camera-raw': 'Click a photo in the library to open it in Camera Raw. Save writes a new photo next to the original (name-cr) and keeps the settings, so you can open it again and change them.',
   compose: 'Pick a scene image, then add subjects to place into it. Choose a preset to define the composition style. The prompt updates live as you select.',
   layout: 'Arrange multiple images into a grid layout. Pick a preset, then click images to fill the grid slots. The bento preview updates in real-time.',
@@ -438,7 +436,6 @@ export function AdvancedMode({
       view: makeInitialTabState(),
       generate: makeInitialTabState(),
       edit: makeInitialTabState(),
-      layers: makeInitialTabState(),
       'camera-raw': makeInitialTabState(),
       compose: makeInitialTabState(),
       layout: makeInitialTabState(),
@@ -481,34 +478,20 @@ export function AdvancedMode({
 
   const isImageOpsMode = activeTab === 'image-ops'
 
-  // Nano Banana 3 hard binary mask painter state (Edit tab)
-  const [maskMode, setMaskMode] = useState(false)
-  const [maskDataUrl, setMaskDataUrl] = useState<string | null>(null)
-  const [maskExpand, setMaskExpand] = useState(0)
-  const [maskFeather, setMaskFeather] = useState(0)
-
-  // Reset painted mask when the selected Edit image changes
-  useEffect(() => {
-    setMaskDataUrl(null)
-  }, [perTabState.edit?.selectedImage?.id])
-
   // Camera Raw tab (Ralph 2026-12-01): the photo open in the full-window filter, or null.
   const isCameraRawMode = activeTab === 'camera-raw'
-  // G: the Layers subtab — its stack, picture and prompt replace Presets, the preview and the prompt editor
-  const isLayersMode = activeTab === 'layers'
-  const [layerPrompt, setLayerPrompt] = useState('')
-  const [selectWhenListed, setSelectWhenListed] = useState<string | null>(null)
+  // Edit (18 Dec 2026): the picture open in the editor, or null
+  const isEditMode = activeTab === 'edit'
+  const [editing, setEditing] = useState<string | null>(initialTab === 'edit' && initialImage ? initialImage.filename : null)
   const refreshLibrary = useCallback(() => { void onSourceImagesRefresh?.() }, [onSourceImagesRefresh])
-  const layersApi = useLayers(sessionId, isLayersMode ? perTabState.layers.selectedImage : null, refreshLibrary)
-  // a picture the Layers tab just made (a split, a layered scene, Save as picture): selected once the library lists it
+  // the picture the editor was closed on: picked once the library lists it
+  const [selectWhenListed, setSelectWhenListed] = useState<string | null>(null)
   useEffect(() => {
     if (!selectWhenListed) return
     const img = sourceImages.find((x) => x.filename === selectWhenListed)
-    if (img) { setPerTabState((prev) => ({ ...prev, layers: { ...prev.layers, selectedImage: img } })); setSelectWhenListed(null) }
+    if (img) { setPerTabState((prev) => ({ ...prev, edit: { ...prev.edit, selectedImage: img } })); setSelectWhenListed(null) }
   }, [selectWhenListed, sourceImages])
   const [cameraRawFile, setCameraRawFile] = useState<string | null>(null)
-  // Layers › Light & colour: Camera Raw on one layer; what it saves becomes that layer's file
-  const [layerRaw, setLayerRaw] = useState<{ i: number; file: string } | null>(null)
 
   // ── VIDEO tabs (2026-10-23) ──────────────────────────────────────────────
   // Prompt, filename and active preset live in perTabState like every tab;
@@ -576,6 +559,13 @@ export function AdvancedMode({
       if (activeTab === 'camera-raw') {
         patchCurrentTab({ selectedImage: img })
         if (/\.(jpe?g|png|webp|avif|tiff?|gif|heic|heif)$/i.test(img.filename)) setCameraRawFile(img.filename)
+        return
+      }
+
+      // --- Edit: the click opens the picture in the editor (a video only gets selected). ---
+      if (activeTab === 'edit') {
+        patchCurrentTab({ selectedImage: img })
+        if (EDITABLE.test(img.filename)) setEditing(img.filename)
         return
       }
 
@@ -786,9 +776,6 @@ export function AdvancedMode({
         defringe: Boolean(nb3?.defringe),
         ...(nb3?.defaultSize ? { resolution: nb3.defaultSize } : {}),
       }
-      if (activeTab === 'edit' && nb3?.requiresMask) {
-        setMaskMode(true)
-      }
       patchCurrentTab({
         activePresetLabel: preset.label,
         prompt,
@@ -885,9 +872,16 @@ export function AdvancedMode({
         if (/\.(jpe?g|png|webp|avif|tiff?|gif|heic|heif)$/i.test(img.filename)) setCameraRawFile(img.filename)
       }
     }
+    if (tab === 'edit') {
+      const img = perTabState[activeTab]?.selectedImage || perTabState.edit.selectedImage
+      if (img) {
+        patchTab('edit', { selectedImage: img })
+        if (EDITABLE.test(img.filename)) setEditing(img.filename)
+      }
+    }
     // The picture picked where you were comes along (Ralph, 18 Dec 2026: "when I'm in EDIT, it doesn't select the
     // picture anymore"). Compose, Layout and the video tabs have slots of their own.
-    else if (['view', 'edit', 'layers', 'image-ops'].includes(tab)) {
+    else if (['view', 'image-ops'].includes(tab)) {
       const img = perTabState[activeTab]?.selectedImage
       if (img && perTabState[tab].selectedImage?.id !== img.id) patchTab(tab, selectionPatch(tab, img))
     }
@@ -1108,7 +1102,6 @@ export function AdvancedMode({
     const filenameForPayload = currentState.filename
       || buildFilenameHint(activeTab, selectedImage, activePresetLabel || null, stagedSources)
 
-    const useMask = activeTab === 'edit' && Boolean(maskDataUrl)
     const payload = {
       sourceImagePaths,
       instruction: prompt,
@@ -1127,13 +1120,6 @@ export function AdvancedMode({
       thinkingLevel,
       packPsd: packPsd || task === 'layer-decomposition',
       defringe,
-      ...(useMask
-        ? {
-            maskBase64: maskDataUrl,
-            maskExpand,
-            maskFeather,
-          }
-        : {}),
     }
 
     // eslint-disable-next-line no-console
@@ -1238,10 +1224,6 @@ export function AdvancedMode({
 
       // Select the new image in the current tab so it shows in Zone 2
       patchCurrentTab({ selectedImage: newImage })
-      if (useMask) {
-        setMaskDataUrl(null)
-        setMaskMode(false)
-      }
       if (result.nb3?.layers?.length || result.nb3?.svgFile || result.nb3?.psdFile) {
         void onSourceImagesRefresh?.()
       }
@@ -1341,7 +1323,7 @@ export function AdvancedMode({
     } finally {
       setIsGenerating(false)
     }
-  }, [sessionId, activeTab, currentState, patchCurrentTab, onImageGenerated, onSourceImagesRefresh, maskDataUrl, maskExpand, maskFeather])
+  }, [sessionId, activeTab, currentState, patchCurrentTab, onImageGenerated, onSourceImagesRefresh])
 
   /** Retry: re-runs generate with the exact same payload (prompt untouched). */
   // --- VIDEO tabs: presets, opening a result in Vid → Vid (2026-10-23) ------
@@ -1696,7 +1678,7 @@ export function AdvancedMode({
   const isViewMode = activeTab === 'view'
   // The Camera Raw tab lays out like View (the preview fills the canvas, no presets / prompt below);
   // unlike View it keeps its help line.
-  const fillsCanvas = isViewMode || isCameraRawMode
+  const fillsCanvas = isViewMode || isCameraRawMode || isEditMode
   // 2026-04-17: Brand tab now rides the normal Zone 1/2/3/4 layout like every
   // other tab. The old BrandingPanel special case was removed — Brand is just
   // a preset category defined in lib/image-presets.ts (BRAND_PRESETS).
@@ -1927,7 +1909,7 @@ export function AdvancedMode({
         {/* Canvas body — explicit gridRow: 1 (above the tab-bar footer). */}
         <div style={{ position: 'relative', overflow: 'hidden', minHeight: 0, gridRow: 1 }}>
           {/* Help text — floats on image, no background */}
-          {!isViewMode && !(isLayersMode && !layersApi.flat) && (
+          {!isViewMode && (
                 <div
                   style={{
                     position: 'absolute',
@@ -2011,31 +1993,6 @@ export function AdvancedMode({
                           />
                         )
                         : null
-                  : (activeTab === 'edit' && maskMode && imageNaturalSize && currentState.selectedImage)
-                    ? (
-                      <MaskOverlay
-                        natural={imageNaturalSize}
-                        onMaskChange={setMaskDataUrl}
-                        onClose={() => setMaskMode(false)}
-                        expandPx={maskExpand}
-                        onExpandChange={setMaskExpand}
-                        featherPx={maskFeather}
-                        onFeatherChange={setMaskFeather}
-                        onPick={async (subject) => {
-                          // E: Nano Banana 3 finds the named area (lib/nb3-actions.ts pickMask) → masks/<picture>-<subject>.png
-                          const r = await fetch('/api/mcp/image-ops', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ sessionId, filename: currentState.selectedImage!.filename, operation: 'pick-mask', params: { subject } }),
-                          })
-                          const j = await r.json().catch(() => ({}))
-                          const out = j?.outputs?.[0]
-                          const file = typeof out === 'string' ? out : out?.filename
-                          if (!r.ok || !file) throw new Error(j?.error || `HTTP ${r.status}`)
-                          return `/${sessionId}/${file}?t=${Date.now()}`
-                        }}
-                      />
-                    )
                     : null
 
                 // Show the split when the workshop's preview toggle is on.
@@ -2078,13 +2035,13 @@ export function AdvancedMode({
                     onAssignedToVibe={(_result) => {
                       // server-side hotswap_complete drives snackbar; no client emit.
                     }}
-                    onImageNaturalSize={(isImageOpsMode && !wantSplit) || (activeTab === 'edit' && maskMode) ? setImageNaturalSize : undefined}
+                    onImageNaturalSize={isImageOpsMode && !wantSplit ? setImageNaturalSize : undefined}
                     imageOpsOverlay={!wantSplit ? overlayNode : null}
-                    imageOpsSplitView={isLayersMode && !layersApi.flat && sessionId ? <LayerCanvas api={layersApi} sessionId={sessionId} /> : splitNode}
+                    imageOpsSplitView={splitNode}
                     onArtifactUpdated={() => {
                       void onSourceImagesRefresh?.()
                     }}
-                    onOpenLayers={(img) => { patchTab('layers', { selectedImage: img }); setActiveTab('layers') }}
+                    onOpenLayers={(img) => { patchTab('edit', { selectedImage: img }); setActiveTab('edit'); setEditing(img.filename) }}
                   />
                 )
               })()}
@@ -2096,21 +2053,7 @@ export function AdvancedMode({
           Width: 2 cols, always. Starts at col 5 (collapsed) or col 3 (expanded).
           WP-IMG-1: hidden in image-ops mode (Workshop replaces both Z3 + Z4),
           and on the video tabs (VideoWorkshop replaces both). */}
-      {isLayersMode && sessionId && (
-        <>
-          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '3 / span 2' : '5 / span 3', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0, minWidth: 0 }}>
-            <LayerStack api={layersApi} sessionId={sessionId} thumb={perTabState.layers.selectedImage?.path || null}
-              onNameToPrompt={(name) => setLayerPrompt((p) => (p.trim() ? `${p.trimEnd()} ${name}` : name))}
-              onPictureMade={(f) => setSelectWhenListed(f)}
-              onLightAndColour={(i) => setLayerRaw({ i, file: layersApi.layers[i].file })} />
-          </div>
-          <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '5 / span 2' : '8 / span 3', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0, minWidth: 0 }}>
-            <LayerPrompt api={layersApi} prompt={layerPrompt} setPrompt={setLayerPrompt} onMade={(f) => setSelectWhenListed(f)} />
-          </div>
-        </>
-      )}
-
-      {!fillsCanvas && !isImageOpsMode && !isVideoMode && !isLayersMode && (
+      {!fillsCanvas && !isImageOpsMode && !isVideoMode && (
         <div
           className="bento-card"
           style={{
@@ -2148,7 +2091,7 @@ export function AdvancedMode({
 
       {/* ZONE 4 BENTO CARD: Prompt editor.
           Hidden in View mode, image-ops mode and the video tabs (their workshops replace it). */}
-      {!fillsCanvas && !isImageOpsMode && !isVideoMode && !isLayersMode && (
+      {!fillsCanvas && !isImageOpsMode && !isVideoMode && (
         <div
           className="bento-card"
           style={{
@@ -2188,9 +2131,6 @@ export function AdvancedMode({
             onThinkingLevelChange={(thinkingLevel) => patchCurrentTab({ thinkingLevel })}
             defringe={currentState.defringe}
             onDefringeChange={(defringe) => patchCurrentTab({ defringe })}
-            maskActive={activeTab === 'edit' && maskMode}
-            hasMask={activeTab === 'edit' && Boolean(maskDataUrl)}
-            onToggleMask={activeTab === 'edit' ? () => setMaskMode((v) => !v) : undefined}
           />
         </div>
       )}
@@ -2246,12 +2186,14 @@ export function AdvancedMode({
         />
       )}
 
-      {isLayersMode && layerRaw && sessionId && (
-        <CameraRawOverlay
+      {/* EDIT (Ralph 2026-12-18) — the picture editor over the whole window, after Google Flow's. */}
+      {isEditMode && editing && sessionId && (
+        <PictureEditor
           sessionId={sessionId}
-          filename={layerRaw.file}
-          onClose={() => setLayerRaw(null)}
-          onSaved={(out) => { layersApi.replaceFile(layerRaw.i, out); setLayerRaw(null) }}
+          filename={editing}
+          pictures={sourceImages.filter((x) => /\.(jpe?g|png|webp|avif|gif|svg)$/i.test(x.filename)).map((x) => x.filename)}
+          onChanged={refreshLibrary}
+          onClose={(now) => { setEditing(null); setSelectWhenListed(now) }}
         />
       )}
 

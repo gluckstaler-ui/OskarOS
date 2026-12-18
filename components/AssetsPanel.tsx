@@ -1,5 +1,6 @@
 'use client'
 
+import { PSD_BLUE, PSD_INK, libraryName, pictureLayers } from '@/lib/psd-name'
 import { FigmaFilesSection } from '@/components/assets/FigmaFilesSection'
 import { useState, useRef, useEffect, memo } from 'react'
 import { SourceImage, ImageAsset, ImageManifest, ImageQueueItem, LayoutMode } from '@/lib/types'
@@ -86,7 +87,7 @@ interface AssetsPanelProps {
   selectedAssetId?: string
   layoutMode: LayoutMode
   /** Open the Advanced Mode overlay. WP-1A entry point. Hover redesign with View/Edit buttons comes in WP-1B. */
-  onOpenAdvancedMode?: (opts?: { tab?: 'view' | 'generate' | 'edit' | 'layers' | 'compose' | 'layout'; image?: SourceImage | null }) => void
+  onOpenAdvancedMode?: (opts?: { tab?: 'view' | 'generate' | 'edit' | 'compose' | 'layout'; image?: SourceImage | null }) => void
   /** ASSETS / FEEDBACK / CRM toggle in panel header. Default 'assets'.
    *  WP-CRM-C1 (Ralph 2026-05-22) — 'crm' subtab appears only when
    *  `prospectId` is set (session has a linked CRM lead). */
@@ -137,19 +138,19 @@ function parseSourceFiles(prompt: string): string[] {
 /** A split picture's layer count, top left; a click lists the layers by name, and the last line opens them. */
 function LayerChip({ image, onOpen, top = 6 }: { image: SourceImage; onOpen?: () => void; top?: number }) {
   const [open, setOpen] = useState(false)
-  const names = image.nb3?.layerState?.length ? image.nb3.layerState.map((l) => l.name) : (image.nb3?.layers || []).map((_, i) => (i ? `Layer ${i + 1}` : 'Background'))
+  const names = pictureLayers(image).map((l) => l.name)
   const mono = 'var(--font-mono, "JetBrains Mono", monospace)'
   return (
     <>
       {open && (
         <div onClick={(e) => { e.stopPropagation(); setOpen(false) }} style={{ position: 'absolute', inset: 0, zIndex: 3, padding: `${top + 24}px 8px 8px`, overflowY: 'auto', background: 'rgba(0,0,0,0.78)', color: '#fff', fontSize: 11, lineHeight: 1.5, cursor: 'default' }}>
           {[...names].reverse().map((n, i) => <div key={i} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n}</div>)}
-          {onOpen && <button type="button" onClick={(e) => { e.stopPropagation(); onOpen() }} style={{ marginTop: 4, padding: 0, border: 'none', background: 'none', color: '#F97316', fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Open layers →</button>}
+          {onOpen && <button type="button" onClick={(e) => { e.stopPropagation(); onOpen() }} style={{ marginTop: 4, padding: 0, border: 'none', background: 'none', color: PSD_BLUE, fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Open in the editor →</button>}
         </div>
       )}
-      <button type="button" aria-label={`${names.length} layers`} title={open ? 'Close the list' : `${names.length} layers`} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}
-        style={{ position: 'absolute', top, left: 6, zIndex: 4, height: 18, padding: '0 6px', borderRadius: 4, border: 'none', background: open ? '#F97316' : 'rgba(0,0,0,0.65)', color: '#fff', fontSize: 10, fontWeight: 700, fontFamily: mono, cursor: 'pointer', lineHeight: 1 }}>
-        {names.length} {open ? '▾' : '▸'}
+      <button type="button" aria-label={`${names.length} layers`} title={open ? 'Close the list' : `${libraryName(image)}: a Photoshop file with ${names.length} layer${names.length > 1 ? 's' : ''}`} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}
+        style={{ position: 'absolute', top, left: 6, zIndex: 4, height: 18, padding: '0 6px', borderRadius: 4, border: 'none', background: PSD_BLUE, color: PSD_INK, fontSize: 10, fontWeight: 800, fontFamily: mono, cursor: 'pointer', lineHeight: 1 }}>
+        PSD · {names.length} {open ? '▾' : '▸'}
       </button>
     </>
   )
@@ -165,7 +166,7 @@ interface BentoTileProps {
   onEdit: () => void
   onDelete: () => void
   onFullscreen?: () => void  // Open fullscreen modal
-  onOpenAdvancedMode?: (opts?: { tab?: 'view' | 'generate' | 'edit' | 'layers' | 'compose' | 'layout'; image?: SourceImage | null }) => void
+  onOpenAdvancedMode?: (opts?: { tab?: 'view' | 'generate' | 'edit' | 'compose' | 'layout'; image?: SourceImage | null }) => void
   allImages: SourceImage[]  // All available images for compose selection
   /** When set, the tile renders in SWAP MODE — entire tile is clickable, cyan
    *  border + cursor, hover overlays suppressed. Clicking fires the callback
@@ -298,7 +299,7 @@ function BentoTile({
           />
         )}
 
-        {image.nb3?.layers?.length ? <LayerChip image={image} top={isHero ? 28 : 6} onOpen={onOpenAdvancedMode ? () => onOpenAdvancedMode({ tab: 'layers', image }) : undefined} /> : null}
+        {image.nb3?.layers?.length ? <LayerChip image={image} top={isHero ? 28 : 6} onOpen={onOpenAdvancedMode ? () => onOpenAdvancedMode({ tab: 'edit', image }) : undefined} /> : null}
 
         {/* HERO badge — always visible */}
         {isHero && (
@@ -1761,7 +1762,7 @@ export function AssetsPanel({
                       }}
                     />
                   )}
-                  {img.nb3?.layers?.length ? <LayerChip image={img} onOpen={onOpenAdvancedMode ? () => onOpenAdvancedMode({ tab: 'layers', image: img }) : undefined} /> : null}
+                  {img.nb3?.layers?.length ? <LayerChip image={img} onOpen={onOpenAdvancedMode ? () => onOpenAdvancedMode({ tab: 'edit', image: img }) : undefined} /> : null}
                   {/* Hover overlays: delete button + filename */}
                   {isHovered && (
                     <>

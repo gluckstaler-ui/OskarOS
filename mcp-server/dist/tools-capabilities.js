@@ -20,7 +20,7 @@
  * Permission scoping is enforced at SPAWN time via --allowed-tools (see
  * lib/mcp-config.ts). The MCP server serves all tools; the CLI flag gates.
  */
-import { postJson } from './api-client.js';
+import { getText, postJson } from './api-client.js';
 export const CAPABILITY_TOOL_DEFINITIONS = [
     // ── Tier S: generate_image ────────────────────────────────────────────
     {
@@ -365,9 +365,12 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'cutout ({subject?, outputName?} — Nano Banana 3 finds the outline, the picture keeps its OWN pixels at full size: safe on a client photo), ' +
             'upscale ({size?: "2K"|"4K"|"8K", outputName?} — a generated picture by Nano Banana 3; a client\'s picture is enlarged plainly, never redrawn), ' +
             'pick-mask ({subject} or {from: a cut-out/layer file}, grow? — writes masks/<picture>-<subject>.png: white where the thing is; pass it as generate_image\'s mask to edit only there. The result is a STATE of the picture), ' +
-            'layers ({action, …} on a layered picture — filename is its flat picture ("open-psd" with a .psd of the session as filename makes one from it; an uploaded .psd is opened already): "state" lists the layers (name, file, eye, move, fade); "set" {layers} writes names, order, hidden, dx/dy, opacity and rewrites the flat picture; ' +
-            '"merge" {indices}; "duplicate" {index}; "extract" {indices} saves the pick as its own picture; "flatten"; "psd" writes the Photoshop file now; "web" writes a WebP per layer cut to what it holds and answers with the finished page markup, every layer at its place (skills/scroll-layers moves them); ' +
-            '"name" lets the text model name them; "edit" {indices, prompt} changes ONLY the picked layers with Nano Banana 3, the rest untouched; "add" {prompt} adds a new thing as its own layer. Split a picture first with generate_image task "layer-decomposition"), ' +
+            'layers ({action, …} — a picture as layers, kept as a Photoshop file. filename: any picture (a flat one becomes `<name>-edit.png` + `.psd` with the first change, the picture itself stays as it is), or a .psd with "open-psd". Layers are named by id or name. ' +
+            '"state" lists them; "split" {layer, prompt?: "the man, the sofa, the logo"} gives each thing its own layer with the photo\'s OWN pixels, what was hidden is filled in (split a sublayer again for its parts); "cut" {subject, layer?} takes out one thing; ' +
+            '"change" {layer?, prompt?, edits?: [{label, box: [left, top, right, bottom] 0–1, kind: "prompt"|"color"|"remove"|"move", text?, to?: box, angle?}]} changes ONLY that layer and only there, every other pixel stays ("objects" {layer?} gives names and boxes); "add" {prompt} a new thing as a layer; "image" {file} a picture of the session as a layer; ' +
+            '"vector" {layer} turns one layer (a logo) into shapes, the others stay pixels; "shot" {shot: "overhead"|"side"|"back"|"low"|"left"|"right"|"up"|"down"|"in"|"out"|"detail" or words} the same moment from another camera; "light" {light: {x, y: 0–100 where it comes from, kelvin, power, contrast}} new light, the detail stays the photo\'s; "frame" {left, top, width, height} crops, or goes on beyond the edges; ' +
+            '"set" {layers, note?} the whole list as "state" gave it, with your changes to name, order, hidden, locked, left/top/width/height, opacity, blend, parent; "merge"/"group" {layers}; "duplicate" {layer}; "extract" {layers} saves them as a picture of their own; "flatten"; "psd" the Photoshop file now; ' +
+            '"web" writes each layer for a page (WebP, a vector layer its SVG) and answers with the finished page markup, every layer at its place (skills/scroll-layers moves them); "name" names them; "restore" {version} goes back in the history "state" lists), ' +
             'match-color ({reference: the hero photo, targets?: [the page\'s other photos], strength? 0–1 = 0.8} — one look for a set: each photo takes the reference\'s colour, its own pixels, no model; writes <stem>-matched.<ext>), ' +
             'straighten ({angle: degrees, + clockwise} — a tilted horizon or wall levelled, cut to the largest rectangle of the same proportions; <stem>-straight.<ext>), ' +
             'scan ({corners: [[x,y] top-left, top-right, bottom-right, bottom-left] in the photo\'s pixels, paper?: true makes the paper white} — a page, print or menu photographed at a slant comes back flat; <stem>-scan.<ext>). ' +
@@ -651,7 +654,19 @@ export async function callCapabilityTool(name, args, ctx) {
             if (!filename || !operation) {
                 return { text: 'Error: filename + operation required', isError: true };
             }
-            const r = await postJson('/api/mcp/image-ops', { sessionId, filename, operation, params: args.params });
+            const r = await postJson('/api/mcp/image-ops', { sessionId, filename, operation, params: args.params, ...(operation === 'layers' ? { job: true } : {}) });
+            // the model can take minutes: such a step runs as a job on the server, asked for until it is done
+            for (let id = r.body?.job; r.ok && id;) {
+                await new Promise((ok) => setTimeout(ok, 2000));
+                const g = await getText(`/api/mcp/image-ops?job=${id}`);
+                if (!g.ok)
+                    return { text: `image_ops failed: ${g.error}`, isError: true };
+                const j = JSON.parse(g.body);
+                if (j.done) {
+                    r.body = j;
+                    id = undefined;
+                }
+            }
             if (!r.ok)
                 return { text: `image_ops failed: ${r.error}`, isError: true };
             if (!r.body?.ok)
@@ -666,10 +681,12 @@ export async function callCapabilityTool(name, args, ctx) {
             // (until 18 Dec 2026 the answer named the written files only, and no page was ever built with layers).
             const L = r.body.layers;
             const list = L?.layers.length
-                ? `\n${L.layers.length} layers of ${filename} (${L.width}x${L.height}), back to front:\n` + L.layers.map((l, i) => `${i}: ${l.name} — ${l.file}${l.hidden ? ' · off' : ''}${l.dx || l.dy ? ` · moved ${l.dx || 0},${l.dy || 0}` : ''}${l.opacity != null && l.opacity < 1 ? ` · opacity ${l.opacity}` : ''}${l.web ? ` · web ${l.web.file} x${l.web.x} y${l.web.y} w${l.web.w} h${l.web.h}` : ''}`).join('\n')
-                : L ? `\n${filename} has no layers (split it: generate_image task "layer-decomposition").` : '';
+                ? `\n${L.layers.length} layers of ${L.picture} (${L.width}x${L.height}), back to front:\n` + L.layers.map((l) => `${l.id}: ${l.name}${l.kind === 'group' ? ' (group)' : ` — ${l.file} at ${l.left},${l.top} ${l.width}x${l.height}`}${l.kind === 'vector' ? ' · vector' : ''}${l.parent ? ` · in ${l.parent}` : ''}${l.hidden ? ' · off' : ''}${l.opacity != null && l.opacity < 1 ? ` · opacity ${l.opacity}` : ''}${l.web ? ` · web ${l.web.file} x${l.web.x} y${l.web.y} w${l.web.w} h${l.web.h}` : ''}`).join('\n')
+                    + (L.versions?.length ? `\nHistory: ${L.versions.map((v) => `${v.id} ${v.note}${v.current ? ' (now)' : ''}`).join(' · ')}` : '')
+                : L ? `\n${filename} is flat (give its things layers: image_ops "layers" {action:"split", layer:0, prompt?}).` : '';
+            const seen = L?.objects?.length ? `\nIn it (box: left, top, right, bottom, 0–1): ${L.objects.map((o) => `${o.label}${o.kind ? ` (${o.kind})` : ''} [${o.box.map((v) => v.toFixed(3)).join(', ')}]`).join('; ')}` : '';
             return {
-                text: `image_ops ${operation} → ${summary}${list}${L?.notes?.length ? `\n${L.notes.join('\n')}` : ''}${L?.markup ? `\n\nOn the page (skills/scroll-layers/layers.js; inside a .ol-scene):\n${L.markup}` : ''}`,
+                text: `image_ops ${operation} → ${summary}${list}${seen}${L?.notes?.length ? `\n${L.notes.join('\n')}` : ''}${L?.markup ? `\n\nOn the page (skills/scroll-layers/layers.js; inside a .ol-scene):\n${L.markup}` : ''}`,
                 isError: false,
             };
         }

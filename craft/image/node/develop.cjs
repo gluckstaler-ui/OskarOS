@@ -21,6 +21,9 @@ if (cmd === 'version') {
 } else if (cmd === 'read-psd' && args[2]) {
   fs.writeFileSync(args[2], m.read_psd(fs.readFileSync(args[1])))
   console.log(m.version())
+} else if (cmd === 'trace' && args[5]) {
+  fs.writeFileSync(args[5], m.trace_svg(fs.readFileSync(args[1]), Number(args[2]), Number(args[3]), args[4]))
+  console.log(m.version())
 } else if (cmd === 'defringe' && args.length >= 8) {
   const [, input, w, h, mode, radius, amount, output] = args
   const rgba = fs.readFileSync(input)
@@ -37,6 +40,6 @@ if (cmd === 'version') {
   fs.writeFileSync(output, m.refine_mask(fs.readFileSync(input), Number(w), Number(h), Number(expand) || 0, Number(feather) || 0))
   console.log(m.version())
 } else {
-  console.error('usage: develop.cjs version | develop ... | pack-psd <spec.json> <out.psd> <layer0.rgba>... | read-psd <in.psd> <out.bin> | defringe ... | refine-mask ...')
+  console.error('usage: develop.cjs version | develop ... | pack-psd <spec.json> <out.psd> <layer0.rgba>... | read-psd <in.psd> <out.bin> | trace <in.rgba> <w> <h> <preset> <out.svg> | defringe ... | refine-mask ...')
   process.exit(2)
 }
