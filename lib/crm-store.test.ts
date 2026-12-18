@@ -323,6 +323,31 @@ describe('a WhatsApp message that could not be decrypted at first (nightly audit
   })
 })
 
+describe('WhatsApp envelopes that are not a message of their own (nightly audit, 18 Dec 2026)', () => {
+  beforeEach(wipe)
+  const env = (id: string, message: unknown) => ({ key: { id, remoteJid: '41791234567@s.whatsapp.net', fromMe: false }, message, messageTimestamp: 1797526583 })
+
+  it('HD copies, album headers, deletions and withdrawn reactions make no row; a reaction and a shop template are read', async () => {
+    const routing = await import('./wa-routing.mjs')
+    const wa = await import('./wa-inbound-dispatch')
+    boot.getDb().prepare(`INSERT INTO prospects (id, company, phone, created_at) VALUES ('P001', 'Praxis', '0791234567', '2026')`).run()
+    const send = (m: unknown) => routing.dispatchInboundMessage(m, { dedup: new Set<string>(), dispatcher: wa.dispatchInboundToCrm })
+
+    expect((await send(env('HD-1', { associatedChildMessage: { message: { imageMessage: { mimetype: 'image/jpeg' } } } }))).outcome).toBe('skipped')
+    expect((await send(env('ALB-1', { albumMessage: { expectedImageCount: 12 } }))).outcome).toBe('skipped')
+    expect((await send(env('DEL-1', { protocolMessage: { type: 0, key: { id: 'X' } } }))).outcome).toBe('skipped')
+    expect((await send(env('DEL-2', { protocolMessage: { type: 'REVOKE', key: { id: 'X' } } }))).outcome).toBe('skipped')
+    expect((await send(env('REA-0', { reactionMessage: { text: '', key: { id: 'X' } } }))).outcome).toBe('skipped')
+    expect(store.readActivities('P001')).toHaveLength(0)
+
+    expect((await send(env('REA-1', { reactionMessage: { text: '👍', key: { id: 'X' } } }))).outcome).toBe('matched')
+    expect((await send(env('TPL-1', { templateMessage: { hydratedTemplate: { hydratedContentText: 'Neue Styles', imageMessage: { mimetype: 'image/jpeg' } } } }))).outcome).toBe('matched')
+    expect((await send(env('TXT-1', { conversation: 'Hallo' }))).outcome).toBe('matched')
+    expect(store.readActivities('P001').map(a => a.notes).sort()).toEqual(['Hallo', 'Neue Styles', '👍 [Reaktion]'])
+    expect(routing.mediaInfoFromMessage(env('TPL-2', { templateMessage: { hydratedTemplate: { imageMessage: { mimetype: 'image/jpeg' } } } }))?.kind).toBe('image')
+  })
+})
+
 describe('Step 1.7 — the store under real SQLite conditions', () => {
   beforeEach(wipe)
 
