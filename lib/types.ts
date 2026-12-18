@@ -30,6 +30,13 @@ export interface LayerState {
   top?: number
   width?: number
   height?: number
+  /** Turned clockwise about the middle of its box, in degrees; the box is the one before the turn. */
+  angle?: number
+  /** Mirrored left to right, top to bottom (before the turn). */
+  flipX?: boolean
+  flipY?: boolean
+  /** What shows of it: a PNG as large as `file`, its alpha the layer's mask (painted with the eraser). */
+  mask?: string
   /** The group it lies in. */
   parent?: string
   svg?: string

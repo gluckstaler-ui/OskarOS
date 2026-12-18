@@ -1,9 +1,9 @@
 'use client'
 
 /**
- * /test-ui/editor?session=<id>&file=<picture>&theme=onyx|polar — the picture editor (image-mode/editor/) on its own:
- * Studio writes the active session for the MCP proxy whenever it loads one, so testing in a scratch session there would
- * move CD's tools. The same editor, routes and files.
+ * /test-ui/editor?session=<id>&file=<picture>&theme=onyx|polar — IMAGE › EDIT on its own, in the Studio's cards: Studio
+ * writes the active session for the MCP proxy whenever it loads one, so testing in a scratch session there would move
+ * CD's tools. The same editor, routes and files.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { PictureEditor } from '@/components/image-mode/editor/PictureEditor'
@@ -11,15 +11,24 @@ import { PictureEditor } from '@/components/image-mode/editor/PictureEditor'
 export default function EditorHarness() {
   const [at, setAt] = useState<{ session: string; file: string } | null>(null)
   const [pictures, setPictures] = useState<string[]>([])
-  const [closed, setClosed] = useState<string | null>(null)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const [wide, setWide] = useState(false)
   useEffect(() => {
     const p = new URLSearchParams(window.location.search)
     document.documentElement.setAttribute('data-theme', p.get('theme') === 'polar' ? 'polar' : 'onyx')
     const session = p.get('session') || 'layers-e2e'
     setAt({ session, file: p.get('file') || 'falcamel.jpg' })
-    setPictures((p.get('pictures') || 'falcamel.jpg').split(','))
+    setPictures((p.get('pictures') || 'falcamel.jpg,logo.png').split(','))
   }, [])
   const changed = useCallback(() => {}, [])
   if (!at) return null
-  return closed ? <p style={{ padding: 40 }} data-testid="closed">Closed on {closed}</p> : <PictureEditor sessionId={at.session} filename={at.file} pictures={pictures} onChanged={changed} onClose={setClosed} />
+  return (
+    <div style={{ position: 'fixed', inset: 0, padding: 'var(--padding-app)', display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gridTemplateRows: 'minmax(0, 1fr)', gap: 'var(--gap-app)', background: 'var(--bg-app)' }}>
+      <div className="bento-card" style={{ gridColumn: 'span 3', display: 'flex' }}><div ref={setSlot} style={{ flex: 1, display: 'flex', minWidth: 0, minHeight: 0 }} /></div>
+      <div className="bento-card" style={{ gridColumn: `span ${wide ? 9 : 7}`, position: 'relative' }}>
+        <PictureEditor sessionId={at.session} filename={at.file} pictures={pictures} panel={slot} onChanged={changed} onAssets={() => {}} wide={wide} onWide={() => setWide((v) => !v)} />
+      </div>
+      {!wide && <div className="bento-card" style={{ gridColumn: 'span 2' }} />}
+    </div>
+  )
 }

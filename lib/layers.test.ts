@@ -55,6 +55,40 @@ describe('a layered picture', () => {
     expect(psd.layers.find((l) => l.name === 'red')!.svg).toContain('<svg')
   })
 
+  it('turns, mirrors and masks a layer without touching its file: in the picture, in Photoshop and on a page alike', async () => {
+    // left half red, right half blue, 20 × 10
+    const two = Buffer.alloc(20 * 10 * 4)
+    for (let i = 0; i < 200; i++) two.set(i % 20 < 10 ? [220, 0, 0, 255] : [0, 0, 220, 255], i * 4)
+    await sharp(two, { raw: { width: 20, height: 10, channels: 4 } }).png().toFile(join(DIR, 'two.png'))
+    await sharp(box(W, H, [20, 40, 60, 255]), { raw: { width: W, height: H, channels: 4 } }).removeAlpha().png().toFile(join(DIR, 'plain.png'))
+    let r = await run('plain.png', { action: 'image', file: 'two.png' })
+    const P = r.picture, id = r.layers[1].id!, file = r.layers[1].file, put = (patch: object) => run(P, { action: 'set', layers: r.layers.map((l) => (l.id === id ? { ...l, left: 20, top: 15, ...patch } : l)) })
+    r = await put({})
+    expect([(await pixel(P, 22, 20))[0], (await pixel(P, 38, 20))[2]]).toEqual([220, 220])
+    r = await put({ flipX: true })
+    expect([(await pixel(P, 22, 20))[2], (await pixel(P, 38, 20))[0]]).toEqual([220, 220])
+    // a quarter clockwise: left goes to the top; its box stays the one before the turn
+    r = await put({ flipX: undefined, angle: 90 })
+    expect([(await pixel(P, 30, 12))[0], (await pixel(P, 30, 28))[2]]).toEqual([220, 220])
+    expect(await pixel(P, 22, 20)).toEqual([20, 40, 60, 255])
+    expect([r.layers[1].file, r.layers[1].width]).toEqual([file, 20])
+    await psdWritten(DIR, P)
+    const top = (await readPsd(join(DIR, P.replace('.png', '.psd')))).layers[1]
+    expect([top.left, top.top, top.width, top.height].map((v, i) => Math.abs(v - [25, 10, 10, 20][i]) <= 1)).toEqual([true, true, true, true])
+    // the eraser: the right half goes, and comes back when the mask is taken off
+    r = await put({ angle: undefined })
+    const half = Buffer.alloc(20 * 10 * 4, 255)
+    for (let i = 0; i < 200; i++) if (i % 20 >= 10) half[i * 4 + 3] = 0
+    r = await run(P, { action: 'mask', layer: id, pixels: { rgba: await sharp(half, { raw: { width: 20, height: 10, channels: 4 } }).png().toBuffer() } })
+    expect([(await pixel(P, 22, 20))[0], await pixel(P, 38, 20)]).toEqual([220, [20, 40, 60, 255]])
+    expect([r.layers[1].file, !!r.layers[1].mask]).toEqual([file, true])
+    await expect(run(P, { action: 'mask', layer: id, pixels: { rgba: await sharp(box(5, 5, [0, 0, 0, 9]), { raw: { width: 5, height: 5, channels: 4 } }).png().toBuffer() } })).rejects.toThrow('5 × 5')
+    r = await run(P, { action: 'set', layers: r.layers.map((l) => ({ ...l, mask: undefined })) })
+    expect((await pixel(P, 38, 20))[2]).toBe(220)
+    // every version says what it holds, so the editor goes back at once
+    expect(r.versions!.every((v) => v.layers?.length && v.frame?.join() === `${W},${H}`)).toBe(true)
+  })
+
   it('goes back to a version, and takes in what was saved in Photoshop', async () => {
     let r = await run('photo-edit.png', { action: 'state' })
     const n = r.versions!.length

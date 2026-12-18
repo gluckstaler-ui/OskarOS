@@ -69,3 +69,10 @@ result while later sliders move. After a PhotoCraft update: the craft-develop re
 `craft/build.sh image-gpu` (it stops when the patch doesn't fit) and `image-gpu/test/` (`reference.cjs` renders on the
 CPU, `against-cpu.js` compares in the browser: at most 1 of 255 off, 18 with Shadows and Highlights, whose CPU develop
 filters a smaller copy; `timing.js`: at 5504 × 3072 a move takes 5 to 16 ms, Shadows and Highlights 260 ms).
+
+The editor's selections (`craft/image-select`, 18 Dec 2026) are PhotoCraft's Object Selection and Quick Selection
+(`crates/algo`, `segment`): IMAGE › EDIT outlines what lies under the pointer with them, in a worker. Plain GrabCut in a box
+lost multicoloured things (a man without his head); so Oskar's text model draws a rough line round each thing in a crop
+of its own (`outlinesIn`), well inside it is certain, far outside not, and the colours decide in between. After a
+PhotoCraft update: `craft/build.sh image-select`, then look at a picture in `/test-ui/editor`. Natively:
+`cargo build --release --bin select-test` (a thing in 5440 × 3060 takes 30 to 160 ms).

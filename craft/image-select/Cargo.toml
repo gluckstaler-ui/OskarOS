@@ -1,0 +1,31 @@
+# Oskar's object selection: PhotoCraft's own (photocraft-algo: GrabCut, Photoshop's Object Selection and Quick
+# Selection, Select and Mask's edge) on the editor's picture, in a worker of the browser (Ralph 2026-12-18: the editor
+# has to be better than Google Flow's, which knows only rectangles).
+# Its own workspace at PhotoCraft's pin (craft/build.sh PHOTOCRAFT_PIN), like image-gpu.
+[package]
+name = "craft-image-select"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "select-test"
+path = "src/bin/select_test.rs"
+
+[dependencies]
+photocraft-algo = { path = "../.upstream/photocraft/crates/algo" }
+photocraft-geom = { path = "../.upstream/photocraft/crates/geom" }
+wasm-bindgen = "=0.2.130"
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = false
+panic = "abort"

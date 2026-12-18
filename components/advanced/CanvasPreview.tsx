@@ -506,16 +506,25 @@ interface VersionSidebarProps {
   versions: SourceImage[]
   selectedId?: string
   onSelect?: (image: SourceImage) => void
+  /** What each version did, under its picture: the strip then stands beside the picture in its row (the editor's). */
+  captions?: string[]
+  /** Keeps the version that is on in sight. */
+  follow?: boolean
+  /** Little room: a slimmer strip. */
+  narrow?: boolean
 }
 
-function VersionSidebar({ versions, selectedId, onSelect }: VersionSidebarProps) {
+export function VersionSidebar({ versions, selectedId, onSelect, captions, follow, narrow }: VersionSidebarProps) {
+  const list = useRef<HTMLDivElement | null>(null)
+  useEffect(() => { if (follow) list.current?.querySelector('[data-on]')?.scrollIntoView({ block: 'nearest' }) }, [follow, selectedId, versions.length])
   return (
     <div
+      aria-label="Versions"
       style={{
-        position: 'absolute',
+        ...(captions ? { position: 'relative' as const, flex: 'none' } : { position: 'absolute' as const }),
         top: 0,
         right: 0,
-        width: 90,
+        width: captions ? (narrow ? 76 : 108) : 90,
         height: '100%',
         background: 'var(--backdrop-overlay)',
         borderLeft: '1px solid var(--border-card)',
@@ -543,13 +552,14 @@ function VersionSidebar({ versions, selectedId, onSelect }: VersionSidebarProps)
 
       {/* Scrollable list */}
       <div
+        ref={list}
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '0 6px 6px',
+          padding: captions ? '0 8px 10px' : '0 6px 6px',
           display: 'flex',
           flexDirection: 'column',
-          gap: 5,
+          gap: captions ? 9 : 5,
         }}
         className="adv-version-list"
       >
@@ -557,9 +567,10 @@ function VersionSidebar({ versions, selectedId, onSelect }: VersionSidebarProps)
           const isSelected = img.id === selectedId
           const isOriginal = idx === 0
           const label = isOriginal ? 'orig' : `v${idx}`
-          return (
+          const tile = (
             <div
               key={img.id}
+              data-on={isSelected || undefined}
               onClick={() => onSelect?.(img)}
               style={{
                 width: '100%',
@@ -607,6 +618,12 @@ function VersionSidebar({ versions, selectedId, onSelect }: VersionSidebarProps)
               </div>
             </div>
           )
+          return captions ? (
+            <div key={img.id} style={{ flexShrink: 0, opacity: versions.findIndex((v) => v.id === selectedId) < idx ? 0.5 : 1 }}>
+              {tile}
+              <div onClick={() => onSelect?.(img)} title={captions[idx]} style={{ marginTop: 3, fontSize: 9, lineHeight: 1.3, color: isSelected ? 'var(--text-main)' : 'var(--text-muted)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere', cursor: 'pointer' }}>{captions[idx]}</div>
+            </div>
+          ) : tile
         })}
       </div>
 

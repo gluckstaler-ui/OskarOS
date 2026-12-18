@@ -224,11 +224,13 @@ planes of one scene and which are states of one picture (the record says `varian
 **A picture with layers** is a Photoshop file (`<name>.psd`, its `.png` beside it is how it looks). Work on it with
 `image_ops` operation `layers` (filename = the `.png`, or any flat picture: the first change makes `<name>-edit`). `split`
 gives things their own layer with the picture's own pixels, and splits a sublayer again; `change` {layer, prompt, edits}
-touches ONLY that layer and only where you say, everything else stays to the pixel; `add`, `vector`, `light`, `shot`
-(another camera), `frame` (crop or go on), `set` (move, fade, switch off, rename, reorder), `restore` (the history).
+touches ONLY that layer and only where you say, everything else stays to the pixel; without a layer the change becomes a
+layer of its own on top. `add`, `vector`, `light`, `shot` (another camera), `frame` (crop or go on), `set` (move, resize,
+turn, mirror, fade, switch off, rename, reorder), `restore` (the history). To move a person or a thing IN the scene: it
+gets its layer (`split`), `set` puts it there, `fit` seats it (contact, shadow, what stands in front of it).
 `web` writes each layer for a page and answers with the markup, every layer at its place — WebDev calls it for a depth
 hero or a scroll scene; your spec only names the picture. `canvas_place_image` with `layers: true` puts the picture on
-the canvas as one group of its layers. Ralph does the same by hand in IMAGE › Edit.
+the canvas as one group of its layers. Ralph does the same by hand in IMAGE › EDIT.
 
 **How to write a change** (Ralph, 18 Dec 2026, from a day in Google Flow): one small change per step. Say first what it is
 about, then only that. Tie a size to something in the picture ("as tall as the lamp"), never to a number. Name nothing you

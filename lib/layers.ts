@@ -55,16 +55,23 @@ export type LayersAction =
   // ── with Nano Banana 3 (lib/layer-edits.ts) ──
   /** What is in the picture, or in one layer: names and boxes to click. */
   | { action: 'objects'; layer?: LayerRef }
+  /** About the outlines of some of them, a few at a time. */
+  | { action: 'outlines'; layer?: LayerRef; things: { label: string; box: [number, number, number, number] }[] }
   /** One layer into sublayers: the things named get their own (without a prompt: what is there), in a group. */
-  | { action: 'split'; layer: LayerRef; prompt?: string }
+  | { action: 'split'; layer: LayerRef; prompt?: string; /** Exactly these, at these places (0–1 of the picture), as "objects" found them. */ things?: { label: string; box: [number, number, number, number] }[] }
   /** One thing out of a layer as its own, what was behind it filled in. */
   | { action: 'cut'; subject: string; layer?: LayerRef; box?: [number, number, number, number] }
   /** A new thing as a layer. */
   | { action: 'add'; prompt: string }
-  /** Changes inside one layer: things described, recoloured, removed, moved, resized, turned; and a sentence for all. */
+  /** Changes inside one layer: things described, recoloured, removed, moved, resized, turned; and a sentence for all.
+   *  Without a layer: the picture as it looks; what changed becomes a layer of its own on top, the others stay. */
   | { action: 'change'; layer?: LayerRef; edits?: EditStep[]; prompt?: string; references?: string[] }
   /** The same moment from another camera (lib/layer-edits.ts SHOTS): the picture becomes one new layer; back in the history. */
   | { action: 'shot'; shot: string }
+  /** A layer that was put somewhere by hand made to belong there: contact, shadow, light, what stands in front of it. */
+  | { action: 'fit'; layer: LayerRef }
+  /** What shows of a layer, painted by hand: a PNG as large as its file, its alpha the mask (the route's multipart save). */
+  | { action: 'mask'; layer: LayerRef; pixels?: { rgba: Buffer } }
   /** New light, on one layer or on all that shows. */
   | { action: 'light'; light: Light; prompt?: string }
   /** Another frame, in pixels of the present one: smaller crops, larger goes on (`fill`: the new room is painted). */
@@ -79,14 +86,14 @@ export interface LayersResult {
   /** The file the first version was, at its full size: to compare with. */
   original?: string
   /** The history, oldest first; `current` is the one the picture shows. */
-  versions?: { id: string; note: string; at: string; thumb?: string; current?: boolean }[]
+  versions?: { id: string; note: string; at: string; thumb?: string; current?: boolean; /** What it holds, so going back shows at once. */ layers?: LayerState[]; frame?: [number, number] }[]
   /** Files written for the user, session-relative. */
   files: string[]
   /** `web`: the picture as page markup — the frame with every layer at its place (skills/scroll-layers). */
   markup?: string
   /** What the user should know ("Photoshop's adjustment layers …"). */
   notes?: string[]
-  objects?: { label: string; box: [number, number, number, number]; kind?: 'part' | 'area' }[]
+  objects?: { label: string; box: [number, number, number, number]; kind?: 'part' | 'area'; line?: [number, number][] }[]
   /** The layers this action made or changed, to pick them. */
   touched?: string[]
 }
@@ -138,8 +145,8 @@ export async function openDoc(dir: string, picture: string, entry: ImagesMdEntry
   const sessionId = basename(dir)
   const records = (await readLineage(sessionId)).filter((r) => r.resultImage === picture)
   const rec = [...records].reverse().find(hasLayers) || null
-  const m = await sharp(join(dir, picture)).rotate().toBuffer({ resolveWithObject: true }).then((r) => r.info)
-  const doc: Doc = { sessionId, dir, picture, W: m.width, H: m.height, layers: rec ? await layersOf(dir, rec) : [], records: records.filter(hasLayers), rec, entry }
+  const m = await sharp(join(dir, picture)).metadata(), side = (m.orientation || 1) >= 5
+  const doc: Doc = { sessionId, dir, picture, W: side ? m.height! : m.width!, H: side ? m.width! : m.height!, layers: rec ? await layersOf(dir, rec) : [], records: records.filter(hasLayers), rec, entry }
   if (rec) await takeFromPhotoshop(doc)
   return doc
 }
@@ -191,13 +198,41 @@ export function within(layers: LayerState[], id: string): LayerState[] {
 
 const newId = (layers: LayerState[]) => String(1 + Math.max(0, ...layers.map((l) => Number(l.id) || 0)))
 
+/** A layer as it lies in the picture: its file through its mask, at its box's size, mirrored and turned. */
 export async function pixelsOf(doc: Doc, l: LayerState): Promise<Pixels> {
   const { data, info } = await sharp(join(doc.dir, l.file)).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  if (l.mask) {
+    const m = await sharp(join(doc.dir, l.mask)).ensureAlpha().resize(info.width, info.height, { fit: 'fill' }).extractChannel(3).raw().toBuffer()
+    for (let i = 0, a = 3; i < m.length; i++, a += 4) data[a] = Math.round((data[a] * m[i]) / 255)
+  }
   // a layer's box may be set larger or smaller than its pixels (resized by its handles)
-  if (info.width === l.width && info.height === l.height) return { rgba: data, left: l.left!, top: l.top!, width: info.width, height: info.height }
-  const rgba = l.svg ? await renderSvg(await readFile(join(doc.dir, l.svg), 'utf8'), l.width!, l.height!)
-    : await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).resize(l.width, l.height, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer()
-  return { rgba, left: l.left!, top: l.top!, width: l.width!, height: l.height! }
+  const w = l.width!, h = l.height!, same = info.width === w && info.height === h
+  const rgba = same ? data : l.svg && !l.mask ? await renderSvg(await readFile(join(doc.dir, l.svg), 'utf8'), w, h)
+    : await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).resize(w, h, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer()
+  const p: Pixels = { rgba, left: l.left!, top: l.top!, width: w, height: h }
+  return l.angle || l.flipX || l.flipY ? turned(p, l.angle || 0, !!l.flipX, !!l.flipY) : p
+}
+
+/** Mirrored and turned about the middle; the box becomes the one around it. */
+async function turned(p: Pixels, angle: number, flipX: boolean, flipY: boolean): Promise<Pixels> {
+  const raw = { width: p.width, height: p.height, channels: 4 as const }
+  const flipped = flipX || flipY ? await sharp(p.rgba, { raw }).flop(flipX).flip(flipY).raw().toBuffer() : p.rgba
+  if (!(angle % 360)) return { ...p, rgba: flipped }
+  // colour and clearness turn together: no dark or light seam at the edges
+  const pre = Buffer.from(flipped)
+  for (let i = 0; i < pre.length; i += 4) { const a = pre[i + 3]; if (a < 255) for (let c = 0; c < 3; c++) pre[i + c] = Math.round((pre[i + c] * a) / 255) }
+  const r = (angle * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r)
+  const { data, info } = await sharp(pre, { raw }).affine([[cos, -sin], [sin, cos]], { background: { r: 0, g: 0, b: 0, alpha: 0 }, interpolator: sharp.interpolators.bicubic }).raw().toBuffer({ resolveWithObject: true })
+  for (let i = 0; i < data.length; i += 4) { const a = data[i + 3]; if (a && a < 255) for (let c = 0; c < 3; c++) data[i + c] = Math.min(255, Math.round((data[i + c] * 255) / a)) }
+  return { rgba: data, width: info.width, height: info.height, left: Math.round(p.left + (p.width - info.width) / 2), top: Math.round(p.top + (p.height - info.height) / 2) }
+}
+
+/** A drawing mirrored and turned like its layer, in the box around it. */
+export function turnedSvg(svg: string, l: LayerState, box: { width: number; height: number }): string {
+  if (!l.angle && !l.flipX && !l.flipY) return svg
+  const w = l.width!, h = l.height!, head = svg.match(/<svg[^>]*>/)![0], vb = head.match(/viewBox="([^"]+)"/)?.[1] || `0 0 ${parseFloat(head.match(/\swidth="([\d.]+)/)?.[1] || String(w))} ${parseFloat(head.match(/\sheight="([\d.]+)/)?.[1] || String(h))}`
+  const inner = svg.slice(svg.indexOf(head) + head.length, svg.lastIndexOf('</svg>'))
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${box.width}" height="${box.height}" viewBox="0 0 ${box.width} ${box.height}"><g transform="translate(${box.width / 2} ${box.height / 2}) rotate(${l.angle || 0}) scale(${l.flipX ? -1 : 1} ${l.flipY ? -1 : 1}) translate(${-w / 2} ${-h / 2})"><svg width="${w}" height="${h}" viewBox="${vb}" preserveAspectRatio="none">${inner}</svg></g></svg>`
 }
 
 const renderSvg = (svg: string, w: number, h: number) => sharp(Buffer.from(svg), { density: 72, limitInputPixels: false }).resize(w, h, { fit: 'fill' }).ensureAlpha().raw().toBuffer()
@@ -241,7 +276,8 @@ export async function store(doc: Doc, l: LayerState | Omit<LayerState, 'file'>, 
   const file = `${folder}/${l.id}-${n}.png`
   await writeFile(join(doc.dir, file), await png(p).toBuffer(), { flag: 'wx' })
   const out: LayerState = { ...l, file, left: p.left, top: p.top, width: p.width, height: p.height }
-  delete out.web; delete out.svg
+  // its new pixels are as it lay in the picture: mask, mirror and turn are in them
+  delete out.web; delete out.svg; delete out.mask; delete out.angle; delete out.flipX; delete out.flipY
   if (out.kind === 'vector') delete out.kind
   return out
 }
@@ -286,7 +322,7 @@ function queuePsd(doc: Doc, layers: LayerState[]) {
       for (const l of layers.filter((x) => x.parent === parent)) {
         const common = { id: Number(l.id) || undefined, name: l.name, opacity: Math.round(255 * (l.opacity ?? 1)), visible: !l.hidden, blendMode: l.blend }
         if (l.kind === 'group') { entries.push({ kind: 'group', ...common }); await add(l.id); entries.push({ kind: 'end' }) }
-        else entries.push({ kind: 'layer', ...common, ...px.get(l.id!)!, ...(l.svg ? { svg: await readFile(join(doc.dir, l.svg), 'utf8') } : {}) })
+        else entries.push({ kind: 'layer', ...common, ...px.get(l.id!)!, ...(l.svg && !l.mask ? { svg: turnedSvg(await readFile(join(doc.dir, l.svg), 'utf8'), l, px.get(l.id!)!) } : {}) })
       }
     }
     await add(undefined)
@@ -341,7 +377,7 @@ function versions(doc: Doc): LayersResult['versions'] {
   const current = doc.rec?.versionOf || doc.rec?.id
   return doc.records.filter((r) => !r.versionOf).map((r) => {
     const thumb = `${storeOf(doc.picture)}/v-${r.id}.webp`
-    return { id: r.id, note: r.preset || 'Layers', at: r.timestamp, ...(existsSync(join(doc.dir, thumb)) ? { thumb } : {}), ...(r.id === current ? { current: true } : {}) }
+    return { id: r.id, note: r.preset || 'Layers', at: r.timestamp, ...(existsSync(join(doc.dir, thumb)) ? { thumb } : {}), ...(r.id === current ? { current: true } : {}), ...(r.nb3?.layerState?.every((l) => l.kind === 'group' || l.width) && r.nb3.frame ? { layers: r.nb3.layerState, frame: r.nb3.frame } : {}) }
   })
 }
 
@@ -387,7 +423,7 @@ async function storeSvg(doc: Doc, l: LayerState | Omit<LayerState, 'file'>, svg:
   const file = `${folder}/${l.id}-${n}.png`, out = file.replace(/png$/, 'svg')
   await writeFile(join(doc.dir, out), svg)
   await writeFile(join(doc.dir, file), await png({ rgba: await renderSvg(svg, box.width, box.height), width: box.width, height: box.height }).toBuffer())
-  return { ...l, kind: 'vector', file, svg: out, left: box.left, top: box.top, width: box.width, height: box.height, web: undefined }
+  return { ...l, kind: 'vector', file, svg: out, left: box.left, top: box.top, width: box.width, height: box.height, web: undefined, mask: undefined, angle: undefined, flipX: undefined, flipY: undefined }
 }
 
 /** The Photoshop file was saved outside Oskar: what was done there becomes a version. */
@@ -493,9 +529,19 @@ export async function askJson<T>(parts: any[], quick = false, again = 2): Promis
 
 // ── the actions ─────────────────────────────────────────────────────────────
 
-const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'vector', 'develop', 'split', 'cut', 'add', 'change', 'shot', 'light', 'frame', 'set', 'name'])
+const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'vector', 'develop', 'mask', 'split', 'cut', 'add', 'change', 'fit', 'shot', 'light', 'frame', 'set', 'name'])
+
+/** The last step of each picture: the next one begins when it has ended, whoever asks (the editor, another tab, CD). */
+const steps: Map<string, Promise<unknown>> = ((globalThis as any).__oskarLayerSteps ??= new Map())
 
 export async function runLayersAction(dir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
+  if (['state', 'objects', 'outlines', 'psd', 'extract', 'flatten'].includes(a.action)) return step(dir, picture, a, entry)
+  const key = join(dir, picture), mine = (steps.get(key) || Promise.resolve()).catch(() => {}).then(() => step(dir, picture, a, entry))
+  steps.set(key, mine)
+  try { return await mine } finally { if (steps.get(key) === mine) steps.delete(key) }
+}
+
+async function step(dir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
   if (a.action === 'open-psd') {
     const o = await openPsd(dir, picture, entry)
     await entry(o.picture, `${picture} opened: ${o.layers.length} layers`, 'layers')
@@ -506,9 +552,9 @@ export async function runLayersAction(dir: string, picture: string, a: LayersAct
   let touched: string[] | undefined
   const done = (more: Partial<LayersResult> = {}): LayersResult => ({ picture: doc.picture, layers: doc.layers, width: doc.W, height: doc.H, versions: versions(doc), original: firstFile(doc), files, touched, ...more })
   if (a.action === 'state') return done()
-  if (a.action === 'objects') {
-    const { objectsIn } = await import('./layer-edits')
-    return done({ objects: await objectsIn(doc, a.layer === undefined ? undefined : find(doc, a.layer)) })
+  if (a.action === 'objects' || a.action === 'outlines') {
+    const { objectsIn, outlinesIn } = await import('./layer-edits'), l = a.layer === undefined ? undefined : find(doc, a.layer)
+    return done({ objects: a.action === 'objects' ? await objectsIn(doc, l) : await outlinesIn(doc, l, a.things) })
   }
   if (CHANGES.has(a.action)) doc = await layered(doc)
   if (!doc.rec) throw new Error(`${picture} has no layers yet (split it, or change something in it first)`)
@@ -593,10 +639,11 @@ export async function runLayersAction(dir: string, picture: string, a: LayersAct
       let n = 0
       for (const [i, l] of layers.entries()) {
         if (l.kind === 'group') continue
-        const file = `${out}/${String(++n).padStart(2, '0')}-${slug(l.name)}.${l.svg ? 'svg' : 'webp'}`
-        if (l.svg) await copyFile(join(doc.dir, l.svg), join(doc.dir, file))
-        else { const p = await pixelsOf(doc, l); await png(p).webp({ quality: 88, alphaQuality: 95 }).toFile(join(doc.dir, file)) }
-        layers[i] = { ...l, web: { file, x: l.left!, y: l.top!, w: l.width!, h: l.height! } }
+        const drawn = l.svg && !l.mask, file = `${out}/${String(++n).padStart(2, '0')}-${slug(l.name)}.${drawn ? 'svg' : 'webp'}`
+        const p = await pixelsOf(doc, l)
+        if (drawn) await writeFile(join(doc.dir, file), turnedSvg(await readFile(join(doc.dir, l.svg!), 'utf8'), l, p))
+        else await png(p).webp({ quality: 88, alphaQuality: 95 }).toFile(join(doc.dir, file))
+        layers[i] = { ...l, web: { file, x: p.left, y: p.top, w: p.width, h: p.height } }
         files.push(file)
       }
       const on = new Map(shown(layers).map((l) => [l.id!, l]))
@@ -632,6 +679,23 @@ export async function runLayersAction(dir: string, picture: string, a: LayersAct
       return done()
     }
 
+    case 'mask': {
+      const l = find(doc, a.layer)
+      if (l.kind === 'group') throw new Error('a group has no pixels of its own: pick a layer in it')
+      if (!a.pixels?.rgba?.length) throw new Error('the painted mask is missing')
+      const [m, f] = await Promise.all([sharp(a.pixels.rgba).metadata(), sharp(join(doc.dir, l.file)).metadata()])
+      if (m.width !== f.width || m.height !== f.height || !m.hasAlpha) throw new Error(`the mask is ${m.width} × ${m.height}, the layer ${f.width} × ${f.height}`)
+      const folder = storeOf(doc.picture)
+      await mkdir(join(doc.dir, folder), { recursive: true })
+      let n = 1
+      while (existsSync(join(doc.dir, `${folder}/${l.id}-mask-${n}.png`))) n++
+      const mask = `${folder}/${l.id}-mask-${n}.png`
+      await writeFile(join(doc.dir, mask), a.pixels.rgba, { flag: 'wx' })
+      await save(doc, doc.layers.map((x) => (x.id === l.id ? { ...x, mask, web: undefined } : x)), `Erased by hand: ${l.name}`)
+      touched = [l.id!]
+      return done()
+    }
+
     case 'restore': {
       const r = doc.records.find((x) => x.id === a.version)
       if (!r) throw new Error('no such version')
@@ -641,9 +705,10 @@ export async function runLayersAction(dir: string, picture: string, a: LayersAct
       return done()
     }
 
-    case 'split': case 'cut': case 'add': case 'change': case 'shot': case 'light': case 'frame': {
+    case 'split': case 'cut': case 'add': case 'change': case 'fit': case 'shot': case 'light': case 'frame': {
       const e = await import('./layer-edits')
-      touched = a.action === 'split' ? await e.split(doc, find(doc, a.layer), a.prompt)
+      touched = a.action === 'split' ? await e.split(doc, find(doc, a.layer), a.prompt, a.things)
+        : a.action === 'fit' ? await e.fit(doc, find(doc, a.layer))
         : a.action === 'cut' ? await e.cut(doc, a.layer === undefined ? doc.layers.find((l) => l.kind !== 'group')! : find(doc, a.layer), a.subject, a.box)
         : a.action === 'add' ? await e.add(doc, a.prompt)
         : a.action === 'shot' ? await e.shot(doc, a.shot)

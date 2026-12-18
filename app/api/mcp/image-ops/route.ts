@@ -40,13 +40,15 @@ async function describe(sessionDir: string, filename: string): Promise<OutputInf
 /**
  * Steps with the image model can take minutes when Google is full, longer than a connection is kept open (a browser's,
  * LiteSpeed's on the hub). A request with `job: true` is answered at once with the job's id; GET ?job=<id> says how it
- * goes and, once it is done, gives what the request would have. Kept for ten minutes after the end.
+ * goes and, once it is done, gives what the request would have. Kept for ten minutes after the end. GET ?of=<session>/<file>
+ * lists the steps a picture is in, so an editor that is opened again takes them up.
  */
-interface Job { at: number; done?: { status: number; body: unknown } }
+interface Job { at: number; of?: string; label?: string; done?: { status: number; body: unknown } }
 const jobs: Map<string, Job> = ((globalThis as any).__oskarImageJobs ??= new Map())
 
 export async function GET(request: Request) {
-  const id = new URL(request.url).searchParams.get('job')
+  const q = new URL(request.url).searchParams, id = q.get('job'), of = q.get('of')
+  if (of) return NextResponse.json({ jobs: [...jobs].filter(([, j]) => !j.done && j.of === of).map(([job, j]) => ({ job, label: j.label || 'Working', at: j.at })) })
   if (!id) return NextResponse.json(imageBusy())
   const job = jobs.get(id)
   if (!job) return NextResponse.json({ error: 'This step is gone: the server was restarted. The picture is as it was before it.' }, { status: 404 })
@@ -105,7 +107,7 @@ export async function POST(request: Request) {
   const op = { operation, params } as ImageOp
   if (body.job === true) {
     for (const [k, j] of jobs) if (j.done && Date.now() - j.at > 600_000) jobs.delete(k)
-    const id = crypto.randomUUID(), job: Job = { at: Date.now() }
+    const id = crypto.randomUUID(), job: Job = { at: Date.now(), of: `${sessionId}/${filename}`, label: String(body.label || '').slice(0, 80) }
     jobs.set(id, job)
     void runImageOp(sessionDir, filename, op, tag)
       .then((r) => { job.done = r.ok ? { status: 200, body: { ok: true, layers: r.layers, outputs: r.outputs.map((f) => ({ filename: f })) } } : { status: 400, body: { ok: false, error: r.error } } })

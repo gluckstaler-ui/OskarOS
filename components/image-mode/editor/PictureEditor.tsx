@@ -1,46 +1,46 @@
 'use client'
 
 /**
- * The picture editor in IMAGE, over the whole window (18 Dec 2026), built after Google Flow's: the layers on the left,
- * the picture in the middle, what can be done with the tool in hand below it, the history always on the right.
+ * IMAGE › EDIT: the picture in its card, with the tab bar below and the versions at its right edge, as everywhere in
+ * IMAGE; its layers in the card of the library (LayerPanel, put into `panel`). Works like Google Flow's editor (18 Dec
+ * 2026), with real outlines where Flow has rectangles, and layers that are there for good.
  *
- *   Select   point at a thing and click it, or draw an area: say what should happen to it, recolour it, remove it, take
- *            it out onto its own layer, or drag it to another place, size or angle. The changes are collected, and
- *            Apply makes them in one go, on the picked layer only. The rest of the picture keeps its pixels.
- *   Layer    moves and resizes the picked layer itself.
- *   Frame    crops, or goes on beyond the edges.
- *   Shot     the same moment from another camera (Flow's Shot Explorer).
- *   Light    new light (Flow's Relight).
- *   Style    the looks; a click puts one's words into the field.
- *   Camera Raw   on the picked layer, the others around it.
- *
- * Every layer is shown at its full size: at 100 % one pixel of the picture is one of the screen. The picture is a
- * Photoshop file that is written with every change (lib/layers.ts).
+ * One selection, in the picture and in the list. What lies under the pointer is what is outlined, and what a click picks
+ * and a drag moves: a layer by its own pixels; on the ground, a thing that was found in it.
+ *   · a LAYER moves, resizes and turns with its real pixels, at once. FIT IN lets the model seat it: contact, shadow.
+ *   · a THING that is no layer yet is cut out along its outline while it is dragged; the model then does it in the
+ *     picture. Such changes are collected as chips and made in one go. EXTRACT makes a layer of it.
+ *   · the field at the bottom is for the whole picture. With layers, the change comes as a layer of its own on top.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Feather, type FeatherName } from '@/components/Feather'
+import { VersionSidebar } from '@/components/advanced/CanvasPreview'
 import { EDITOR_STYLES } from '@/lib/image-presets'
-import type { LayerState } from '@/lib/types'
 import type { EditStep, Light } from '@/lib/layer-edits'
+import type { LayerState, SourceImage } from '@/lib/types'
 import { CameraRawOverlay } from '../CameraRawTool'
-import { LayerColumn } from './LayerColumn'
+import { Colour } from './Colour'
 import { EDITOR_CSS } from './css'
-import { Icon, type IconName } from './icons'
-import { usePicture, type Box, type Thing } from './usePicture'
+import { around, blockOf, carried, clamp, contour, duplicated, grouped, isIn, leaves, middle, normal, ordered, pathOf, removed, resized, roots, seen, snapped, spun, ungrouped, within, type Guide, type Placed, type Point, type Rect } from './geometry'
+import { LayerPanel, Num } from './LayerPanel'
+import { Menu, type MenuAt, type MenuItem } from './Menu'
+import type { Cutout, Lines, Shape } from './select'
+import { useEraser } from './useEraser'
+import { usePicture, type Box, type Job, type Thing } from './usePicture'
 
-type Tool = 'select' | 'layer' | 'frame' | 'shot' | 'light' | 'style'
-type Edit = EditStep & { id: number }
-interface Picked { label: string; box: Box; to: Box; angle: number; own?: boolean }
-
-const TOOLS: { id: Tool; label: string; key: string; tip: string }[] = [
-  { id: 'select', label: 'Select', key: 'v', tip: 'Click a thing, or draw an area (V)' },
-  { id: 'layer', label: 'Move', key: 'm', tip: 'Move and resize the picked layer (M)' },
-  { id: 'frame', label: 'Frame', key: 'c', tip: 'Crop, or go on beyond the edges (C)' },
-  { id: 'shot', label: 'Shot', key: 's', tip: 'The same moment from another camera (S)' },
-  { id: 'light', label: 'Light', key: 'l', tip: 'New light (L)' },
-  { id: 'style', label: 'Style', key: 'y', tip: 'Another look (Y)' },
+type Tool = 'select' | 'brush' | 'erase' | 'frame' | 'shot' | 'light' | 'style'
+const TOOLS: ({ id: Tool; label: string; icon: FeatherName; key: string; tip: string } | null)[] = [
+  { id: 'select', label: 'Select', icon: 'mouse-pointer', key: 'v', tip: 'Pick, move, resize, turn (V)' },
+  { id: 'brush', label: 'Brush', icon: 'edit-3', key: 'w', tip: 'Brush over what should change: the selection finds its edge (W)' },
+  { id: 'erase', label: 'Erase', icon: 'feather', key: 'e', tip: 'Erase from a layer, or paint it back (E)' },
+  { id: 'frame', label: 'Frame', icon: 'crop', key: 'c', tip: 'Crop, or go on beyond the edges (C)' },
+  null,
+  { id: 'shot', label: 'Shot', icon: 'camera', key: 's', tip: 'The same moment from another camera (S)' },
+  { id: 'light', label: 'Light', icon: 'sun', key: 'l', tip: 'New light (L)' },
+  { id: 'style', label: 'Style', icon: 'droplet', key: 'y', tip: 'Another look (Y)' },
 ]
-const SHOT_GROUPS: { label: string; shots: [string, string][] }[] = [
+const SHOTS: { label: string; shots: [string, string][] }[] = [
   { label: 'Perspective', shots: [['overhead', 'Overhead'], ['side', 'Side'], ['back', 'Back'], ['low', 'Low']] },
   { label: 'Pan', shots: [['left', 'Left'], ['right', 'Right'], ['up', 'Up'], ['down', 'Down']] },
   { label: 'Zoom', shots: [['in', 'In'], ['out', 'Out'], ['detail', 'Detail']] },
@@ -55,79 +55,120 @@ const LIGHTS: ({ name: string } & Light)[] = [
   { name: 'Blue hour', x: 20, y: 26, kelvin: 6800, power: 55, contrast: 60 },
   { name: 'Moonlight', x: 78, y: 16, kelvin: 8200, power: 42, contrast: 82 },
 ]
-const RATIOS: [string, number | null][] = [['Free', null], ['1:1', 1], ['4:5', 4 / 5], ['3:4', 3 / 4], ['2:3', 2 / 3], ['9:16', 9 / 16], ['5:4', 5 / 4], ['4:3', 4 / 3], ['3:2', 3 / 2], ['16:9', 16 / 9], ['21:9', 21 / 9]]
-const SWATCHES = ['#ffffff', '#f1e6d2', '#d8b98a', '#8a5a34', '#1c1c1e', '#8e8e93', '#b3261e', '#e8590c', '#f2b705', '#2f7d4f', '#1f6f8b', '#23408e', '#6b3fa0', '#d46a9f']
+const RATIOS: [string, number | null][] = [['Free', null], ['1:1', 1], ['4:5', 4 / 5], ['3:4', 3 / 4], ['2:3', 2 / 3], ['9:16', 9 / 16], ['4:3', 4 / 3], ['3:2', 3 / 2], ['16:9', 16 / 9], ['21:9', 21 / 9]]
 const ZOOMS = [0.05, 0.1, 0.17, 0.25, 0.33, 0.5, 0.67, 1, 2, 3, 4, 8, 16]
-const MARGIN = 28
-const kelvinColour = (k: number) => (k < 2800 ? '#ff9a3c' : k < 3800 ? '#ffc26b' : k < 5000 ? '#ffe2b0' : k < 6200 ? '#ffffff' : k < 7500 ? '#bcd8ff' : '#8fb8ff')
+/** Room around the picture for what floats over its card. */
+const roomIn = (w: number, h: number) => (w < 600 || h < 520 ? { left: 54, right: 12, top: 56, bottom: 108 } : { left: 72, right: 20, top: 58, bottom: 118 })
+const kelvin = (k: number) => (k < 2800 ? '#ff9a3c' : k < 3800 ? '#ffc26b' : k < 5000 ? '#ffe2b0' : k < 6200 ? '#ffffff' : k < 7500 ? '#bcd8ff' : '#8fb8ff')
+
+type Edit = EditStep & { id: number; /** The layer it changes; none: the picture as it looks. */ layer?: string }
+/** A thing in the hand: where it was, where it is. `hand`: selected with the brush. Pixels of the picture. */
+interface Held { name?: string; label: string; own?: boolean; hand?: boolean; layer?: string; kind?: Thing['kind']; from: Rect; at: Placed; lines?: Lines }
+/** What is solid of a layer, small: for pointing at it, and its outline (0–1 of its box). */
+interface Solid { w: number; h: number; a: Uint8Array; lines: Lines; full: boolean }
+type Under = { layer: LayerState; thing?: Thing } | null
+type Grab =
+  | { do: 'pan'; x: number; y: number; cx: number; cy: number; moved: boolean }
+  | { do: 'area' | 'maybe'; p: Point; thing?: Thing; layer?: LayerState; moved: boolean }
+  | { do: 'layers'; how: string; p: Point; ids: string[]; box: Placed; twice?: string; moved: boolean; final?: (ls: LayerState[]) => LayerState[] }
+  | { do: 'thing'; how: string; p: Point; at: Placed; moved: boolean }
+  | { do: 'frame'; how: string; p: Point; box: Rect; moved: boolean }
+  | { do: 'stroke'; pts: Point[]; less: boolean }
+  | { do: 'erase'; back: boolean }
+  | { do: 'light' }
 
 export interface PictureEditorProps {
   sessionId: string
   filename: string
-  /** The session's pictures, to add as a layer or as a reference. */
+  /** The session's pictures, to add as a layer or to go by. */
   pictures: string[]
-  /** The picture's files changed (the library lists them again). */
-  onChanged: () => void
-  /** Closed: the picture's name now (a flat picture became a layered one beside it). */
-  onClose: (picture: string) => void
-  onPlaceOnCanvas?: (picture: string) => void
+  /** Where the layers go: the library's card. */
+  panel: HTMLElement | null
+  /** Saved: the picture's name now (a flat picture becomes a layered one beside it). */
+  onChanged: (picture: string) => void
+  onAssets?: () => void
+  /** More room for the picture: the chat steps aside. */
+  wide?: boolean
+  onWide?: () => void
 }
 
-export function PictureEditor({ sessionId, filename, pictures, onChanged, onClose }: PictureEditorProps) {
+export function PictureEditor({ sessionId, filename, pictures, panel, onChanged, onAssets, wide, onWide }: PictureEditorProps) {
   const pic = usePicture(sessionId, filename, onChanged)
-  const { doc, layers, things, work } = pic
+  const { doc, layers, jobs, versions, current, selector } = pic
   const [tool, setTool] = useState<Tool>('select')
   const [picks, setPicks] = useState<string[]>([])
-  const [picked, setPicked] = useState<Picked | null>(null)
-  const [hover, setHover] = useState<number | null>(null)
+  const [held, setHeld] = useState<Held | null>(null)
+  const [cut, setCut] = useState<(Cutout & { name: string }) | null>(null)
+  const [inside, setInside] = useState<string | null>(null)
+  const [hover, setHover] = useState<{ layer?: string; thing?: Thing } | null>(null)
+  const [draft, setDraft] = useState<LayerState[] | null>(null)
+  const [guides, setGuides] = useState<Guide[]>([])
+  const [busyHand, setBusyHand] = useState(false)
+  const [moved, setMoved] = useState<string | null>(null)
   const [edits, setEdits] = useState<Edit[]>([])
   const [say, setSay] = useState('')
+  const [colour, setColour] = useState(false)
   const [whole, setWhole] = useState('')
+  const [adding, setAdding] = useState(false)
   const [refs, setRefs] = useState<string[]>([])
   const [choose, setChoose] = useState<'reference' | 'layer' | null>(null)
-  const [colours, setColours] = useState(false)
-  const [frame, setFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
+  const [menu, setMenu] = useState<MenuAt | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [splitting, setSplitting] = useState<string | null>(null)
+  const [frame, setFrame] = useState<Rect | null>(null)
   const [ratio, setRatio] = useState<number | null>(null)
   const [light, setLight] = useState<Light>(LIGHTS[0])
+  const [brush, setBrush] = useState({ size: 60, soft: 35, less: false, lasso: false })
+  const [stroke, setStroke] = useState<Point[] | null>(null)
+  const [area, setArea] = useState<Rect | null>(null)
+  const [pointer, setPointer] = useState<Point | null>(null)
   const [before, setBefore] = useState(false)
   const [raw, setRaw] = useState<LayerState | null>(null)
-  const [download, setDownload] = useState(false)
-  const [now, setNow] = useState(0)
-  const nextId = useRef(1)
+  const [clock, setClock] = useState(0)
+  const [space, setSpace] = useState(false)
+  const [drop, setDrop] = useState(false)
+  const nextId = useRef(1), root = useRef<HTMLDivElement | null>(null), sayRef = useRef<HTMLTextAreaElement | null>(null), upload = useRef<HTMLInputElement | null>(null)
 
-  const W = doc?.width || 0, H = doc?.height || 0
+  const W = doc?.width || 0, H = doc?.height || 0, isLayered = !!doc?.layers.length
   const url = useCallback((f: string) => `/${sessionId}/${f}`, [sessionId])
+  const all = draft || layers
+  const shown = useMemo(() => all.map((l) => ({ l, ...seen(all, l) })).filter((x) => x.on && x.l.kind !== 'group'), [all])
+  const placed = (l: LayerState): Placed => ({ left: l.left!, top: l.top!, width: l.width!, height: l.height!, angle: l.angle })
+  const chosen = all.filter((l) => picks.includes(l.id!)), one = chosen.length === 1 ? chosen[0] : null
+  const running = jobs.find((j) => j.since !== null) || null
 
-  // ── the picked layer: always one, the lowest to begin with ──
-  const target = layers.find((l) => l.id === picks[0]) || null
+  // another picture: nothing of the last one stays in the hand
+  useEffect(() => { setPicks([]); setHeld(null); setInside(null); setHover(null); setDraft(null); setEdits([]); setSay(''); setWhole(''); setRefs([]); setSplitting(null); setTool('select'); setView({ zoom: null, cx: 0, cy: 0 }) }, [filename, sessionId])
+  // what is gone can't be picked
   useEffect(() => {
-    if (layers.length && !layers.some((l) => picks.includes(l.id!))) setPicks([(layers.find((l) => l.kind !== 'group' && !l.hidden) || layers[0]).id!])
-  }, [layers, picks])
-  const look = pic.look
-  useEffect(() => { if (tool === 'select' && target && target.kind !== 'group' && !work) look(target) }, [tool, target, look, work])
-  useEffect(() => { setPicked(null); setHover(null) }, [target?.id, tool])
-  useEffect(() => { setFrame(tool === 'frame' && W ? { left: 0, top: 0, width: W, height: H } : null); setRatio(null) }, [tool, W, H])
-  useEffect(() => { if (!work) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [work])
+    setPicks((p) => (p.every((id) => layers.some((l) => l.id === id)) ? p : p.filter((id) => layers.some((l) => l.id === id))))
+    setHeld((h) => (h?.layer && layers.length && !layers.some((l) => l.id === h.layer) ? null : h))
+  }, [layers])
+  // (the cut-out belongs to its name: it may be there before this runs)
+  useEffect(() => { setColour(false) }, [held?.name])
+  useEffect(() => { setMoved((m) => (picks.length === 1 && picks[0] === m ? m : null)); setColour(false); setSay('') }, [picks])
+  useEffect(() => { setFrame(tool === 'frame' && W ? { left: 0, top: 0, width: W, height: H } : null); setRatio(null); setHover(null); setStroke(null); if (tool !== 'select') setInside(null) }, [tool, W, H])
+  useEffect(() => { if (!jobs.length) return; setClock(Date.now()); const t = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(t) }, [jobs.length])
 
-  // ── the view: screen pixels per picture pixel, and the picture's point in the middle ──
+  // ── the view: screen pixels per picture pixel, and the picture's point in the middle of the free room ──
   const stageRef = useRef<HTMLDivElement | null>(null)
-  const [stage, setStage] = useState({ w: 0, h: 0, dpr: 1 })
+  const [stage, setStage] = useState({ w: 0, h: 0, dpr: 1 }), [narrow, setNarrow] = useState(false)
   const [view, setView] = useState<{ zoom: number | null; cx: number; cy: number }>({ zoom: null, cx: 0, cy: 0 })
-  const span = tool === 'frame' && frame ? { w: Math.max(W, frame.width) * 1.25, h: Math.max(H, frame.height) * 1.25 } : { w: W, h: H }
-  const fit = W && stage.w ? Math.min(((stage.w - 2 * MARGIN) * stage.dpr) / span.w, ((stage.h - 2 * MARGIN) * stage.dpr) / span.h, stage.dpr) : 1
-  const zoom = view.zoom ?? fit
-  const z = zoom / stage.dpr // CSS pixels per picture pixel
-  const cx = view.zoom === null ? W / 2 : view.cx, cy = view.zoom === null ? H / 2 : view.cy
-  const ox = stage.w / 2 - cx * z, oy = stage.h / 2 - cy * z
-  const toPicture = (e: { clientX: number; clientY: number }) => { const r = stageRef.current!.getBoundingClientRect(); return { x: (e.clientX - r.left - ox) / z, y: (e.clientY - r.top - oy) / z } }
-  const zoomTo = useCallback((next: number | null, x = stage.w / 2, y = stage.h / 2) => {
+  const PAD = roomIn(stage.w, stage.h), room = { w: Math.max(80, stage.w - PAD.left - PAD.right), h: Math.max(80, stage.h - PAD.top - PAD.bottom) }, mid = { x: PAD.left + room.w / 2, y: PAD.top + room.h / 2 }
+  const span = tool === 'frame' && frame ? { w: Math.max(W, frame.width) * 1.2, h: Math.max(H, frame.height) * 1.2 } : { w: W, h: H }
+  const fit = W && stage.w ? Math.min((room.w * stage.dpr) / span.w, (room.h * stage.dpr) / span.h, stage.dpr) : 1
+  const zoom = view.zoom ?? fit, z = zoom / stage.dpr
+  const cx = view.zoom === null ? W / 2 : view.cx, cy = view.zoom === null ? H / 2 : view.cy, ox = mid.x - cx * z, oy = mid.y - cy * z
+  const toPicture = (e: { clientX: number; clientY: number }): Point => { const r = stageRef.current!.getBoundingClientRect(); return { x: (e.clientX - r.left - ox) / z, y: (e.clientY - r.top - oy) / z } }
+  const zoomTo = useCallback((next: number | null, x = mid.x, y = mid.y) => {
     if (next === null) { setView({ zoom: null, cx: 0, cy: 0 }); return }
-    const n = Math.min(16, Math.max(0.02, next)), nz = n / stage.dpr
-    setView({ zoom: n, cx: (x - ox) / z - (x - stage.w / 2) / nz, cy: (y - oy) / z - (y - stage.h / 2) / nz })
-  }, [stage, ox, oy, z])
-  const step = useCallback((d: 1 | -1) => { const n = d > 0 ? ZOOMS.find((v) => v > zoom * 1.01) : [...ZOOMS].reverse().find((v) => v < zoom * 0.99); if (n) zoomTo(n) }, [zoom, zoomTo])
+    const n = clamp(next, 0.02, 16), nz = n / stage.dpr
+    setView({ zoom: n, cx: (x - ox) / z - (x - mid.x) / nz, cy: (y - oy) / z - (y - mid.y) / nz })
+  }, [stage.dpr, ox, oy, z, mid.x, mid.y])
+  const step = (d: 1 | -1) => { const n = d > 0 ? ZOOMS.find((v) => v > zoom * 1.01) : [...ZOOMS].reverse().find((v) => v < zoom * 0.99); if (n) zoomTo(n) }
   const wheel = useRef<(e: WheelEvent) => void>(() => {})
   wheel.current = (e) => {
+    if ((e.target as HTMLElement).closest('.pe-float')) return
     e.preventDefault()
     const r = stageRef.current!.getBoundingClientRect()
     if (e.ctrlKey || e.metaKey) zoomTo(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.003)), e.clientX - r.left, e.clientY - r.top)
@@ -136,174 +177,405 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
-    const on = (e: WheelEvent) => wheel.current(e)
+    const on = (e: WheelEvent) => wheel.current(e), size = () => { setStage({ w: el.clientWidth, h: el.clientHeight, dpr: window.devicePixelRatio || 1 }); setNarrow((root.current?.clientWidth || 999) < 700) }
     el.addEventListener('wheel', on, { passive: false })
-    const size = () => setStage({ w: el.clientWidth, h: el.clientHeight, dpr: window.devicePixelRatio || 1 })
     size()
     const ro = new ResizeObserver(size)
     ro.observe(el)
     return () => { el.removeEventListener('wheel', on); ro.disconnect() }
   }, [])
 
-  // ── the history ──
-  const versions = useMemo(() => doc?.versions || [], [doc])
-  const current = versions.findIndex((v) => v.current)
-  const go = useCallback((i: number) => { const v = versions[i]; if (v && i !== current && !work) { setEdits([]); setPicked(null); void pic.run('Going back', { action: 'restore', version: v.id }) } }, [versions, current, work, pic])
-  const historyRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => { historyRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }) }, [current, versions.length])
+  // ── what is solid where ──
+  const solids = useRef(new Map<string, Solid>()), [, setKnown] = useState(0)
+  const solidOf = (l: LayerState) => solids.current.get(`${l.file}|${l.mask || ''}`)
+  const learn = useCallback(async (l: LayerState, img: HTMLImageElement) => {
+    const key = `${l.file}|${l.mask || ''}`
+    if (solids.current.has(key) || !img.naturalWidth) return
+    const k = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k))
+    const c = document.createElement('canvas'); c.width = w; c.height = h
+    const ctx = c.getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(img, 0, 0, w, h)
+    if (l.mask) { const m = new Image(); m.src = url(l.mask); await m.decode().catch(() => {}); if (m.naturalWidth) { ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(m, 0, 0, w, h) } }
+    const d = ctx.getImageData(0, 0, w, h).data, a = new Uint8Array(w * h)
+    let n = 0
+    for (let i = 0; i < a.length; i++) { a[i] = d[i * 4 + 3]; if (a[i] > 200) n++ }
+    const full = n > a.length * 0.985
+    solids.current.set(key, { w, h, a, full, lines: full ? [] : contour(a, w, h) })
+    setKnown((v) => v + 1)
+  }, [url])
+  /** A layer that fills the picture: not picked by pointing at it, but what is in it is. */
+  const isGround = (l: LayerState) => !l.angle && l.left! <= W * 0.01 && l.top! <= H * 0.01 && l.left! + l.width! >= W * 0.99 && l.top! + l.height! >= H * 0.99 && (solidOf(l)?.full ?? l === shown[0]?.l)
+  const ground = [...shown].reverse().find((x) => isGround(x.l))?.l || null
+  const look = pic.look
+  useEffect(() => { if (ground && !ground.locked) look(ground) }, [ground?.id, ground?.file, ground?.locked, look]) // eslint-disable-line react-hooks/exhaustive-deps
+  const insideLayer = all.find((l) => l.id === inside) || null
+  useEffect(() => { if (insideLayer) look(insideLayer) }, [insideLayer?.file, inside, look]) // eslint-disable-line react-hooks/exhaustive-deps
+  const splitLayer = all.find((l) => l.id === splitting) || null
+  useEffect(() => { if (splitLayer) look(splitLayer) }, [splitLayer?.file, splitting, look]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── changes to things ──
+  const thingsAt = (l: LayerState, p: Point): Thing[] => {
+    const x = p.x / W, y = p.y / H, size = (t: Thing) => (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]), rank = (t: Thing) => (t.kind === 'part' ? 1 : t.kind === 'area' ? 2 : 0)
+    return pic.thingsOf(l).things.filter((t) => x >= t.box[0] && x <= t.box[2] && y >= t.box[1] && y <= t.box[3] && (!t.lines || holds(t.lines, x, y))).sort((a, b) => rank(a) - rank(b) || size(a) - size(b))
+  }
+  const under = (p: Point): Under => {
+    if (!W || p.x < 0 || p.y < 0 || p.x > W || p.y > H) return null
+    if (insideLayer) { const t = thingsAt(insideLayer, p)[0]; if (t) return { layer: insideLayer, thing: t } }
+    for (const { l, locked } of [...shown].reverse()) {
+      if (locked) continue
+      if (isGround(l)) { const t = thingsAt(l, p)[0]; return { layer: l, thing: t } }
+      const q = within({ ...placed(l), flipX: l.flipX, flipY: l.flipY }, p), s = solidOf(l)
+      if (q.x < 0 || q.y < 0 || q.x >= 1 || q.y >= 1) continue
+      if (!s || s.a[Math.floor(q.y * s.h) * s.w + Math.floor(q.x * s.w)] > 40) return { layer: l }
+    }
+    return null
+  }
+
+  // ── picking ──
+  const pick = useCallback((ids: string[]) => { setPicks(ids); setHeld(null); setInside(null); setHover(null) }, [])
+  const px = (b: Box): Rect => ({ left: b[0] * W, top: b[1] * H, width: (b[2] - b[0]) * W, height: (b[3] - b[1]) * H })
+  const box01 = (r: Rect): Box => [r.left / W, r.top / H, (r.left + r.width) / W, (r.top + r.height) / H]
+  const hold = (t: Thing, l: LayerState | null) => {
+    const was = edits.find((e) => e.kind === 'move' && e.label === t.label && e.box.join() === t.box.join())
+    setPicks([]); setSay(''); setHover(null)
+    setHeld({ name: t.name, label: t.label, kind: t.kind, layer: isLayered ? l?.id : undefined, from: px(t.box), at: was?.to ? { ...px(was.to), angle: was.angle } : px(t.box), lines: t.lines })
+  }
+  const clear = () => { setPicks([]); setHeld(null); setInside(null); setSay('') }
+  useEffect(() => { if (held && !held.hand) sayRef.current?.focus() }, [held?.name, held?.from.left]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // its real outline was found while it is held
+  const heldNow = held?.name && !held.lines && !held.own ? pic.thingsOf(layers.find((l) => l.id === held.layer) || ground).things.find((t) => t.name === held.name && t.lines) : undefined
+  useEffect(() => { if (heldNow) setHeld((h) => { if (!h || h.name !== heldNow.name || h.lines) return h; const from = px(heldNow.box), still = h.at.left === h.from.left && h.at.top === h.from.top && h.at.width === h.from.width && !h.at.angle; return { ...h, lines: heldNow.lines, from, at: still ? from : h.at } }) }, [heldNow?.name]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── what the hand does to layers ──
+  const names = (ids: string[]) => (ids.length === 1 ? layers.find((l) => l.id === ids[0])?.name || 'Layer' : `${ids.length} layers`)
+  const tops = roots(layers, picks)
+  const free = () => tops.filter((id) => { const l = layers.find((x) => x.id === id); return l && !seen(layers, l).locked })
+  const doDuplicate = () => { if (!tops.length || !isLayered) return; const ids = tops, next = duplicated(layers, ids).ids; pic.arrange((ls) => duplicated(ls, ids).layers, `Duplicated: ${names(ids)}`, 0); setPicks(next) }
+  const doDelete = () => {
+    const ids = free()
+    if (!ids.length || !isLayered) return
+    if (!leaves(layers, layers.filter((l) => !blockOf(layers, ids).includes(l)).map((l) => l.id!)).length) { pic.setError('The last layer stays: a picture has at least one.'); return }
+    pic.arrange((ls) => removed(ls, ids), `Deleted: ${names(ids)}`, 0); setPicks([])
+  }
+  const doGroup = () => { if (!tops.length || !isLayered) return; const ids = tops, g = grouped(layers, ids); if (!g) return; pic.arrange((ls) => grouped(ls, ids)?.layers || ls, `Grouped: ${names(ids)}`, 0); setPicks([g.id]); setRenaming(g.id) }
+  const doUngroup = () => { if (one?.kind !== 'group') return; const id = one.id!, inIt = layers.filter((l) => l.parent === id).map((l) => l.id!); pic.arrange((ls) => ungrouped(ls, id), `Ungrouped: ${one.name}`, 0); setPicks(inIt) }
+  const doMerge = () => {
+    let ids = tops
+    if (ids.length === 1 && one && one.kind !== 'group') { const row = layers.filter((l) => l.parent === one.parent), low = row[row.indexOf(layers.find((l) => l.id === one.id)!) - 1]; if (!low) return; ids = [low.id!, one.id!] }
+    if (ids.length) void pic.run('Merging', { action: 'merge', layers: ids }).then((r) => { if (r?.touched) setPicks(r.touched) })
+  }
+  const doOrder = (to: 'up' | 'down' | 'top' | 'bottom') => { if (one && isLayered) { const id = one.id!; if (ordered(layers, id, to)) pic.arrange((ls) => ordered(ls, id, to) || ls, `${one.name} ${to === 'up' ? 'forward' : to === 'down' ? 'backward' : to === 'top' ? 'to the front' : 'to the back'}`, 250) } }
+  const doFlip = (k: 'flipX' | 'flipY') => { const ids = leaves(layers, free()).map((l) => l.id!); if (ids.length) pic.arrange((ls) => ls.map((l) => (ids.includes(l.id!) ? { ...l, [k]: !l[k] || undefined, ...(l.angle ? { angle: -l.angle } : {}) } : l)), `${names(tops)} mirrored`, 200) }
+  const at01 = (ids: string[]): Box | undefined => { const ls = leaves(layers, ids); return ls.length ? box01(around(ls.map(placed))) : undefined }
+  const doFit = (l: LayerState) => { setMoved(null); void pic.run(`Fitting in ${l.name}`, { action: 'fit', layer: l.id! }, { at: at01([l.id!]) }) }
+  const doVector = (l: LayerState) => void pic.run(`${l.name} into shapes`, { action: 'vector', layer: l.id! }, { at: at01([l.id!]) })
+  const doRaw = (l: LayerState) => { pic.flush(); setRaw(l) }
+  const doExport = (ids: string[]) => void pic.run('Saving to the library', { action: 'extract', layers: ids })
+  const doSplit = (l: LayerState, things: Thing[]) => { setSplitting(null); setHover(null); void pic.run(things.length ? `Splitting off ${things.map((t) => t.label).join(', ')}` : `Splitting ${l.name}`, { action: 'split', layer: l.id!, ...(things.length ? { things: things.map((t) => ({ label: t.label, box: t.box })) } : {}) }, { at: things.length === 1 ? things[0].box : at01([l.id!]) }).then((r) => { if (r?.touched) setPicks(r.touched) }) }
+  const doExtract = () => {
+    if (!held) return
+    const label = held.own ? say.trim() : held.label
+    if (!label) { pic.setError('Write what is in the area, then EXTRACT takes it out.'); return }
+    const b = box01(held.from), layer = held.layer
+    setHeld(null); setSay('')
+    void pic.run(`Extracting ${label}`, { action: 'cut', subject: label, box: b, ...(layer ? { layer } : {}) }, { at: b }).then((r) => { if (r?.touched) setPicks(r.touched) })
+  }
+  const addPicture = (f: string) => void pic.run(`Adding ${f}`, { action: 'image', file: f }).then((r) => { if (r?.touched) { setPicks(r.touched); setTool('select') } })
+  const addFile = async (f: File) => {
+    const body = new FormData(); body.set('file', f); body.set('sessionId', sessionId)
+    const j = await fetch('/api/upload', { method: 'POST', body }).then((r) => r.json()).catch(() => null), name = j?.filename || j?.path?.split('/').pop()
+    if (name) addPicture(name); else pic.setError(j?.error || `${f.name} could not be added`)
+  }
+  const itemsFor = (id: string): MenuItem[] => {
+    const l = layers.find((x) => x.id === id)
+    if (!l) return []
+    const many = picks.includes(id) && tops.length > 1, pixels = l.kind !== 'group' && !many, f = !isLayered
+    return [
+      ...(pixels ? [{ label: 'Fit in', icon: 'target' as const, off: f, do: () => doFit(l) }, { label: 'Split…', icon: 'scissors' as const, off: l.kind === 'vector', do: () => setSplitting(id) }, { label: 'Into shapes', icon: 'pen-tool' as const, off: l.kind === 'vector', do: () => doVector(l) }, { label: 'Camera Raw', icon: 'sliders' as const, do: () => doRaw(l) }, { label: 'Erase by hand', icon: 'feather' as const, keys: 'E', off: f, do: () => setTool('erase') }, ...(l.mask ? [{ label: 'Take the mask off', icon: 'rotate-ccw' as const, do: () => pic.arrange((ls) => ls.map((x) => (x.id === id ? { ...x, mask: undefined } : x)), `${l.name}: mask off`, 0) }] : []), null] : []),
+      ...(many ? [] : [{ label: 'Rename', icon: 'edit-2' as const, off: f, do: () => setRenaming(id) }]),
+      { label: 'Duplicate', icon: 'copy', keys: '⌘J', off: f, do: doDuplicate },
+      l.kind === 'group' && !many ? { label: 'Ungroup', icon: 'folder-minus', keys: '⇧⌘G', do: doUngroup } : { label: 'Group', icon: 'folder-plus', keys: '⌘G', off: f, do: doGroup },
+      { label: many || l.kind === 'group' ? 'Merge' : 'Merge down', icon: 'git-merge', keys: '⌘E', off: f, do: doMerge },
+      { label: 'Mirror left to right', icon: 'repeat', off: f, do: () => doFlip('flipX') },
+      { label: 'Mirror top to bottom', off: f, do: () => doFlip('flipY') },
+      null,
+      ...(many ? [] : [{ label: 'To the front', icon: 'chevron-up' as const, keys: '⇧⌘]', off: f, do: () => doOrder('top') }, { label: 'To the back', icon: 'chevron-down' as const, keys: '⇧⌘[', off: f, do: () => doOrder('bottom') }, null]),
+      { label: 'To the library', icon: 'image', off: f, do: () => doExport(many ? tops : [id]) },
+      ...(pixels ? [{ label: 'Download', icon: 'download' as const, do: () => fetchFile(l.svg || l.file, `${l.name}.${(l.svg || l.file).split('.').pop()}`) }] : []),
+      { label: 'Delete', icon: 'trash-2', keys: '⌫', off: f, danger: true, do: doDelete },
+    ]
+  }
+  const fetchFile = (f: string, as?: string) => { const a = document.createElement('a'); a.href = url(f); a.download = as || f.split('/').pop()!; a.click() }
+  const addMenu = (e: React.MouseEvent) => setMenu({ x: e.clientX, y: e.clientY, items: [
+    { label: 'A picture of the library…', icon: 'image', do: () => setChoose('layer') }, { label: 'A file…', icon: 'upload', do: () => upload.current?.click() }, { label: 'Something new, in words…', icon: 'edit-3', do: () => { setAdding(true); setTool('select'); requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>('[data-testid="pe-whole"]')?.focus()) } },
+  ] })
+
+  // ── changes for the model: collected, then made in one go ──
+  const target = (): { label?: string; box: Box; outline?: Lines; layer?: string } | null => {
+    if (held) return { ...(held.own ? {} : { label: held.label }), box: box01(held.from), outline: held.lines, layer: held.layer }
+    if (one && one.kind !== 'group' && !isGround(one)) return { label: one.name, box: box01(around([placed(one)])), outline: linesOf(one), layer: one.id }
+    return null
+  }
+  /** A layer's outline in the picture, 0–1. */
+  const linesOf = (l: LayerState): Lines | undefined => {
+    const s = solidOf(l)
+    if (!s?.lines.length) return undefined
+    const m = middle(placed(l)), r = ((l.angle || 0) * Math.PI) / 180, c = Math.cos(r), n = Math.sin(r)
+    return s.lines.map((ln) => ln.map(([x, y]) => { const dx = ((l.flipX ? 1 - x : x) - 0.5) * l.width!, dy = ((l.flipY ? 1 - y : y) - 0.5) * l.height!; return [(m.x + dx * c - dy * n) / W, (m.y + dx * n + dy * c) / H] as [number, number] }))
+  }
   const put = (e: Omit<Edit, 'id'>) => setEdits((list) => {
-    const same = (x: Edit) => x.label === e.label && x.box.join() === e.box.join()
+    const same = (x: Edit) => x.layer === e.layer && x.label === e.label && x.box.join() === e.box.join()
     // one move, one colour, one removal per thing: the last counts
-    const rest = list.filter((x) => !(same(x) && (e.kind === 'remove' || x.kind === 'remove' || (x.kind === e.kind && e.kind !== 'prompt'))))
-    return [...rest, { ...e, id: nextId.current++ }]
+    return [...list.filter((x) => !(same(x) && (e.kind === 'remove' || x.kind === 'remove' || (x.kind === e.kind && e.kind !== 'prompt')))), { ...e, id: nextId.current++ }]
   })
-  const named = picked && !picked.own ? { label: picked.label } : {}
-  const addWords = () => { if (!picked || !say.trim()) return; put({ ...named, box: picked.box, kind: 'prompt', text: say.trim() }); setSay('') }
-  const apply = async () => {
-    const list = [...edits]
-    // words still in the thing's field count too
-    if (picked && say.trim()) list.push({ ...named, box: picked.box, kind: 'prompt', text: say.trim(), id: 0 })
-    if (!list.length && !whole.trim()) return
-    const n = list.length
-    const r = await pic.run(n ? `Making ${n} change${n > 1 ? 's' : ''}${target && layers.length > 1 ? ` in ${target.name}` : ''}` : 'Changing the picture', {
-      action: 'change', ...(doc?.layers.length && target ? { layer: target.id! } : {}), edits: list.map(({ id: _id, ...e }) => e), prompt: whole.trim() || undefined, references: refs.length ? refs : undefined,
-    })
-    if (r) { setEdits([]); setPicked(null); setSay(''); setWhole(''); setRefs([]) }
+  const addWords = () => { const t = target(), text = say.trim(); if (!t || !text) return false; put({ ...t, kind: 'prompt', text }); setSay(''); setHeld(null); setPicks([]); return true }
+  const addColour = (c: string) => { const t = target(); if (t) put({ ...t, kind: 'color', text: c }); setColour(false); setHeld(null); setPicks([]) }
+  const addRemove = () => { const t = target(); if (t) put({ ...t, kind: 'remove' }); setHeld(null) }
+  const apply = () => {
+    const t = target(), text = whole.trim(), list = [...edits]
+    if (t && say.trim()) list.push({ ...t, kind: 'prompt', text: say.trim(), id: 0 })
+    if (!list.length && !text) return
+    if (adding && text) { setAdding(false); setWhole(''); void pic.run(`Adding ${text}`, { action: 'add', prompt: text }).then((r) => { if (r?.touched) setPicks(r.touched) }); return }
+    const by = new Map<string, Edit[]>(), references = refs.length ? refs : undefined
+    for (const e of list) by.set(e.layer || '', [...(by.get(e.layer || '') || []), e])
+    setEdits([]); setSay(''); setWhole(''); setRefs([]); setHeld(null); setPicks([])
+    const words = by.size === 1 ? text : ''
+    for (const [layer, mine] of by) {
+      const where = around(mine.flatMap((e) => [px(e.box), ...(e.to ? [px(e.to)] : [])]))
+      void pic.run(mine.length > 1 ? `${mine.length} changes${layer && by.size > 1 ? `: ${layers.find((l) => l.id === layer)?.name}` : ''}` : chip(mine[0]), { action: 'change', ...(layer ? { layer } : {}), edits: mine.map(({ id: _i, layer: _l, ...e }) => e), prompt: words || undefined, references }, { at: box01(where) })
+        // not made: the changes are back in the field
+        .then((r) => { if (!r) setEdits((l) => [...mine, ...l]) })
+    }
+    if (text && by.size !== 1) void pic.run(text, { action: 'change', prompt: text, references }, { at: [0, 0, 1, 1] }).then((r) => { if (!r) setWhole((v) => v || text) })
   }
-  const takeOut = async () => {
-    if (!picked) return
-    const label = picked.own ? say.trim() : picked.label
-    if (!label) { pic.setError('Write what is in the area, then Extract takes it out.'); return }
-    const r = await pic.run(`Taking out ${label}`, { action: 'cut', subject: label, box: picked.box, ...(doc?.layers.length && target ? { layer: target.id! } : {}) })
-    if (r?.touched?.length) { setPicks(r.touched); setPicked(null); setSay('') }
+  const waiting = edits.length + (target() && say.trim() ? 1 : 0)
+
+  // ── the eraser ──
+  const eraseLayer = tool === 'erase' && one && one.kind !== 'group' && isLayered ? one : null
+  const saveMask = useCallback((id: string, png: Blob) => { void pic.run('', { action: 'mask', layer: id, pixels: {} as never }, { quiet: true, pixels: png }) }, [pic.run]) // eslint-disable-line react-hooks/exhaustive-deps
+  const eraser = useEraser(eraseLayer, url, saveMask)
+  const back = (f: () => void) => { eraser.forget(); setMoved(null); f() }
+
+  // ── the selection by hand ──
+  const handUrl = url(pic.picture())
+  const toHand = (s: Shape | null) => {
+    if (!s) { setHeld((h) => (h?.hand ? null : h)); return }
+    const r = { left: s.x * W, top: s.y * H, width: s.w * W, height: s.h * H }
+    setPicks([]); setHeld({ name: 'hand', label: 'Selection', own: true, hand: true, from: r, at: r, lines: s.lines, layer: undefined })
+  }
+  const strokeEnd = async (pts: Point[], less: boolean) => {
+    setStroke(null); setCut(null)
+    const s = selector.current, p01 = pts.map((p) => [p.x / W, p.y / H] as [number, number])
+    if (!s || !p01.length) return
+    setBusyHand(true)
+    try {
+      // the first stroke on a thing that is held begins with it
+      if (!held?.hand) await s.begin(handUrl, undefined)
+      toHand(brush.lasso ? (p01.length > 2 ? await s.lasso(handUrl, p01, less) : null) : await s.brush(handUrl, p01, brush.size / z / W, less))
+    } catch (e) { pic.setError((e as Error).message) } finally { setBusyHand(false) }
   }
 
-  // ── pointer: things, areas, layers, the frame, the light, and the picture itself ──
-  type Grab =
-    | { kind: 'pan'; x: number; y: number; cx: number; cy: number; moved: boolean }
-    | { kind: 'area'; x: number; y: number; moved: boolean }
-    | { kind: 'thing'; how: string; x: number; y: number; to: Box; angle: number; moved: boolean }
-    | { kind: 'layer'; how: string; x: number; y: number; from: LayerState[]; moved: boolean }
-    | { kind: 'frame'; how: string; x: number; y: number; from: { left: number; top: number; width: number; height: number }; moved: boolean }
-    | { kind: 'light' }
+  // ── pointer ──
   const grab = useRef<Grab | null>(null)
-  const lastPick = useRef<Box | undefined>(undefined)
-  const [area, setArea] = useState<Box | null>(null)
-  const [space, setSpace] = useState(false)
-  /** What a click at `p` means: the whole thing there; on a thing already picked, the part of it, then what is behind. */
-  const thingAt = (p: { x: number; y: number }, again?: Box) => {
-    const under = (things || []).map((t, i) => ({ t, i, size: (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]) }))
-      .filter(({ t }) => p.x / W >= t.box[0] && p.x / W <= t.box[2] && p.y / H >= t.box[1] && p.y / H <= t.box[3])
-    const rank = (t: Thing) => (t.kind === 'part' ? 1 : t.kind === 'area' ? 2 : 0)
-    under.sort((a, b) => rank(a.t) - rank(b.t) || a.size - b.size)
-    if (!under.length) return -1
-    if (!again) return under[0].i
-    // clicked again: its parts first, then what lies behind, then round to the front
-    const of = (t: Thing) => t.kind === 'part' && t.box[0] >= again[0] - 0.02 && t.box[1] >= again[1] - 0.02 && t.box[2] <= again[2] + 0.02 && t.box[3] <= again[3] + 0.02
-    under.sort((a, b) => Number(of(b.t)) - Number(of(a.t)))
-    const at = under.findIndex((u) => u.t.box.join() === again.join()), parts = under.filter((u) => of(u.t) && u.t.box.join() !== again.join())
-    return at >= 0 && parts.length && !of(under[at].t) ? parts[0].i : under[(at + 1) % under.length].i
-  }
-  const layerAt = (p: { x: number; y: number }) => [...layers].reverse().find((l) => l.kind !== 'group' && !l.hidden && !l.locked && p.x >= l.left! && p.y >= l.top! && p.x < l.left! + l.width! && p.y < l.top! + l.height! && (l.width! < W * 0.98 || l.height! < H * 0.98))
-  const unit = () => layers.filter((l) => target && (l.id === target.id || inGroup(layers, l, target.id!)) && l.kind !== 'group')
-
+  const startLayers = (how: string, p: Point, ids: string[], twice?: string): Grab => { const ls = leaves(layers, ids), single = ls.length === 1; return { do: 'layers', how, p, ids, box: single ? placed(ls[0]) : around(ls.map(placed)), twice, moved: false } }
   const down = (e: React.PointerEvent) => {
-    if (!W || (e.button !== 0 && e.button !== 1)) return
+    if (!W || (e.target as HTMLElement).closest('.pe-float') || (e.button !== 0 && e.button !== 1)) return
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
     const how = (e.target as HTMLElement).dataset.how, p = toPicture(e)
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    if (space || e.button === 1) { grab.current = { kind: 'pan', x: e.clientX, y: e.clientY, cx, cy, moved: false }; return }
-    if (work) { grab.current = { kind: 'pan', x: e.clientX, y: e.clientY, cx, cy, moved: false }; return }
-    if (tool === 'select') {
-      lastPick.current = picked && inside(p, picked.box, W, H) ? picked.box : undefined
-      if (picked && how) { grab.current = { kind: 'thing', how, x: p.x, y: p.y, to: picked.to, angle: picked.angle, moved: false }; return }
-      grab.current = { kind: 'area', x: p.x, y: p.y, moved: false }
-    } else if (tool === 'layer') {
-      let t = target, id = target?.id
-      // the picked layer, where it is a thing of its own; over a ground that fills the picture, the thing lying there
-      const ground = !!target && target.kind !== 'group' && target.width! >= W * 0.98 && target.height! >= H * 0.98
-      if (!how || (how === 'move' && ground)) { const l = layerAt(p); if (l && l.id !== target?.id && !(target && inGroup(layers, l, target.id!))) { t = l; id = l.id; setPicks([l.id!]) } }
-      if (t && !t.locked && (how || (p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H))) grab.current = { kind: 'layer', how: how || 'move', x: p.x, y: p.y, from: layers.map((l) => ({ ...l, ...(l.id === id || inGroup(layers, l, id!) ? { web: undefined } : {}) })), moved: false }
-    } else if (tool === 'frame' && frame) grab.current = { kind: 'frame', how: how || 'move', x: p.x, y: p.y, from: frame, moved: false }
-    else if (tool === 'light') { grab.current = { kind: 'light' }; setLight((l) => ({ ...l, x: clamp((p.x / W) * 100, 4, 96), y: clamp((p.y / H) * 100, 4, 96) })) }
-    else grab.current = { kind: 'pan', x: e.clientX, y: e.clientY, cx, cy, moved: false }
-  }
-  const move = (e: React.PointerEvent) => {
-    const g = grab.current
-    if (!W) return
-    const p = toPicture(e)
-    if (!g) { if (tool === 'select' && !picked) setHover(things?.length && !work ? thingAt(p) : null); return }
-    if (g.kind === 'light') { setLight((l) => ({ ...l, x: clamp((p.x / W) * 100, 4, 96), y: clamp((p.y / H) * 100, 4, 96) })); return }
-    if (g.kind === 'pan') {
-      if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 3) g.moved = true
-      if (g.moved) setView({ zoom, cx: g.cx - (e.clientX - g.x) / z, cy: g.cy - (e.clientY - g.y) / z })
+    if (space || e.button === 1 || tool === 'shot') { grab.current = { do: 'pan', x: e.clientX, y: e.clientY, cx, cy, moved: false }; return }
+    if (tool === 'frame' && frame) { grab.current = { do: 'frame', how: how || 'move', p, box: frame, moved: false }; return }
+    if (tool === 'light') { grab.current = { do: 'light' }; setLight((l) => ({ ...l, x: clamp((p.x / W) * 100, 4, 96), y: clamp((p.y / H) * 100, 4, 96) })); return }
+    if (tool === 'brush') { if (!busyHand) { grab.current = { do: 'stroke', pts: [p], less: brush.less !== e.altKey }; setStroke([p]) } return }
+    if (tool === 'erase') {
+      if (eraseLayer && eraser.ready) { const back = brush.less !== e.altKey; grab.current = { do: 'erase', back }; dab(p, back, true) } else { const u = under(p); if (u && !u.thing && !isGround(u.layer)) pick([u.layer.id!]) }
       return
     }
-    if (Math.hypot(p.x - g.x, p.y - g.y) * z > 4) g.moved = true
-    if (!g.moved) return
-    const dx = p.x - g.x, dy = p.y - g.y
-    if (g.kind === 'area') setArea([clamp(Math.min(g.x, p.x) / W, 0, 1), clamp(Math.min(g.y, p.y) / H, 0, 1), clamp(Math.max(g.x, p.x) / W, 0, 1), clamp(Math.max(g.y, p.y) / H, 0, 1)])
-    else if (g.kind === 'thing') setPicked((s) => {
-      if (!s) return s
-      if (g.how === 'turn') { const mx = ((g.to[0] + g.to[2]) / 2) * W, my = ((g.to[1] + g.to[3]) / 2) * H; return { ...s, angle: Math.round((Math.atan2(p.x - mx, my - p.y) * 180) / Math.PI) } }
-      const r = resized({ left: g.to[0] * W, top: g.to[1] * H, width: (g.to[2] - g.to[0]) * W, height: (g.to[3] - g.to[1]) * H }, g.how, dx, dy, true)
-      return { ...s, to: [r.left / W, r.top / H, (r.left + r.width) / W, (r.top + r.height) / H] }
-    })
-    else if (g.kind === 'frame') setFrame(ratio && g.how !== 'move' ? keepRatio(g.from, resized(g.from, g.how, dx, dy, false), g.how, ratio) : resized(g.from, g.how, dx, dy, false))
-    else if (g.kind === 'layer') {
-      const id = picks[0], mine = g.from.filter((l) => l.kind !== 'group' && (l.id === id || inGroup(g.from, l, id)))
-      if (!mine.length) return
-      const b = bounds(mine), r = resized(b, g.how, dx, dy, !e.altKey), k = r.width / b.width, v = r.height / b.height
-      pic.setLocal(g.from.map((l) => (mine.includes(l) ? { ...l, left: Math.round(r.left + (l.left! - b.left) * k), top: Math.round(r.top + (l.top! - b.top) * v), width: Math.max(1, Math.round(l.width! * k)), height: Math.max(1, Math.round(l.height! * v)) } : l)))
+    if (how && held) { grab.current = { do: 'thing', how, p, at: held.at, moved: false }; return }
+    if (how && picks.length) { if (free().length) grab.current = startLayers(how, p, free()); return }
+    const u = under(p)
+    if (u && !u.thing && !isGround(u.layer)) {
+      const id = u.layer.id!
+      if (e.shiftKey || e.metaKey) { setHeld(null); setPicks((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])); return }
+      // one of several picked ones, or in a picked group: all of it moves; a click alone narrows it down
+      const mine = picks.includes(id) || picks.some((g) => isIn(layers, u.layer, g))
+      if (!mine) pick([id])
+      grab.current = startLayers('move', p, mine ? free() : [id], mine && picks.length !== 1 ? id : mine && picks[0] !== id ? id : undefined)
+      return
     }
+    if (u?.thing) { grab.current = held && held.name === u.thing.name ? { do: 'thing', how: 'move', p, at: held.at, moved: false } : { do: 'maybe', p, thing: u.thing, layer: u.layer, moved: false }; return }
+    grab.current = { do: 'area', p, layer: u?.layer, moved: false }
+  }
+  const dab = (p: Point, back: boolean, first: boolean) => {
+    const l = eraseLayer!, q = within({ ...placed(l), flipX: l.flipX, flipY: l.flipY }, p), c = eraser.canvas.current!
+    eraser.paint({ x: q.x * c.width, y: q.y * c.height }, ((brush.size / z) * c.width) / l.width!, brush.soft / 100, back, first)
+  }
+  const carry = (g: Extract<Grab, { do: 'layers' }>, p: Point, e: { shiftKey: boolean; altKey: boolean; metaKey: boolean }) => {
+    let dx = p.x - g.p.x, dy = p.y - g.p.y, lines: Guide[] = []
+    const ids = g.ids, mine = new Set(leaves(layers, ids).map((l) => l.id!))
+    let change: (ls: LayerState[]) => LayerState[]
+    if (g.how === 'move') {
+      if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0 }
+      if (!e.metaKey) {
+        const b = around([{ ...g.box, left: g.box.left + dx, top: g.box.top + dy }]), s = snapped(b, [{ left: 0, top: 0, width: W, height: H }, ...shown.filter((x) => !mine.has(x.l.id!) && !isGround(x.l)).map((x) => around([placed(x.l)]))], 6 / z)
+        if (!(e.shiftKey && dx === 0)) dx += s.dx
+        if (!(e.shiftKey && dy === 0)) dy += s.dy
+        lines = s.guides
+      }
+      const x = Math.round(dx), y = Math.round(dy)
+      change = (ls) => ls.map((l) => (mine.has(l.id!) ? { ...l, left: l.left! + x, top: l.top! + y, web: undefined } : l))
+    } else {
+      const c = middle(g.box)
+      let f: (ps: LayerState[]) => LayerState[]
+      if (g.how === 'turn') {
+        let by = ((Math.atan2(p.y - c.y, p.x - c.x) - Math.atan2(g.p.y - c.y, g.p.x - c.x)) * 180) / Math.PI
+        const own = g.box.angle || 0, to = normal(own + by)
+        // ⇧ in steps of 15°; level and upright hold a little by themselves
+        const still = e.shiftKey ? Math.round(to / 15) * 15 : [0, 90, 180, -90].find((a) => Math.abs(to - a) < 1.5) ?? to
+        by = still - own
+        f = (ps) => spun(ps as (LayerState & Placed)[], c, by)
+      } else {
+        const r = resized(g.box, g.how, dx, dy, { free: e.shiftKey, centred: e.altKey })
+        f = (ps) => (ps.length === 1 ? [{ ...ps[0], left: r.left, top: r.top, width: r.width, height: r.height }] : carried(ps as (LayerState & Placed)[], g.box, r))
+      }
+      change = (ls) => {
+        const done = new Map(f(ls.filter((l) => mine.has(l.id!))).map((l) => [l.id!, { ...l, left: Math.round(l.left!), top: Math.round(l.top!), width: Math.max(1, Math.round(l.width!)), height: Math.max(1, Math.round(l.height!)), web: undefined }]))
+        return ls.map((l) => done.get(l.id!) || l)
+      }
+    }
+    // ⌥ while moving: the copy goes, the layer stays
+    g.final = g.how === 'move' && e.altKey && isLayered ? (ls) => { const d = duplicated(ls, ids), mineToo = leaves(d.layers, d.ids), x = Math.round(dx), y = Math.round(dy); return d.layers.map((l) => (mineToo.includes(l) ? { ...l, left: l.left! + x, top: l.top! + y } : l)) } : change
+    setGuides(lines); setDraft(g.final(layers))
+  }
+  const move = (e: React.PointerEvent) => {
+    if (!W) return
+    const p = toPicture(e), g = grab.current
+    if (tool === 'brush' || tool === 'erase') setPointer(p)
+    if (!g) {
+      if ((e.target as HTMLElement).closest('.pe-float')) { if (hover) setHover(null); return }
+      if (tool !== 'select' && tool !== 'style') return
+      const u = under(p)
+      setHover(!u ? null : u.thing ? { thing: u.thing } : isGround(u.layer) ? null : { layer: u.layer.id })
+      return
+    }
+    if (g.do === 'light') { setLight((l) => ({ ...l, x: clamp((p.x / W) * 100, 4, 96), y: clamp((p.y / H) * 100, 4, 96) })); return }
+    if (g.do === 'pan') { if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 3) g.moved = true; if (g.moved) setView({ zoom, cx: g.cx - (e.clientX - g.x) / z, cy: g.cy - (e.clientY - g.y) / z }); return }
+    if (g.do === 'stroke') { const l = g.pts[g.pts.length - 1]; if (Math.hypot(p.x - l.x, p.y - l.y) * z > 3) { g.pts.push(p); setStroke([...g.pts]) } return }
+    if (g.do === 'erase') { dab(p, g.back, false); return }
+    if (Math.hypot(p.x - g.p.x, p.y - g.p.y) * z > 4) g.moved = true
+    if (!g.moved) return
+    if (g.do === 'layers') { carry(g, p, e); return }
+    if (g.do === 'maybe') {
+      // a thing whose outline is known goes along at once; from anywhere else an area is drawn
+      if (g.thing?.lines && g.thing.kind !== 'area') { hold(g.thing, g.layer || null); liftUp(g.thing.name, g.layer); grab.current = { do: 'thing', how: 'move', p: g.p, at: px(g.thing.box), moved: true } } else grab.current = { ...g, do: 'area' }
+      return
+    }
+    if (g.do === 'area') { setArea({ left: clamp(Math.min(g.p.x, p.x), 0, W), top: clamp(Math.min(g.p.y, p.y), 0, H), width: Math.abs(clamp(p.x, 0, W) - clamp(g.p.x, 0, W)), height: Math.abs(clamp(p.y, 0, H) - clamp(g.p.y, 0, H)) }); return }
+    const dx = p.x - g.p.x, dy = p.y - g.p.y
+    if (g.do === 'thing') {
+      if (held?.name && cut?.name !== held.name) liftUp(held.name, layers.find((l) => l.id === held.layer))
+      const c = middle(g.at)
+      const at = g.how === 'move' ? { ...g.at, left: g.at.left + dx, top: g.at.top + dy }
+        : g.how === 'turn' ? { ...g.at, angle: (() => { const to = normal((g.at.angle || 0) + ((Math.atan2(p.y - c.y, p.x - c.x) - Math.atan2(g.p.y - c.y, g.p.x - c.x)) * 180) / Math.PI); return e.shiftKey ? Math.round(to / 15) * 15 : Math.abs(to) < 1.5 ? 0 : to })() }
+        : resized(g.at, g.how, dx, dy, { centred: e.altKey })
+      setHeld((h) => h && { ...h, at })
+    } else if (g.do === 'frame') { const r = g.how === 'move' ? { ...g.box, left: g.box.left + dx, top: g.box.top + dy } : resized(g.box as Placed, g.how, dx, dy, { free: true }); setFrame(ratio && g.how !== 'move' ? keepRatio(g.box, r, g.how, ratio) : r) }
+  }
+  const lifting = useRef('')
+  const liftUp = (name: string, l?: LayerState | null) => {
+    if (lifting.current === name) return
+    lifting.current = name
+    void selector.current?.lift(name === 'hand' ? handUrl : url(isLayered && l ? l.file : pic.picture()), name === 'hand' ? undefined : name).then((c) => { if (!c) return; const f = l && isLayered ? around([placed(l)]) : { left: 0, top: 0, width: W, height: H }; setCut({ ...c, name, x: f.left + c.x * f.width, y: f.top + c.y * f.height, w: c.w * f.width, h: c.h * f.height }) }).catch(() => {}).finally(() => { lifting.current = '' })
   }
   const up = (e: React.PointerEvent) => {
     const g = grab.current
     grab.current = null
+    setGuides([])
     if (!g || !W) return
     const p = toPicture(e)
-    if (g.kind === 'area') {
+    if (g.do === 'layers') {
+      if (g.moved && g.final) {
+        const f = g.final, copy = g.how === 'move' && e.altKey && isLayered, ids = g.ids
+        pic.arrange(f, copy ? `Duplicated: ${names(ids)}` : `${names(ids)} ${g.how === 'move' ? 'moved' : g.how === 'turn' ? 'turned' : 'resized'}`)
+        if (copy) setPicks(duplicated(layers, ids).ids)
+        else if (ids.length === 1 && isLayered) setMoved(ids[0])
+      } else if (g.twice) pick([g.twice])
+      setDraft(null)
+    } else if (g.do === 'area') {
       setArea(null)
+      const r = { left: clamp(Math.min(g.p.x, p.x), 0, W), top: clamp(Math.min(g.p.y, p.y), 0, H), width: Math.abs(clamp(p.x, 0, W) - clamp(g.p.x, 0, W)), height: Math.abs(clamp(p.y, 0, H) - clamp(g.p.y, 0, H)) }
+      if (g.moved && r.width > 8 && r.height > 8) { setPicks([]); setSay(''); setHeld({ name: `area-${nextId.current++}`, label: 'Area', own: true, from: r, at: r, layer: isLayered && ground && layers.filter((l) => l.kind !== 'group').length === 1 ? ground.id : undefined }) } else if (!g.moved) clear()
+    } else if (g.do === 'maybe') { if (g.thing) hold(g.thing, g.layer || null) }
+    else if (g.do === 'thing' && held) {
       if (g.moved) {
-        const b: Box = [clamp(Math.min(g.x, p.x) / W, 0, 1), clamp(Math.min(g.y, p.y) / H, 0, 1), clamp(Math.max(g.x, p.x) / W, 0, 1), clamp(Math.max(g.y, p.y) / H, 0, 1)]
-        if ((b[2] - b[0]) * W > 8 && (b[3] - b[1]) * H > 8) { setPicked({ label: 'area', box: b, to: b, angle: 0, own: true }); setSay(''); setColours(false) }
-      } else {
-        const i = things?.length ? thingAt(p, lastPick.current) : -1
-        setSay(''); setColours(false)
-        lastPick.current = i >= 0 ? things![i].box : undefined
-        if (i >= 0) { const t = things![i]; const moved = edits.find((x) => x.kind === 'move' && x.label === t.label && x.box.join() === t.box.join()); setPicked({ ...t, to: moved?.to || t.box, angle: moved?.angle || 0 }) } else setPicked(null)
+        const b = box01(held.from), to = box01(held.at), same = to.every((v, i) => Math.abs(v - b[i]) < 0.002) && !held.at.angle
+        if (held.own) setHeld((h) => h && { ...h, from: h.hand ? h.from : { left: h.at.left, top: h.at.top, width: h.at.width, height: h.at.height }, at: h.hand ? h.from : h.at })
+        else if (same) setEdits((l) => l.filter((x) => !(x.kind === 'move' && x.label === held.label && x.box.join() === b.join())))
+        else put({ label: held.label, box: b, outline: held.lines, layer: held.layer, kind: 'move', to, angle: held.at.angle || undefined })
+      } else if (g.how === 'move' && !held.own) {
+        // clicked again: its parts, then what lies behind, then round to the front
+        const l = layers.find((x) => x.id === held.layer) || ground, here = l ? thingsAt(l, p) : []
+        const partOf = (t: Thing) => t.kind === 'part', i = here.findIndex((t) => t.name === held.name), parts = here.filter((t) => partOf(t) && t.name !== held.name)
+        const next = i >= 0 && held.kind !== 'part' && parts.length ? parts[0] : here[(i + 1) % Math.max(1, here.length)]
+        if (next && next.name !== held.name) hold(next, l)
       }
-    } else if (g.kind === 'thing' && !g.moved && g.how === 'move' && picked && !picked.own && things?.length && picked.to.join() === picked.box.join()) {
-      // a click on what is picked: the part under the pointer, or what lies behind
-      const t = things[thingAt(p, picked.box)]
-      if (t && t.box.join() !== picked.box.join()) { setSay(''); setColours(false); setPicked({ ...t, to: t.box, angle: 0 }) }
-    } else if (g.kind === 'thing' && g.moved && picked) put({ ...named, box: picked.box, kind: 'move', to: picked.to, angle: picked.angle || undefined })
-    else if (g.kind === 'layer' && g.moved) pic.arrange(pic.layers, `${target?.name || 'Layer'} ${g.how === 'move' ? 'moved' : 'resized'}`)
+    } else if (g.do === 'stroke') void strokeEnd(g.pts, g.less)
+    else if (g.do === 'erase') eraser.lift()
+  }
+  const twice = (e: React.MouseEvent) => {
+    if (tool !== 'select' || (e.target as HTMLElement).closest('.pe-float')) return
+    const u = under(toPicture(e))
+    // into the layer: its parts can be picked now
+    if (u && !u.thing && !isGround(u.layer) && u.layer.kind !== 'vector') { setPicks([u.layer.id!]); setInside(u.layer.id!) }
+  }
+  const context = (e: React.MouseEvent) => {
+    e.preventDefault()
+    if ((e.target as HTMLElement).closest('.pe-float') || tool !== 'select') return
+    const u = under(toPicture(e))
+    if (!u) return
+    if (u.thing) { const t = u.thing, l = u.layer; hold(t, l); setMenu({ x: e.clientX, y: e.clientY, items: [{ label: `Extract ${t.label}`, icon: 'scissors', do: () => { setHeld(null); void pic.run(`Extracting ${t.label}`, { action: 'cut', subject: t.label, box: t.box, ...(isLayered ? { layer: l.id } : {}) }, { at: t.box }).then((r) => { if (r?.touched) setPicks(r.touched) }) } }, { label: 'Remove', icon: 'trash-2', danger: true, do: () => { put({ label: t.label, box: t.box, outline: t.lines, layer: isLayered ? l.id : undefined, kind: 'remove' }); setHeld(null) } }] }); return }
+    const id = u.layer.id!
+    if (!picks.includes(id)) setPicks([id])
+    setHeld(null)
+    setMenu({ x: e.clientX, y: e.clientY, items: itemsFor(id) })
   }
 
   // ── keys ──
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {
-    if (raw) return
-    const t = e.target as HTMLElement, typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') && (t as HTMLInputElement).type !== 'range'
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void apply(); return }
-    if (e.key === 'Escape') { e.preventDefault(); if (choose) setChoose(null); else if (download) setDownload(false); else if (picked) setPicked(null); else if (typing) t.blur(); return }
-    if (typing) return
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); go(current + (e.shiftKey ? 1 : -1)); return }
-    if (e.metaKey || e.ctrlKey || e.altKey) return
-    if (e.key === ' ') { e.preventDefault(); setSpace(true); return }
-    const tl = TOOLS.find((x) => x.key === e.key.toLowerCase())
-    if (tl) setTool(tl.id)
-    else if (e.key === '+' || e.key === '=') step(1)
-    else if (e.key === '-') step(-1)
-    else if (e.key === '0') zoomTo(null)
-    else if (e.key === '1') zoomTo(1)
-    else if (tool === 'layer' && e.key.startsWith('Arrow') && target && !target.locked) {
-      e.preventDefault()
-      const n = e.shiftKey ? 10 : 1, dx = e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, dy = e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0, mine = unit()
-      pic.arrange(layers.map((l) => (mine.includes(l) ? { ...l, left: l.left! + dx, top: l.top! + dy } : l)), `${target.name} moved`, 900)
-    }
+    if (raw || menu || choose || document.querySelector('.modal-backdrop')) return
+    const t = e.target as HTMLElement, field = t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable || (t.tagName === 'INPUT' && !['range', 'checkbox'].includes((t as HTMLInputElement).type)))
+    if (field && !root.current?.contains(t) && !panel?.contains(t)) return
+    // an empty field leaves the keys to what is picked: nothing has to be clicked away first
+    const writing = field && (!!(t as HTMLInputElement).value || t.tagName === 'SELECT'), cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
+    const go = (f: () => void) => { e.preventDefault(); f() }
+    if (cmd && e.key === 'Enter') return go(apply)
+    if (e.key === 'Escape') return go(() => { if (adding) setAdding(false); else if (colour) setColour(false); else if (splitting) setSplitting(null); else if (held || inside || picks.length) clear(); else if (tool !== 'select') setTool('select'); else t.blur?.() })
+    if (writing) return
+    if (cmd && k === 'z') return go(() => { if (!jobs.length) back(e.shiftKey ? pic.redo : pic.undo) })
+    if (cmd && k === 'j') return go(doDuplicate)
+    if (cmd && k === 'g') return go(e.shiftKey ? doUngroup : doGroup)
+    if (cmd && k === 'e') return go(doMerge)
+    if (cmd && k === 'a') return go(() => pick(layers.filter((l) => !l.parent && !l.locked && !isGround(l)).map((l) => l.id!)))
+    if (cmd && k === 'd') return go(clear)
+    if (cmd && (e.code === 'BracketRight' || e.code === 'BracketLeft')) return go(() => doOrder(e.code === 'BracketRight' ? (e.shiftKey ? 'top' : 'up') : e.shiftKey ? 'bottom' : 'down'))
+    if (cmd) return
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (held) return go(addRemove); if (picks.length) return go(doDelete); return }
+    if (e.key.startsWith('Arrow') && (tool === 'select' || tool === 'style') && free().length) return go(() => {
+      const n = e.shiftKey ? 10 : 1, dx = e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, dy = e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0, ids = free()
+      pic.arrange((ls) => { const mine = leaves(ls, ids); return ls.map((l) => (mine.includes(l) ? { ...l, left: l.left! + dx, top: l.top! + dy, web: undefined } : l)) }, `${names(ids)} moved`, 900)
+    })
+    if (field) return
+    if (e.key === ' ') return go(() => setSpace(true))
+    if (e.altKey) return
+    const tl = TOOLS.find((x) => x?.key === k)
+    if (tl) return go(() => setTool(tl.id))
+    if (k === 'f' && onWide) return go(onWide)
+    if (e.key === '[' || e.key === ']') return go(() => setBrush((b) => ({ ...b, size: clamp(Math.round(b.size * (e.key === '[' ? 0.8 : 1.25)), 4, 400) })))
+    if (e.key === '+' || e.key === '=') return go(() => step(1))
+    if (e.key === '-') return go(() => step(-1))
+    if (e.key === '0') return go(() => zoomTo(null))
+    if (e.key === '1') return go(() => zoomTo(1))
   }
   useEffect(() => {
     const d = (e: KeyboardEvent) => keys.current(e), u = (e: KeyboardEvent) => { if (e.key === ' ') setSpace(false) }
@@ -311,304 +583,245 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
     return () => { window.removeEventListener('keydown', d); window.removeEventListener('keyup', u) }
   }, [])
 
-  const close = () => { pic.flush(); onClose(pic.picture()) }
-  const save = async (what: 'psd' | 'png' | 'layer') => {
-    setDownload(false)
-    const a = document.createElement('a')
-    if (what === 'psd') {
-      const r = await pic.run('Writing the Photoshop file', { action: 'psd' })
-      if (!r) return
-      a.href = url(r.files[0]); a.download = r.files[0].split('/').pop()!
-    } else if (what === 'layer' && target) { const f = target.svg || target.file; a.href = url(f); a.download = `${target.name}.${f.split('.').pop()}` }
-    else { a.href = url(pic.picture()); a.download = pic.picture().split('/').pop()! }
-    a.click()
-  }
+  // ── drawn ──
+  const on = (r: Rect) => ({ left: ox + r.left * z, top: oy + r.top * z, width: r.width * z, height: r.height * z })
+  const turnedCss = (a?: number) => (a ? `rotate(${a}deg)` : undefined)
+  const selLeaves = leaves(all, picks), selBox: Placed | null = !selLeaves.length ? null : selLeaves.length === 1 ? placed(selLeaves[0]) : around(selLeaves.map(placed))
+  const selGround = one ? isGround(one) : false, handLock = one ? seen(all, one).locked : false
+  const hoverLayer = hover?.layer ? all.find((l) => l.id === hover.layer) : null
+  const hoverThing = hover?.thing && hover.thing.name !== held?.name ? hover.thing : null
+  const layerPath = (l: LayerState) => { const ln = linesOf(l); return ln ? pathOf(ln, W * z, H * z) : null }
+  const boxPath = (r: Placed) => { const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => { const m = middle(r), an = ((r.angle || 0) * Math.PI) / 180, dx = (a - 0.5) * r.width, dy = (b - 0.5) * r.height; return `${(m.x + dx * Math.cos(an) - dy * Math.sin(an)) * z} ${(m.y + dx * Math.sin(an) + dy * Math.cos(an)) * z}` }); return `M${c.join('L')}Z` }
+  const heldMoved = !!held && (Math.abs(held.at.left - held.from.left) + Math.abs(held.at.top - held.from.top) + Math.abs(held.at.width - held.from.width) > 1 || !!held.at.angle)
+  const handling = !!draft || !!(grab.current && 'moved' in grab.current && grab.current.moved)
+  const field = held ? { box: around([held.at]), name: held.own ? 'this area' : `the ${held.label.toLowerCase()}`, thing: true } : one && one.kind !== 'group' && !selGround && selBox && tool === 'select' ? { box: around([selBox]), name: one.name, thing: false } : null
+  const many = !held && tool === 'select' && selBox && (chosen.length > 1 || one?.kind === 'group') ? { box: around([selBox]) } : null
+  const seconds = (j: Job) => Math.max(0, Math.round((clock - (j.since || clock)) / 1000))
+  const strip = useMemo(() => versions.map((v) => ({ id: v.id, path: v.thumb ? url(v.thumb) : '', filename: v.note } as SourceImage)), [versions, url])
+  const handles = (free8: boolean) => <>{['nw', 'ne', 'sw', 'se', ...(free8 ? ['n', 's', 'e', 'w'] : [])].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}<i className="turn" data-how="turn" /></>
+  const seg = (items: [string, boolean, () => void, string?][]) => <div className="pe-seg">{items.map(([l, a, f, tip]) => <button key={l} className={a ? 'on' : ''} onClick={f} title={tip}>{l}</button>)}</div>
+  const lookNow = insideLayer ? pic.thingsOf(insideLayer) : ground ? pic.thingsOf(ground) : null
 
-  const isLayered = !!doc?.layers.length
-  const shownLayers = layers.map((l) => ({ l, ...seen(layers, l) })).filter((x) => x.on && x.l.kind !== 'group')
-  const thing = hover !== null && hover >= 0 && !picked ? things?.[hover] : null
-  const seconds = work ? Math.max(0, Math.round((now - work.since) / 1000)) : 0
-  const pending = edits.length + (picked && say.trim() ? 1 : 0)
-  const rect = (b: Box) => ({ left: ox + b[0] * W * z, top: oy + b[1] * H * z, width: (b[2] - b[0]) * W * z, height: (b[3] - b[1]) * H * z })
-  const px = (r: { left: number; top: number; width: number; height: number }) => ({ left: ox + r.left * z, top: oy + r.top * z, width: r.width * z, height: r.height * z })
-  const sel = picked ? rect(picked.to) : null
-  const layerBox = tool === 'layer' && target && unit().length ? px(bounds(unit())) : null
-  const movedAway = picked && picked.to.join() !== picked.box.join()
-
-  return createPortal(
-    <div className="pe" data-testid="picture-editor">
+  return (
+    <div className="pe" ref={root} data-testid="picture-editor">
       <style>{EDITOR_CSS}</style>
+      {panel && createPortal(
+        <LayerPanel
+          layers={layers} flat={!isLayered} picks={picks} pick={pick} hover={hover?.layer || null} setHover={(id) => setHover(id ? { layer: id } : null)} url={url} arrange={pic.arrange}
+          splitting={splitting} setSplitting={setSplitting} look={pic.thingsOf(splitLayer)} onThing={(t) => setHover(t ? { thing: t } : null)} onSplit={doSplit} onVector={doVector} onRaw={doRaw}
+          onAdd={addMenu} onGroup={doGroup} onDuplicate={doDuplicate} onDelete={doDelete} menu={(e, items) => setMenu({ x: e.clientX, y: e.clientY, items })} itemsFor={itemsFor} renaming={renaming} setRenaming={setRenaming} onAssets={onAssets}
+        />, panel)}
 
-      <header className="pe-head">
-        <div className="pe-who">
-          <span className="pe-name" title={pic.picture()}>{pic.picture()}</span>
-          {W > 0 && <span className="pe-dim">{W} × {H}</span>}
-          {isLayered && <span className="pe-psd" title="Kept as a Photoshop file, written with every change">PSD</span>}
-        </div>
-        <div className="pe-mid">
-          <button className="pe-ic" disabled={current <= 0 || !!work} onClick={() => go(current - 1)} title="Undo (⌘Z)" aria-label="Undo"><Icon name="undo" /></button>
-          <button className="pe-ic" disabled={current < 0 || current >= versions.length - 1 || !!work} onClick={() => go(current + 1)} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon name="redo" /></button>
-          <span className="pe-gap" />
-          <button className="pe-ic" onClick={() => step(-1)} title="Zoom out (−)" aria-label="Zoom out"><Icon name="minus" /></button>
-          <button className={`pe-tx ${view.zoom === null ? 'on' : ''}`} onClick={() => zoomTo(null)} title="The whole picture (0)">Fit</button>
-          <button className={`pe-tx ${view.zoom === 1 ? 'on' : ''}`} onClick={() => zoomTo(1)} title="One pixel of the picture is one of the screen (1)">100 %</button>
-          <button className="pe-ic" onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in"><Icon name="plus" /></button>
-          <span className="pe-zoom">{W ? `${zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %` : ''}</span>
-          <span className="pe-gap" />
-          <button className="pe-tx" disabled={!doc?.original || versions.length < 2} onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original">Original</button>
-        </div>
-        <div className="pe-right">
-          <div className="pe-pop">
-            <button className="pe-btn" disabled={!doc} onClick={() => setDownload((v) => !v)}><Icon name="download" />Download</button>
-            {download && (
-              <div className="pe-menu">
-                <button onClick={() => void save('psd')} disabled={!isLayered}>Photoshop file, all layers<small>.psd</small></button>
-                <button onClick={() => void save('png')}>The picture as it looks<small>.{pic.picture().split('.').pop()}</small></button>
-                <button onClick={() => void save('layer')} disabled={!target || target.kind === 'group'}>Only “{target?.name}”<small>{target?.svg ? '.svg' : '.png'}</small></button>
+      <div
+        ref={stageRef} className={`pe-stage t-${tool}${space ? ' pan' : ''}${hover && tool === 'select' ? ' over' : ''}`} data-testid="pe-stage"
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { grab.current = null; setDraft(null); setArea(null); setStroke(null) }} onPointerLeave={() => { setPointer(null); if (!grab.current) setHover(null) }} onDoubleClick={twice} onContextMenu={context}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true) } }} onDragLeave={() => setDrop(false)} onDrop={(e) => { e.preventDefault(); setDrop(false); for (const f of e.dataTransfer.files) void addFile(f) }}
+      >
+        {W > 0 && (
+          <div className={`pe-paper${tool === 'frame' ? ' open' : ''}`} style={{ left: ox, top: oy, width: W * z, height: H * z, imageRendering: zoom >= 3 ? 'pixelated' : undefined }}>
+            {before && doc?.original
+              ? <img src={url(doc.original)} alt="" draggable={false} style={{ left: 0, top: 0, width: W * z, height: H * z }} />
+              : shown.map(({ l, opacity }) => {
+                const style: React.CSSProperties = { left: l.left! * z, top: l.top! * z, width: l.width! * z, height: l.height! * z, opacity, mixBlendMode: (l.blend as React.CSSProperties['mixBlendMode']) || undefined, transform: [turnedCss(l.angle), l.flipX || l.flipY ? `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` : ''].filter(Boolean).join(' ') || undefined }
+                const painted = eraseLayer?.id === l.id
+                return [
+                  painted && <canvas key={`${l.id}-c`} ref={eraser.canvas} style={{ ...style, visibility: eraser.ready ? undefined : 'hidden' }} />,
+                  !(painted && eraser.ready) && <img key={l.id} src={url(l.file)} alt={l.name} draggable={false} onLoad={(e) => void learn(l, e.currentTarget)} ref={(el) => { if (el?.complete) void learn(l, el) }} style={{ ...style, ...(l.mask ? { maskImage: `url(${url(l.mask)})`, maskSize: '100% 100%' } : {}) }} />,
+                ]
+              })}
+          </div>
+        )}
+
+        {W > 0 && !before && (
+          <svg className="pe-lines" style={{ left: ox, top: oy }} width={1} height={1}>
+            {hoverLayer && !picks.includes(hoverLayer.id!) && leaves(all, [hoverLayer.id!]).map((l) => <Outline key={l.id} d={layerPath(l) || boxPath(placed(l))} fill />)}
+            {hoverThing && hoverThing.kind !== 'area' && <Outline d={hoverThing.lines ? pathOf(hoverThing.lines, W * z, H * z) : boxPath(px(hoverThing.box))} fill />}
+            {held?.lines && <Outline d={pathOf(held.lines, W * z, H * z)} dashed={heldMoved} fill={held.hand} dim={heldMoved} />}
+            {!held?.lines && held && heldMoved && <Outline d={boxPath(held.from)} dashed dim />}
+            {tool === 'select' && !draft && selLeaves.map((l) => { const d = isGround(l) ? null : layerPath(l); return d && <Outline key={l.id} d={d} /> })}
+            {stroke && stroke.length > 0 && (brush.lasso
+              ? <Outline d={`M${stroke.map((p) => `${p.x * z} ${p.y * z}`).join('L')}`} />
+              : <path d={`M${stroke.map((p) => `${p.x * z} ${p.y * z}`).join('L')}${stroke.length === 1 ? 'h.01' : ''}`} fill="none" stroke="var(--brand-green-bright)" strokeOpacity={0.45} strokeWidth={brush.size} strokeLinecap="round" strokeLinejoin="round" />)}
+            {guides.map((g, i) => <path key={i} className="guide" d={g.x !== undefined ? `M${g.x * z} ${-oy}V${stage.h - oy}` : `M${-ox} ${g.y! * z}H${stage.w - ox}`} />)}
+          </svg>
+        )}
+
+        {(hoverLayer || hoverThing) && tool === 'select' && !handling && (() => { const b = around([hoverLayer ? (leaves(all, [hoverLayer.id!]).length ? around(leaves(all, [hoverLayer.id!]).map(placed)) : { left: 0, top: 0, width: 0, height: 0 }) : px(hoverThing!.box)]); return <span className="pe-nametag" style={{ left: ox + (b.left + b.width / 2) * z, top: Math.max(8, oy + b.top * z - 8) }}>{hoverLayer ? hoverLayer.name : hoverThing!.label}</span> })()}
+
+        {jobs.filter((j) => j.at && j.since).map((j) => <div key={j.id} className="pe-shimmer" style={on(px(j.at!))} />)}
+        {area && <div className="pe-area" style={on(area)} />}
+
+        {held && cut?.name === held.name && heldMoved && <Cut cut={cut} from={held.from} at={held.at} z={z} ox={ox} oy={oy} />}
+        {held && !held.hand && <div className={`pe-sel${held.lines ? ' slim' : ''}`} style={{ ...on(held.at), transform: turnedCss(held.at.angle) }} data-how="move">{handles(false)}</div>}
+        {tool === 'select' && selBox && !selGround && !before && <div className={`pe-sel slim${handLock ? ' locked' : ''}`} style={{ ...on(selBox), transform: turnedCss(selBox.angle) }}>{!handLock && handles(true)}</div>}
+        {tool === 'frame' && frame && <div className="pe-sel pe-frame" style={on(frame)} data-how="move">{['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}</div>}
+        {tool === 'light' && W > 0 && <><div className="pe-glow" style={{ ...on({ left: 0, top: 0, width: W, height: H }), background: `radial-gradient(circle at ${light.x}% ${light.y}%, ${kelvin(light.kelvin)}${Math.round(light.power * 1.4).toString(16).padStart(2, '0')} 0%, transparent 45%), rgba(0,0,0,${(light.contrast / 100) * 0.35})` }} /><div className="pe-sun" style={{ left: ox + (light.x / 100) * W * z, top: oy + (light.y / 100) * H * z, background: kelvin(light.kelvin) }} /></>}
+        {(tool === 'brush' && !brush.lasso || tool === 'erase' && eraseLayer) && pointer && <div className="pe-round" style={{ left: ox + pointer.x * z, top: oy + pointer.y * z, width: brush.size, height: brush.size }} />}
+        {edits.filter((x) => x.kind !== 'move' && !(held && x.box.join() === box01(held.from).join())).map((x) => { const r = on(px(x.to || x.box)); return <button key={x.id} className="pe-mark pe-float" style={{ left: r.left + r.width / 2, top: r.top + r.height / 2 }} onClick={() => setEdits((l) => l.filter((y) => y.id !== x.id))} title="Drop this change">{x.kind === 'color' && <i style={{ background: x.text }} />}{chip(x)}<Feather name="x" size={10} /></button> })}
+
+        {/* at the object */}
+        {field && !handling && (
+          <div className="pe-float pe-field" style={spot(on(field.box), stage, colour ? 236 : 88)} data-testid="pe-field">
+            <div className="pe-seg wide">
+              <button className={colour ? '' : 'on'} onClick={() => { setColour(false); sayRef.current?.focus() }}>Edit</button>
+              {field.thing && <button onClick={doExtract} title="Onto its own layer; what is behind it is filled in">Extract</button>}
+              <button className={colour ? 'on' : ''} onClick={() => setColour((v) => !v)}>Colour</button>
+              {!field.thing && <button className={moved === one!.id ? 'lit' : ''} onClick={() => doFit(one!)} title="Nano Banana seats it where it is now: contact, shadow, light, and what stands in front of it">Fit in</button>}
+              {field.thing ? <button onClick={addRemove}>Remove</button> : <button onClick={doDelete}>Delete</button>}
+            </div>
+            {colour ? <Colour onDone={addColour} /> : (
+              <div className="pe-say">
+                <textarea ref={sayRef} rows={1} value={say} onChange={(e) => setSay(e.target.value)} placeholder={`Describe changes for ${field.name}`} data-testid="pe-say" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); addWords() } }} />
+                <button className="pe-send" disabled={!say.trim()} onClick={addWords} title="Add this change (↵)" aria-label="Add this change"><Feather name="arrow-up" size={14} strokeWidth={2.5} /></button>
               </div>
             )}
           </div>
-          <button className="pe-btn pe-go" onClick={close}>Done</button>
+        )}
+        {many && !handling && (
+          <div className="pe-float pe-field slim" style={spot(on(many.box), stage, 38)}>
+            <div className="pe-seg wide">{one ? <button onClick={doUngroup}>Ungroup</button> : <button onClick={doGroup}>Group</button>}<button onClick={doMerge}>Merge</button><button onClick={doDuplicate}>Duplicate</button><button onClick={doDelete}>Delete</button></div>
+          </div>
+        )}
+
+        {/* the tools */}
+        <nav className="pe-float pe-rail" aria-label="Tools">
+          {TOOLS.map((t, i) => (t ? <button key={t.id} className={tool === t.id ? 'on' : ''} onClick={() => setTool(t.id)} title={t.tip}><Feather name={t.icon} size={16} /><span>{t.label}</span></button> : <hr key={i} />))}
+          <button onClick={() => { const l = one && one.kind !== 'group' ? one : ground || shown[0]?.l; if (l) doRaw(l) }} disabled={!W} title={`Camera Raw${one && one.kind !== 'group' ? ` on ${one.name}` : ''}`}><Feather name="sliders" size={16} /><span>Raw</span></button>
+        </nav>
+        <div className="pe-float pe-top left">
+          <div className="pe-group"><button className="pe-ic" disabled={!!jobs.length || (current <= 0 && !pic.canUndo)} onClick={() => back(pic.undo)} title="Undo (⌘Z)" aria-label="Undo"><Feather name="corner-up-left" size={14} /></button><button className="pe-ic" disabled={!!jobs.length} onClick={() => back(pic.redo)} title="Redo (⇧⌘Z)" aria-label="Redo"><Feather name="corner-up-right" size={14} /></button></div>
+          <span className="pe-file" title={`${pic.picture()} · ${W} × ${H}`}>{isLayered ? pic.picture().replace(/\.[^.]+$/, '.psd') : pic.picture()}{W > 0 && <em>{W} × {H}</em>}</span>
         </div>
-      </header>
-
-      <LayerColumn
-        layers={layers} picks={picks} setPicks={setPicks} url={url} busy={!!work} flat={!isLayered} arrange={pic.arrange}
-        run={pic.run} onRaw={(l) => { pic.flush(); setRaw(l) }} onAddPicture={() => setChoose('layer')}
-      />
-
-      <nav className="pe-rail" aria-label="Tools">
-        {TOOLS.map((t) => (
-          <button key={t.id} className={tool === t.id ? 'on' : ''} onClick={() => setTool(t.id)} title={t.tip}>
-            <Icon name={t.id as IconName} size={20} /><span>{t.label}</span>
-          </button>
-        ))}
-        <button onClick={() => { if (target && target.kind !== 'group') { pic.flush(); setRaw(target) } }} disabled={!target || target.kind === 'group' || !!work} title="Camera Raw on the picked layer"><Icon name="sliders" size={20} /><span>Camera Raw</span></button>
-      </nav>
-
-      <div className="pe-centre">
-        <div
-          ref={stageRef} className={`pe-stage tool-${tool}${space ? ' pan' : ''}${work ? ' busy' : ''}`} data-testid="pe-stage"
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { if (!grab.current) setHover(null) }}
-        >
-          {W > 0 && (
-            <div className={`pe-paper${tool === 'frame' ? ' open' : ''}`} style={{ left: ox, top: oy, width: W * z, height: H * z, imageRendering: zoom >= 3 ? 'pixelated' : undefined }}>
-              {before && doc?.original
-                ? <img src={url(doc!.original!)} alt="" draggable={false} style={{ left: 0, top: 0, width: W * z, height: H * z }} />
-                : shownLayers.map(({ l, opacity }) => (
-                  <img key={l.id} src={url(l.file)} alt={l.name} draggable={false}
-                    style={{ left: l.left! * z, top: l.top! * z, width: l.width! * z, height: l.height! * z, opacity, mixBlendMode: (l.blend as React.CSSProperties['mixBlendMode']) || undefined }} />
-                ))}
-            </div>
-          )}
-
-          {tool === 'select' && thing && <div className="pe-hover" style={rect(thing.box)}><b>{thing.label}</b></div>}
-          {area && <div className="pe-area" style={rect(area)} />}
-          {tool === 'select' && edits.filter((x) => !(picked && x.box.join() === picked.box.join())).map((x) => (
-            <button key={x.id} className="pe-mark" style={{ left: rect(x.to || x.box).left, top: rect(x.to || x.box).top }} onPointerDown={(e) => e.stopPropagation()} onClick={() => setPicked({ label: x.label || 'area', box: x.box, to: x.to || x.box, angle: x.angle || 0, own: !x.label })}>{chipText(x)}</button>
-          ))}
-
-          {tool === 'select' && picked && sel && (
-            <>
-              {movedAway && <div className="pe-from" style={rect(picked.box)} />}
-              <div className="pe-sel" style={{ ...sel, transform: picked.angle ? `rotate(${picked.angle}deg)` : undefined }} data-how="move">
-                {movedAway && W > 0 && (
-                  <div className="pe-ghost"><img src={url(pic.picture())} alt="" draggable={false} style={ghost(picked, W, H, z)} /></div>
-                )}
-                {['nw', 'ne', 'sw', 'se'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}
-                <i className="turn" data-how="turn" title="Turn" />
-                <b>{picked.own ? 'Your area' : picked.label}</b>
-              </div>
-              <div className="pe-do" style={place(sel, stage)} onPointerDown={(e) => e.stopPropagation()}>
-                <div className="pe-dorow">
-                  <input autoFocus value={say} onChange={(e) => setSay(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); addWords() } }}
-                    placeholder={picked.own ? 'What should be here?' : `What should happen to the ${picked.label}?`} data-testid="pe-say" />
-                  <button className="pe-ic" disabled={!say.trim()} onClick={addWords} title="Add this change (↵)" aria-label="Add this change"><Icon name="plus" /></button>
-                </div>
-                <div className="pe-dorow">
-                  <button className="pe-act" onClick={() => void takeOut()} disabled={!!work} title="Onto its own layer; what is behind it is filled in"><Icon name="extract" />Extract</button>
-                  <button className={`pe-act${colours ? ' on' : ''}`} onClick={() => setColours((v) => !v)}><Icon name="colour" />Colour</button>
-                  <button className="pe-act" onClick={() => put({ ...named, box: picked.box, kind: 'remove' })}><Icon name="trash" />Remove</button>
-                </div>
-                {colours && (
-                  <div className="pe-sw">
-                    {SWATCHES.map((c) => <button key={c} style={{ background: c }} title={c} aria-label={c} onClick={() => { put({ ...named, box: picked.box, kind: 'color', text: c }); setColours(false) }} />)}
-                    <label title="Any colour"><input type="color" defaultValue="#c8a06a" onBlur={(e) => { put({ ...named, box: picked.box, kind: 'color', text: e.target.value }); setColours(false) }} /></label>
-                  </div>
-                )}
-                {!picked.own && <p className="pe-hint">Drag it to move it, a corner to resize it, the round handle to turn it. Click again for a part of it.</p>}
-              </div>
-            </>
-          )}
-
-          {layerBox && <div className="pe-sel pe-lay" style={layerBox} data-how="move">{['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}<b>{target!.name}</b></div>}
-          {tool === 'frame' && frame && <div className="pe-frame" style={px(frame)} data-how="move">{['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}</div>}
-          {tool === 'light' && W > 0 && (
-            <>
-              <div className="pe-glow" style={{ left: ox, top: oy, width: W * z, height: H * z, background: `radial-gradient(circle at ${light.x}% ${light.y}%, ${kelvinColour(light.kelvin)}${Math.round(light.power * 1.4).toString(16).padStart(2, '0')} 0%, transparent 45%), rgba(0,0,0,${(light.contrast / 100) * 0.35})` }} />
-              <div className="pe-sun" style={{ left: ox + (light.x / 100) * W * z, top: oy + (light.y / 100) * H * z, background: kelvinColour(light.kelvin) }} />
-            </>
-          )}
-          {!W && !pic.error && <div className="pe-note">Opening {filename}…</div>}
-          {tool === 'select' && pic.blind && !pic.looking && !work && <div className="pe-tag act" onPointerDown={(e) => e.stopPropagation()}>What is in it could not be read just now. Drawing an area works.<button onClick={() => pic.lookAgain(target)}>Look again</button></div>}
-          {tool === 'select' && pic.looking && !work && <div className="pe-tag">Finding what can be clicked. You can draw an area already.</div>}
+        <div className="pe-float pe-top right">
+          {doc?.original && versions.length > 1 && <button className="pe-pillbtn" onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original">Original</button>}
+          <div className="pe-group"><button className="pe-ic" onClick={() => step(-1)} title="Zoom out (−)" aria-label="Zoom out"><Feather name="minus" size={14} /></button><button className="pe-zoom" onClick={() => zoomTo(view.zoom === null ? 1 : null)} title="All of it, or one to one (0, 1)">{zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %</button><button className="pe-ic" onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in"><Feather name="plus" size={14} /></button></div>
+          <div className="pe-group">
+            <button className="pe-ic" disabled={!doc} title="Download" aria-label="Download" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY + 8, items: [{ label: 'Photoshop file, all layers', icon: 'layers', off: !isLayered, do: () => void pic.run('Writing the Photoshop file', { action: 'psd' }).then((r) => { if (r) fetchFile(r.files[0]) }) }, { label: 'The picture as it looks', icon: 'image', do: () => fetchFile(pic.picture()) }] })}><Feather name="download" size={14} /></button>
+            {onWide && <button className="pe-ic" onClick={onWide} title={wide ? 'Bring the chat back (F)' : 'More room (F)'} aria-label={wide ? 'Bring the chat back' : 'More room'}><Feather name={wide ? 'minimize-2' : 'maximize-2'} size={14} /></button>}
+          </div>
         </div>
 
-        <div className="pe-dock">
-          {pic.error && <div className="pe-err" role="alert"><span>{pic.error}</span><button onClick={() => pic.setError(null)} aria-label="Close">×</button></div>}
-          {work ? (
-            <div className="pe-work" role="status">
-              <span className="pe-spin" /><b>{work.label}</b><span className="pe-dim">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
-              {work.tries > 2 && <span className="pe-dim">Google’s image model is full at the moment ({work.tries} refusals). {work.priority ? 'Oskar is asking on the priority lane now.' : 'Oskar asks again every few seconds.'}</span>}
+        {tool === 'select' && W > 0 && lookNow && (lookNow.blind
+          ? <div className="pe-float pe-note">What is in it could not be read just now.<button className="pe-pillbtn" onClick={() => pic.look(insideLayer || ground, true)}>Look again</button></div>
+          : insideLayer ? <div className="pe-float pe-note">Inside {insideLayer.name}{lookNow.looking && !lookNow.things.length ? ': looking…' : ''}<button className="pe-pillbtn" onClick={() => setInside(null)}>Leave</button></div>
+          : lookNow.looking && !lookNow.things.length ? <div className="pe-note quiet">Finding what is in the picture</div> : null)}
+        {!W && !pic.error && <div className="pe-empty">Opening {filename}…</div>}
+        {drop && <div className="pe-drop">Drop it: it becomes a layer</div>}
+
+        {/* below: the whole picture, or the tool in the hand */}
+        <div className="pe-float pe-dock">
+          {pic.error && <div className="pe-error" role="alert"><span>{pic.error}</span><button className="pe-ic" onClick={() => pic.setError(null)} aria-label="Close"><Feather name="x" size={12} /></button></div>}
+          {jobs.length > 0 && (
+            <div className="pe-job" role="status">
+              <span className="pe-spin" /><b>{(running || jobs[0]).label}</b><span className="pe-mono">{Math.floor(seconds(running || jobs[0]) / 60)}:{String(seconds(running || jobs[0]) % 60).padStart(2, '0')}</span>
+              {running && running.tries > 2 && <span className="pe-dim">{running.priority ? 'Google is full, asking on the priority lane' : `Google is full, asking again (${running.tries})`}</span>}
+              {jobs.length > 1 && <span className="pe-dim">{jobs.length - 1} more after this</span>}
             </div>
-          ) : tool === 'select' || tool === 'style' ? (
-            <>
-              {tool === 'style' && (
-                <div className="pe-pills">{EDITOR_STYLES.map((s) => <button key={s.label} className={whole === s.prompt ? 'on' : ''} onClick={() => setWhole((v) => (v === s.prompt ? '' : s.prompt))}>{s.label}</button>)}</div>
-              )}
-              {edits.length > 0 && (
-                <div className="pe-chips">
-                  {edits.map((x) => (
-                    <span key={x.id} className="pe-chip">
-                      <button onClick={() => { setTool('select'); setPicked({ label: x.label || 'area', box: x.box, to: x.to || x.box, angle: x.angle || 0, own: !x.label }) }}>{x.kind === 'color' && <i style={{ background: x.text }} />}{x.label ? <b>{x.label}</b> : <b>Area</b>} {chipText(x)}</button>
-                      <button aria-label="Drop this change" onClick={() => { setEdits((l) => l.filter((y) => y.id !== x.id)); if (x.kind === 'move' && picked?.box.join() === x.box.join()) setPicked({ ...picked, to: picked.box, angle: 0 }) }}>×</button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className="pe-bar">
-                <button className="pe-ic" onClick={() => setChoose('reference')} title="A picture as reference" aria-label="Add a reference"><Icon name="image" /></button>
+          )}
+          {tool === 'select' || tool === 'style' ? (
+            <div className="pe-composer">
+              {tool === 'style' && <div className="pe-chips">{EDITOR_STYLES.map((s) => <button key={s.label} className={`pe-chipbtn${whole === s.prompt ? ' on' : ''}`} onClick={() => setWhole((v) => (v === s.prompt ? '' : s.prompt))}>{s.label}</button>)}</div>}
+              {edits.length > 0 && <div className="pe-chips">{edits.map((x) => <span key={x.id} className="pe-chip">{x.kind === 'color' && <i style={{ background: x.text }} />}<span>{chip(x)}</span><button aria-label="Drop this change" onClick={() => { setEdits((l) => l.filter((y) => y.id !== x.id)); if (x.kind === 'move') setHeld((h) => (h && box01(h.from).join() === x.box.join() ? { ...h, at: h.from } : h)) }}><Feather name="x" size={10} /></button></span>)}</div>}
+              <textarea rows={1} value={whole} onChange={(e) => setWhole(e.target.value)} data-testid="pe-whole" placeholder={adding ? 'What should be added? It gets its own layer.' : edits.length ? 'Anything else, for the whole picture' : 'What do you want to change?'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); apply() } }} />
+              <div className="pe-composerfoot">
+                <button className="pe-ic" onClick={() => setChoose('reference')} title="A picture to go by" aria-label="A picture to go by"><Feather name="image" size={14} /></button>
                 {refs.map((f) => <button key={f} className="pe-ref" title={`${f}: click to take it away`} onClick={() => setRefs((l) => l.filter((x) => x !== f))}><img src={url(f)} alt={f} /></button>)}
-                <textarea rows={1} value={whole} onChange={(e) => setWhole(e.target.value)} data-testid="pe-whole"
-                  placeholder={edits.length || picked ? 'Anything for all of it (optional)' : `Describe a change to ${isLayered && layers.length > 1 && target ? `“${target.name}”` : 'the picture'}, or click something in it`}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void apply() } }} />
-                <button className="pe-btn pe-go" disabled={!pending && !whole.trim()} onClick={() => void apply()} data-testid="pe-apply">{pending ? `Apply ${pending} change${pending > 1 ? 's' : ''}` : 'Apply'}</button>
+                <span className="pe-grow" />
+                {adding ? <button className="pe-pillbtn" onClick={() => setAdding(false)}>Cancel</button> : isLayered && layers.filter((l) => l.kind !== 'group').length > 1 && whole.trim() && !edits.length ? <span className="pe-dim">as a layer on top</span> : null}
+                {waiting ? <button className="pe-btn go" onClick={apply} data-testid="pe-apply">Apply {waiting} change{waiting > 1 ? 's' : ''}</button> : <button className="pe-send" disabled={!whole.trim()} onClick={apply} data-testid="pe-apply" aria-label="Apply" title="Apply (↵)"><Feather name="arrow-up" size={14} strokeWidth={2.5} /></button>}
               </div>
-              {isLayered && layers.filter((l) => l.kind !== 'group').length > 1 && target && <p className="pe-hint">Only “{target.name}” changes. Pick another layer on the left to change that one.</p>}
-            </>
-          ) : tool === 'layer' ? (
-            <div className="pe-row">
-              {target && target.kind !== 'group' ? (['left', 'top', 'width', 'height'] as const).map((k) => (
-                <label key={k} className="pe-n">{{ left: 'X', top: 'Y', width: 'W', height: 'H' }[k]}
-                  <input value={target[k]} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v) && (k === 'left' || k === 'top' || v > 0)) pic.arrange(layers.map((l) => (l.id === target.id ? { ...l, [k]: v } : l)), `${target.name} ${k === 'left' || k === 'top' ? 'moved' : 'resized'}`, 900) }} />
-                </label>
-              )) : null}
-              <span className="pe-dim">{target?.locked ? `“${target.name}” is locked.` : 'Drag the layer, or a corner. ⌥ lets go of its proportions. Arrow keys move it by a pixel, with ⇧ by ten.'}</span>
+            </div>
+          ) : tool === 'brush' ? (
+            <div className="pe-tooldock">
+              {seg([['Brush', !brush.lasso, () => setBrush((b) => ({ ...b, lasso: false })), 'It finds the edge of what you brush over'], ['Lasso', brush.lasso, () => setBrush((b) => ({ ...b, lasso: true })), 'Exactly the line you draw']])}
+              {seg([['Add', !brush.less, () => setBrush((b) => ({ ...b, less: false }))], ['Take away', brush.less, () => setBrush((b) => ({ ...b, less: true })), 'Or hold ⌥']])}
+              {!brush.lasso && <label className="pe-slider"><span>Size</span><input type="range" min={6} max={240} value={brush.size} onChange={(e) => setBrush((b) => ({ ...b, size: Number(e.target.value) }))} /></label>}
+              {held?.hand && <button className="pe-pillbtn" onClick={() => setHeld(null)}>Clear</button>}
+              {busyHand ? <span className="pe-spin" /> : !held?.hand && <span className="pe-dim">Brush over what should change</span>}
+              {waiting > 0 && <button className="pe-btn go" onClick={apply}>Apply {waiting} change{waiting > 1 ? 's' : ''}</button>}
+            </div>
+          ) : tool === 'erase' ? (
+            <div className="pe-tooldock">
+              {eraseLayer ? <>
+                {seg([['Erase', !brush.less, () => setBrush((b) => ({ ...b, less: false }))], ['Paint back', brush.less, () => setBrush((b) => ({ ...b, less: true })), 'Or hold ⌥']])}
+                <label className="pe-slider"><span>Size</span><input type="range" min={4} max={400} value={brush.size} onChange={(e) => setBrush((b) => ({ ...b, size: Number(e.target.value) }))} /></label>
+                <label className="pe-slider"><span>Soft</span><input type="range" min={0} max={100} value={brush.soft} onChange={(e) => setBrush((b) => ({ ...b, soft: Number(e.target.value) }))} /></label>
+                <span className="pe-dim">on {eraseLayer.name}</span>
+              </> : <span className="pe-dim">{isLayered ? 'Click the layer to erase from.' : 'This picture has no layers yet. Extract something first.'}</span>}
             </div>
           ) : tool === 'frame' && frame ? (
-            <div className="pe-row">
-              <div className="pe-pills">{RATIOS.map(([n, r]) => (
-                <button key={n} className={ratio === r ? 'on' : ''} onClick={() => { setRatio(r); if (r) setFrame(W / H > r ? { width: Math.round(H * r), height: H, left: Math.round((W - H * r) / 2), top: 0 } : { width: W, height: Math.round(W / r), left: 0, top: Math.round((H - W / r) / 2) }) }}>{n}</button>
-              ))}
-              {ratio && <button onClick={() => setFrame(W / H > ratio ? { width: W, height: Math.round(W / ratio), left: 0, top: Math.round((H - W / ratio) / 2) } : { width: Math.round(H * ratio), height: H, left: Math.round((W - H * ratio) / 2), top: 0 })}>Around the whole picture</button>}</div>
-              <span className="pe-dim">{Math.round(frame.width)} × {Math.round(frame.height)}</span>
-              <button className="pe-btn pe-go" disabled={frame.width === W && frame.height === H && !frame.left && !frame.top}
-                onClick={async () => { const more = beyond(frame, W, H); if (await pic.run(more ? 'Painting the new room' : 'Cropping', { action: 'frame', ...frame, fill: true })) setTool('select') }}>{beyond(frame, W, H) ? 'Expand' : 'Crop'}</button>
+            <div className="pe-tooldock">
+              <div className="pe-seg">{RATIOS.map(([n, r]) => <button key={n} className={ratio === r ? 'on' : ''} onClick={() => { setRatio(r); if (r) setFrame(W / H > r ? { width: Math.round(H * r), height: H, left: Math.round((W - H * r) / 2), top: 0 } : { width: W, height: Math.round(W / r), left: 0, top: Math.round((H - W / r) / 2) }) }}>{n}</button>)}</div>
+              {ratio && <button className="pe-pillbtn" title="The whole picture stays, the rest is painted" onClick={() => setFrame(W / H > ratio ? { width: W, height: Math.round(W / ratio), left: 0, top: Math.round((H - W / ratio) / 2) } : { width: Math.round(H * ratio), height: H, left: Math.round((W - H * ratio) / 2), top: 0 })}>Around all of it</button>}
+              <span className="pe-mono">{Math.round(frame.width)} × {Math.round(frame.height)}</span>
+              <button className="pe-btn go" disabled={frame.width === W && frame.height === H && !frame.left && !frame.top} onClick={() => { const f = { left: Math.round(frame.left), top: Math.round(frame.top), width: Math.round(frame.width), height: Math.round(frame.height) }, more = beyond(f, W, H); setTool('select'); void pic.run(more ? 'Painting the new room' : 'Cropping', { action: 'frame', ...f, fill: true }) }}>{beyond(frame, W, H) ? 'Expand' : 'Crop'}</button>
             </div>
           ) : tool === 'shot' ? (
-            <div className="pe-groups">
-              {SHOT_GROUPS.map((g) => (
-                <div key={g.label}><span className="pe-lab">{g.label}</span><div className="pe-pills">{g.shots.map(([id, label]) => <button key={id} onClick={() => void pic.run(`Shot: ${label}`, { action: 'shot', shot: id })}><Icon name={`shot-${id}` as IconName} />{label}</button>)}</div></div>
-              ))}
-              <form onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('shot') as string; if (v.trim()) void pic.run('Another shot', { action: 'shot', shot: v }) }}>
-                <span className="pe-lab">In your words</span>
-                <input name="shot" className="pe-in" placeholder="over the man’s shoulder, towards the park" />
-              </form>
+            <div className="pe-tooldock">
+              {SHOTS.map((g) => <div key={g.label} className="pe-labelled"><span className="pe-label">{g.label}</span><div className="pe-seg">{g.shots.map(([id, label]) => <button key={id} onClick={() => { setTool('select'); void pic.run(`Shot: ${label}`, { action: 'shot', shot: id }, { at: [0, 0, 1, 1] }) }}>{label}</button>)}</div></div>)}
+              <form className="pe-labelled" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('shot') || '').trim(); if (v) { setTool('select'); void pic.run('Another shot', { action: 'shot', shot: v }, { at: [0, 0, 1, 1] }) } }}><span className="pe-label">In your words</span><input name="shot" className="pe-input" placeholder="over the man’s shoulder" /></form>
             </div>
           ) : tool === 'light' ? (
-            <div className="pe-lightbox">
-              <div className="pe-pills">{LIGHTS.map(({ name, ...l }) => <button key={name} className={JSON.stringify(l) === JSON.stringify({ x: light.x, y: light.y, kelvin: light.kelvin, power: light.power, contrast: light.contrast }) ? 'on' : ''} onClick={() => setLight(l)}><i style={{ background: kelvinColour(l.kelvin) }} />{name}</button>)}</div>
-              <div className="pe-row">
-                {([['kelvin', 'Colour', 2000, 8500, 100, (v: number) => `${v} K`], ['power', 'Strength', 10, 100, 1, (v: number) => `${v} %`], ['contrast', 'Contrast', 10, 100, 1, (v: number) => `${v} %`]] as const).map(([k, label, min, max, st, f]) => (
-                  <label key={k} className={`pe-sl ${k}`}><span>{label}<em>{f(light[k])}</em></span><input type="range" min={min} max={max} step={st} value={light[k]} onChange={(e) => setLight((l) => ({ ...l, [k]: Number(e.target.value) }))} /></label>
-                ))}
-                <button className="pe-btn pe-go" onClick={() => void pic.run('New light', { action: 'light', light })}>Apply light</button>
-              </div>
-              <p className="pe-hint">Drag the lamp in the picture to where the light should come from.</p>
+            <div className="pe-tooldock">
+              <div className="pe-chips">{LIGHTS.map(({ name, ...l }) => <button key={name} className={`pe-chipbtn${l.x === light.x && l.y === light.y && l.kelvin === light.kelvin && l.power === light.power && l.contrast === light.contrast ? ' on' : ''}`} onClick={() => setLight(l)}><i style={{ background: kelvin(l.kelvin) }} />{name}</button>)}</div>
+              {([['kelvin', 'Colour', 2000, 8500, 100, 'K'], ['power', 'Strength', 10, 100, 1, '%'], ['contrast', 'Contrast', 10, 100, 1, '%']] as const).map(([k, label, min, max, st, unit]) => <label key={k} className="pe-slider"><span>{label}</span><input type="range" min={min} max={max} step={st} value={light[k]} onChange={(e) => setLight((l) => ({ ...l, [k]: Number(e.target.value) }))} /><em>{light[k]} {unit}</em></label>)}
+              <button className="pe-btn go" onClick={() => { const { x, y, kelvin: kv, power, contrast } = light; setTool('select'); void pic.run('New light', { action: 'light', light: { x, y, kelvin: kv, power, contrast } }, { at: [0, 0, 1, 1] }) }}>Apply light</button>
             </div>
           ) : null}
+          {tool === 'select' && one && one.kind !== 'group' && !selGround && isLayered && !jobs.length && !edits.length && !whole && (
+            <div className="pe-place">
+              {([['X', 'left'], ['Y', 'top'], ['W', 'width'], ['H', 'height']] as const).map(([u, k]) => <Num key={k} first value={Math.round(one[k]!)} unit={u} label={k} disabled={handLock} onSet={(v) => { if ((k === 'width' || k === 'height') && v < 1) return; const id = one.id!, q = v / one[k]!; pic.arrange((ls) => ls.map((l) => (l.id !== id ? l : k === 'left' || k === 'top' ? { ...l, [k]: Math.round(v) } : { ...l, width: Math.max(1, Math.round(l.width! * q)), height: Math.max(1, Math.round(l.height! * q)) })), `${one.name} ${k === 'left' || k === 'top' ? 'moved' : 'resized'}`, 700) }} />)}
+              <Num value={one.angle || 0} unit="°" label="Turned" disabled={handLock} onSet={(v) => { const id = one.id!; pic.arrange((ls) => ls.map((l) => (l.id === id ? { ...l, angle: normal(v) || undefined } : l)), `${one.name} turned`, 700) }} />
+            </div>
+          )}
         </div>
       </div>
 
-      <aside className="pe-hist" ref={historyRef} aria-label="History">
-        <div className="pe-colhead">History</div>
-        {versions.map((v, i) => (
-          <button key={v.id} className={i === current ? 'on' : i > current ? 'later' : ''} onClick={() => go(i)} disabled={!!work} title={`${v.note}\n${new Date(v.at).toLocaleString()}`}>
-            {v.thumb ? <img src={url(v.thumb)} alt="" loading="lazy" /> : <span className="pe-noimg" />}
-            <span>{v.note}</span>
-          </button>
-        ))}
-        {!versions.length && doc && <button className="on" disabled><img src={url(pic.picture())} alt="" /><span>Original</span></button>}
-      </aside>
+      {versions.length > 1 && <VersionSidebar versions={strip} selectedId={versions[current]?.id} onSelect={(v) => { const i = versions.findIndex((x) => x.id === v.id); if (i >= 0 && i !== current && !jobs.length) { setEdits([]); setHeld(null); back(() => pic.goTo(i)) } }} captions={versions.map((v) => v.note)} narrow={narrow} follow />}
 
       {choose && (
         <div className="pe-choose" onClick={() => setChoose(null)}>
           <div onClick={(e) => e.stopPropagation()}>
-            <div className="pe-colhead">{choose === 'layer' ? 'A picture as a new layer' : 'A picture to go by'}<button className="pe-ic" onClick={() => setChoose(null)} aria-label="Close">×</button></div>
-            <div className="pe-grid">
-              {pictures.filter((f) => f !== pic.picture()).map((f) => (
-                <button key={f} title={f} onClick={() => { setChoose(null); if (choose === 'layer') void pic.run(`Adding ${f}`, { action: 'image', file: f }).then((r) => { if (r?.touched) { setPicks(r.touched); setTool('layer') } }); else setRefs((l) => (l.includes(f) ? l : [...l, f].slice(-6))) }}><img src={url(f)} alt="" loading="lazy" /><span>{f}</span></button>
-              ))}
-            </div>
+            <header className="pe-cardhead"><span className="pe-cardtitle"><Feather name="image" size={14} />{choose === 'layer' ? 'A picture as a layer' : 'A picture to go by'}</span><button className="pe-ic" onClick={() => setChoose(null)} aria-label="Close"><Feather name="x" size={14} /></button></header>
+            <div className="pe-grid">{pictures.filter((f) => f !== pic.picture()).map((f) => <button key={f} title={f} onClick={() => { setChoose(null); if (choose === 'layer') addPicture(f); else setRefs((l) => (l.includes(f) ? l : [...l, f].slice(-6))) }}><img src={url(f)} alt="" loading="lazy" /><span>{f}</span></button>)}</div>
           </div>
         </div>
       )}
-
-      {raw && (
-        <CameraRawOverlay sessionId={sessionId} filename={pic.picture()} layer={{ layers, id: raw.id!, width: W, height: H }}
-          onClose={() => { setRaw(null); void pic.reopen(pic.picture()) }} onSaved={(f) => { setRaw(null); void pic.reopen(f) }} />
-      )}
-    </div>,
-    document.body,
+      {menu && createPortal(<Menu at={menu} onClose={() => setMenu(null)} />, document.body)}
+      <input ref={upload} type="file" accept="image/*" multiple hidden onChange={(e) => { for (const f of e.target.files || []) void addFile(f); e.target.value = '' }} />
+      {raw && createPortal(<CameraRawOverlay sessionId={sessionId} filename={pic.picture()} layer={{ layers, id: raw.id!, width: W, height: H }} onClose={() => { setRaw(null); void pic.reopen(pic.picture()) }} onSaved={(f) => { setRaw(null); void pic.reopen(f) }} />, document.body)}
+    </div>
   )
 }
 
-const inside = (p: { x: number; y: number }, b: Box, W: number, H: number) => p.x / W >= b[0] && p.x / W <= b[2] && p.y / H >= b[1] && p.y / H <= b[3]
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
-const beyond = (f: { left: number; top: number; width: number; height: number }, W: number, H: number) => f.left < 0 || f.top < 0 || f.left + f.width > W || f.top + f.height > H
-const chipText = (x: EditStep) => (x.kind === 'remove' ? 'removed' : x.kind === 'color' ? 'new colour' : x.kind === 'move' ? (moveText(x)) : x.text || '')
-function moveText(x: EditStep): string {
-  const k = ((x.to![2] - x.to![0]) / Math.max(1e-6, x.box[2] - x.box[0])), moved = Math.abs(x.to![0] + x.to![2] - x.box[0] - x.box[2]) + Math.abs(x.to![1] + x.to![3] - x.box[1] - x.box[3]) > 0.01
-  return [moved ? 'moved' : '', Math.abs(k - 1) > 0.02 ? `${Math.round(k * 100)} %` : '', x.angle ? `turned ${x.angle}°` : ''].filter(Boolean).join(', ') || 'in place'
+/** A line over the picture that shows on any ground. */
+function Outline({ d, dashed, fill, dim }: { d: string; dashed?: boolean; fill?: boolean; dim?: boolean }) {
+  return <g className={`line${dashed ? ' dashed' : ''}`}><path d={d} className="halo" fill={dim ? 'rgba(0,0,0,.42)' : fill ? 'rgba(255,255,255,.16)' : 'none'} fillRule="evenodd" /><path d={d} className="ink" fill="none" /></g>
+}
+/** The thing itself while it is carried: cut out along its outline. */
+function Cut({ cut, from, at, z, ox, oy }: { cut: Cutout; from: Rect; at: Placed; z: number; ox: number; oy: number }) {
+  const ref = useRef<HTMLCanvasElement | null>(null)
+  useEffect(() => { const c = ref.current; if (c) { c.width = cut.bmp.width; c.height = cut.bmp.height; c.getContext('2d')!.drawImage(cut.bmp, 0, 0) } }, [cut])
+  const kx = at.width / from.width, ky = at.height / from.height, left = at.left + (cut.x - from.left) * kx, top = at.top + (cut.y - from.top) * ky, c = middle(at)
+  return <canvas ref={ref} className="pe-cut" style={{ left: ox + left * z, top: oy + top * z, width: cut.w * kx * z, height: cut.h * ky * z, transform: at.angle ? `rotate(${at.angle}deg)` : undefined, transformOrigin: `${(c.x - left) * z}px ${(c.y - top) * z}px` }} />
 }
 
-/** Whether a layer is in a group, at any depth. */
-export function inGroup(layers: LayerState[], l: LayerState, id: string): boolean {
-  for (let p = l.parent; p; p = layers.find((x) => x.id === p)?.parent) if (p === id) return true
-  return false
+const holds = (lines: Lines, x: number, y: number) => { let inIt = false; for (const l of lines) for (let i = 0, j = l.length - 1; i < l.length; j = i++) if (l[i][1] > y !== l[j][1] > y && x < ((l[j][0] - l[i][0]) * (y - l[i][1])) / (l[j][1] - l[i][1]) + l[i][0]) inIt = !inIt; return inIt }
+const beyond = (f: Rect, W: number, H: number) => f.left < 0 || f.top < 0 || f.left + f.width > W || f.top + f.height > H
+function chip(x: EditStep): string {
+  const what = x.label || 'Area'
+  if (x.kind === 'remove') return `${what}: remove`
+  if (x.kind === 'color') return `${what}: ${x.text?.toUpperCase()}`
+  if (x.kind === 'prompt') return `${what}: ${x.text}`
+  const k = (x.to![2] - x.to![0]) / Math.max(1e-6, x.box[2] - x.box[0]), far = Math.abs(x.to![0] + x.to![2] - x.box[0] - x.box[2]) + Math.abs(x.to![1] + x.to![3] - x.box[1] - x.box[3]) > 0.01
+  return `${what}: ${[far ? 'move' : '', Math.abs(k - 1) > 0.02 ? `${Math.round(k * 100)} %` : '', x.angle ? `turn ${Math.round(x.angle)}°` : ''].filter(Boolean).join(', ') || 'in place'}`
 }
-/** Whether a layer shows, and how strongly, with the groups it is in. */
-function seen(layers: LayerState[], l: LayerState): { on: boolean; opacity: number } {
-  let on = !l.hidden, opacity = l.opacity ?? 1
-  for (let p = l.parent; p; ) { const g = layers.find((x) => x.id === p); if (!g) break; on &&= !g.hidden; opacity *= g.opacity ?? 1; p = g.parent }
-  return { on, opacity }
-}
-function bounds(ls: LayerState[]) {
-  const left = Math.min(...ls.map((l) => l.left!)), top = Math.min(...ls.map((l) => l.top!))
-  return { left, top, width: Math.max(...ls.map((l) => l.left! + l.width!)) - left, height: Math.max(...ls.map((l) => l.top! + l.height!)) - top }
-}
-/** A box after its handle `how` was dragged by dx, dy; a corner keeps the proportions when asked. */
-function resized(r: { left: number; top: number; width: number; height: number }, how: string, dx: number, dy: number, proportions: boolean) {
-  if (how === 'move') return { ...r, left: r.left + dx, top: r.top + dy }
-  let w = r.width + (how.includes('e') ? dx : how.includes('w') ? -dx : 0), h = r.height + (how.includes('s') ? dy : how.includes('n') ? -dy : 0)
-  if (proportions && how.length === 2) { const k = Math.max(w / r.width, h / r.height); w = r.width * k; h = r.height * k }
-  w = Math.max(8, w); h = Math.max(8, h)
-  return { width: w, height: h, left: how.includes('w') ? r.left + r.width - w : r.left, top: how.includes('n') ? r.top + r.height - h : r.top }
-}
-function keepRatio(from: { left: number; top: number; width: number; height: number }, r: { left: number; top: number; width: number; height: number }, how: string, ratio: number) {
+function keepRatio(from: Rect, r: Rect, how: string, ratio: number): Rect {
   const w = how === 'n' || how === 's' ? r.height * ratio : r.width, h = w / ratio
   return { width: w, height: h, left: how.includes('w') ? from.left + from.width - w : how === 'n' || how === 's' ? from.left + (from.width - w) / 2 : from.left, top: how.includes('n') ? from.top + from.height - h : how === 'e' || how === 'w' ? from.top + (from.height - h) / 2 : from.top }
 }
-/** The thing itself under the moved frame: the picture, so shifted and scaled that its old place fills the frame. */
-function ghost(p: Picked, W: number, H: number, z: number): React.CSSProperties {
-  const k = (p.to[2] - p.to[0]) / (p.box[2] - p.box[0]), v = (p.to[3] - p.to[1]) / (p.box[3] - p.box[1])
-  return { width: W * z * k, height: H * z * v, left: -p.box[0] * W * z * k, top: -p.box[1] * H * z * v }
+/** Where the field at the object goes: above it, below when there is no room, always in sight. */
+function spot(s: Rect, stage: { w: number; h: number }, h: number): React.CSSProperties {
+  const w = Math.min(300, stage.w - 76), edge = stage.w < 600 ? 54 : 76, left = clamp(s.left + s.width / 2 - w / 2, edge, Math.max(edge, stage.w - w - 14)), above = s.top - h - 34, below = s.top + s.height + 16
+  return { width: w, left, top: above > 52 ? above : below + h < stage.h - 112 ? below : clamp(s.top + s.height - h - 14, 56, Math.max(56, stage.h - h - 124)) }
 }
-/** Where the little panel goes: under the thing, above it when there is no room, always inside the stage. */
-function place(s: { left: number; top: number; width: number; height: number }, stage: { w: number; h: number }): React.CSSProperties {
-  const w = 320, h = 132, left = clamp(s.left + s.width / 2 - w / 2, 12, Math.max(12, stage.w - w - 12))
-  const below = s.top + s.height + 14, above = s.top - h - 34
-  return { width: w, left, top: below + h < stage.h ? below : above > 8 ? above : Math.max(8, stage.h - h - 12) }
-}
-
-export type { Thing }

@@ -10,7 +10,8 @@
  */
 import { createHash } from 'crypto'
 import { existsSync } from 'fs'
-import { join } from 'path'
+import { mkdir, readFile, stat, writeFile } from 'fs/promises'
+import { dirname, join } from 'path'
 import sharp from 'sharp'
 import { callGemini } from './gemini'
 import { editInPlace, findAlpha, membraneCorrection, nearestRatio } from './nb3-actions'
@@ -32,6 +33,8 @@ export interface EditStep {
   /** move: where it goes, as large as this box; `angle` turns it clockwise, in degrees. */
   to?: Box
   angle?: number
+  /** Its real outline, closed lines of [x, y] 0–1 of the picture: a new colour and an area selected by hand stay inside it. */
+  outline?: [number, number][][]
 }
 
 type R = { left: number; top: number; width: number; height: number }
@@ -68,30 +71,92 @@ const sendable = async (p: { rgba: Buffer; width: number; height: number }, side
 // ── what is there ───────────────────────────────────────────────────────────
 
 /** Something to click: a whole thing, a part of one (a second click), or a large area (what is left). */
-export interface Found { label: string; box: Box; kind?: 'part' | 'area' }
-const found = new Map<string, Found[]>()
+export interface Found { label: string; box: Box; kind?: 'part' | 'area'; /** About its outline, [x, y] 0–1 of the picture: the browser finds the real edge from it (craft/image-select). */ line?: [number, number][] }
+
+/** What was found in a picture, in the picture's own measure; on disk too, so a picture opened again is ready. */
+interface Known { things: Found[] }
+const found: Map<string, Promise<Known>> = ((globalThis as any).__oskarFoundThings ??= new Map())
+
+async function lookInto(doc: Doc, layer?: LayerState) {
+  const l = layer && layer.kind !== 'group' ? layer : undefined, file = l?.file || doc.picture
+  const { size, mtimeMs } = await stat(join(doc.dir, file))
+  const key = createHash('sha1').update([file, size, Math.round(mtimeMs), l?.mask, l?.angle, l?.flipX, l?.flipY].join('|')).digest('hex'), at = join(doc.dir, dirname(doc.picture), '.layers', '.found', `${key}.json`)
+  let pixels: Promise<Pixels> | undefined
+  const px = () => (pixels ??= l ? pixelsOf(doc, l) : (async () => ({ rgba: doc.rec ? await flat(doc, layer ? within(doc.layers, layer.id!) : doc.layers) : await sharp(join(doc.dir, doc.picture)).rotate().ensureAlpha().raw().toBuffer(), left: 0, top: 0, width: doc.W, height: doc.H }))())
+  const jpeg = async () => { const p = await px(); return (await sharp(p.rgba, { raw: { width: p.width, height: p.height, channels: 4 } }).resize(1536, 1536, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#808080' }).jpeg({ quality: 90 }).toBuffer()).toString('base64') }
+  // its box in the picture: it may have been moved or resized since it was looked into
+  const turned = l?.angle || l?.flipX || l?.flipY, p = l && !turned ? { left: l.left!, top: l.top!, width: l.width!, height: l.height! } : l ? await px() : { left: 0, top: 0, width: doc.W, height: doc.H }
+  const out = ([x, y]: [number, number]): [number, number] => [(p.left + x * p.width) / doc.W, (p.top + y * p.height) / doc.H]
+  return {
+    key, jpeg, pixels: px,
+    keep: async (k: Known) => { await mkdir(dirname(at), { recursive: true }); await writeFile(at, JSON.stringify(k)) },
+    read: () => readFile(at, 'utf8').then((t) => JSON.parse(t) as Known).catch(() => null),
+    placed: (k: Known): Found[] => k.things.map((t) => ({ ...t, box: [...out([t.box[0], t.box[1]]), ...out([t.box[2], t.box[3]])] as Box, ...(t.line ? { line: t.line.map(out) } : {}) })),
+  }
+}
+const share = (v: unknown) => Math.max(0, Math.min(1000, Number(v))) / 1000
 
 /** The things in the picture (or in one layer of it) a click should pick: name and box, the small ones last. */
 export async function objectsIn(doc: Doc, layer?: LayerState): Promise<Found[]> {
-  const key = `${doc.dir}/${layer ? layer.file : `${doc.picture}@${doc.rec?.id || ''}`}`
-  const known = found.get(key)
-  if (known) return known
-  const p: Pixels = layer && layer.kind !== 'group' ? await pixelsOf(doc, layer)
-    : { rgba: doc.rec ? await flat(doc, layer ? within(doc.layers, layer.id!) : doc.layers) : await sharp(join(doc.dir, doc.picture)).rotate().ensureAlpha().raw().toBuffer(), left: 0, top: 0, width: doc.W, height: doc.H }
-  const data = (await sharp(p.rgba, { raw: { width: p.width, height: p.height, channels: 4 } }).resize(1536, 1536, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#808080' }).jpeg({ quality: 90 }).toBuffer()).toString('base64')
-  const list = await askJson<{ label: string; kind?: string; box_2d: number[] }[]>([
-    { text: 'Detect everything in this picture that someone may want to pick and change on its own: each person as a whole (one box around all of them, clothes included), each animal, each object, each building or vehicle, plants, logos and texts; then the parts of them one may want to change (clothes, a hat, a handle); then the large areas (sky, ground, wall). Up to 40, none twice, two of a kind told apart ("left sofa", "black cat"). ' +
-      'Answer with a JSON array of {"label": one to three plain English words, "kind": "thing", "part" or "area", "box_2d": [ymin, xmin, ymax, xmax] in thousandths of the picture, tight around the thing}, nothing else.' },
-    { inlineData: { mimeType: 'image/jpeg', data } },
-  ], true)
-  const things = list.flatMap((o) => {
-    const [t, l, b, r] = (o.box_2d || []).map((v) => Math.max(0, Math.min(1000, Number(v))) / 1000)
-    if (!(r - l > 0.004) || !(b - t > 0.004)) return []
-    const x = (v: number) => (p.left + v * p.width) / doc.W, y = (v: number) => (p.top + v * p.height) / doc.H
-    return [{ label: String(o.label).trim().slice(0, 40), box: [x(l), y(t), x(r), y(b)] as Box, ...(o.kind === 'part' || o.kind === 'area' ? { kind: o.kind as 'part' | 'area' } : {}) }]
-  }).sort((a, b) => (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) - (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]))
-  found.set(key, things)
-  return things
+  const look = await lookInto(doc, layer)
+  if (!found.has(look.key)) {
+    const job = (async (): Promise<Known> => {
+      const kept = await look.read()
+      if (kept) return kept
+      const data = await look.jpeg()
+      const list = await hurried(() => askJson<{ label: string; kind?: string; box_2d: number[] }[]>([
+        { text: 'Detect everything in this picture that someone may want to pick and change on its own: each person as a whole (one box around all of them, clothes included), each animal, each object, each building or vehicle, plants, logos and texts; then the parts of them one may want to change (clothes, a hat, a handle); then the large areas (sky, ground, wall). Up to 40, none twice, two of a kind told apart ("left sofa", "black cat"). ' +
+          'Answer with a JSON array of {"label": what it is, as on a label: one to three plain English words, without where it is or whose ("Sofa", "Black cat"), "kind": "thing", "part" or "area", "box_2d": [ymin, xmin, ymax, xmax] in thousandths of the picture, tight around the thing}, nothing else.' },
+        { inlineData: { mimeType: 'image/jpeg', data } },
+      ], true), 14_000)
+      const things = list.flatMap((o) => {
+        const [t, l, b, r] = (o.box_2d || []).map(share)
+        if (!(r - l > 0.004) || !(b - t > 0.004)) return []
+        return [{ label: String(o.label).trim().replace(/^./, (c) => c.toUpperCase()).slice(0, 40), box: [l, t, r, b] as Box, ...(o.kind === 'part' || o.kind === 'area' ? { kind: o.kind as 'part' | 'area' } : {}) }]
+      }).sort((a, b) => (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) - (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]))
+      await look.keep({ things })
+      return { things }
+    })()
+    found.set(look.key, job)
+    job.catch(() => found.delete(look.key))
+  }
+  return look.placed(await found.get(look.key)!)
+}
+
+/** Asked again beside the first asking when that takes too long: whichever answers first counts. (One and the same asking
+ *  to the text model took 9 s and 84 s, 18 Dec 2026.) */
+async function hurried<T>(ask: () => Promise<T>, after: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const first = ask(), second = new Promise<T>((ok, bad) => { timer = setTimeout(() => ask().then(ok, bad), after) })
+  first.catch(() => {}); second.catch(() => {})
+  try { return await Promise.any([first, second]) } catch (e) { throw (e as AggregateError).errors?.[0] || e } finally { clearTimeout(timer) }
+}
+
+/**
+ * About the outlines of some of the things found: the browser finds the real edges from them. Each thing is traced in a
+ * crop of its own, large: several at once in the whole picture came back with half their heads (18 Dec 2026).
+ */
+export async function outlinesIn(doc: Doc, layer: LayerState | undefined, names: { label: string; box: Box }[]): Promise<Found[]> {
+  const all = await objectsIn(doc, layer), look = await lookInto(doc, layer), known = await found.get(look.key)!
+  const same = (a: Box, b: Box) => a.every((v, i) => Math.abs(v - b[i]) < 0.002)
+  const wanted = names.map((n) => all.findIndex((t) => t.label === n.label && same(t.box, n.box))).filter((i) => i >= 0), open = wanted.filter((i) => !known.things[i].line)
+  if (open.length) {
+    const p = await look.pixels(), raw = { width: p.width, height: p.height, channels: 4 as const }
+    await Promise.all(open.map(async (i) => {
+      const t = known.things[i], at = around(t.box, 0.06, p.width, p.height)
+      const data = (await sharp(p.rgba, { raw }).extract(at).resize(768, 768, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#808080' }).jpeg({ quality: 90 }).toBuffer()).toString('base64')
+      const list = await hurried(() => askJson<(number[] | { y: number; x: number })[]>([
+        { text: `Trace the silhouette of the ${t.label.toLowerCase()} that fills this picture. Answer with a JSON array of [y, x] points in thousandths of the picture: 40 to 64 points in order around the outline of all that can be seen of it, every head, limb and tail included, close to its edge; where something stands in front of it, along that thing's edge. Nothing else.` },
+        { inlineData: { mimeType: 'image/jpeg', data } },
+      ], true, 1), 11_000).catch(() => [])
+      const line = (Array.isArray(list) ? list : []).map((q) => (Array.isArray(q) ? q : [q?.y, q?.x])).filter((q) => q.length === 2 && q.every((v) => Number.isFinite(Number(v))))
+        .map(([y, x]) => [(at.left + share(x) * at.width) / p.width, (at.top + share(y) * at.height) / p.height] as [number, number])
+      if (line.length >= 6) t.line = line
+    }))
+    await look.keep(known)
+  }
+  const placed = look.placed(known)
+  return wanted.map((i) => placed[i])
 }
 
 // ── changes ─────────────────────────────────────────────────────────────────
@@ -102,6 +167,9 @@ function places(e: EditStep): Box[] {
   const own = grow(clampBox(e.box), e.label ? (e.kind === 'prompt' ? 0.16 : 0.08) : 0.05)
   return e.kind === 'move' && e.to ? [own, grow(clampBox(e.to), 0.12)] : [own]
 }
+
+/** An edit that stays inside a real outline: a new colour, or an area selected by hand. */
+const tight = (e: EditStep) => !!e.outline?.length && (e.kind === 'color' || !e.label)
 
 /** The changes in words, boxes in thousandths of the part that is sent. */
 function wording(edits: EditStep[], W: number, H: number, part: R): string[] {
@@ -137,7 +205,11 @@ async function changed(a: Buffer, b: Buffer, w: number, h: number, least = 14): 
     const v = Math.max(Math.abs(p[o] * pa - q[o] * qa), Math.abs(p[o + 1] * pa - q[o + 1] * qa), Math.abs(p[o + 2] * pa - q[o + 2] * qa), Math.abs(p[o + 3] - q[o + 3]))
     d[i] = v > least ? 255 : 0
   }
-  // specks go, what is left spreads a little over its edge and fades out
+  return softly(d, sw, sh, w, h)
+}
+
+/** A small yes-and-no map as a mask at full size: specks go, what is left spreads a little over its edge and fades out. */
+async function softly(d: Buffer, sw: number, sh: number, w: number, h: number): Promise<Buffer> {
   const one = (x: Buffer, r: number) => sharp(x, { raw: { width: sw, height: sh, channels: 1 } }).blur(r).extractChannel(0).raw().toBuffer()
   const solid = await one(d, 2)
   for (let i = 0; i < d.length; i++) d[i] = solid[i] > 90 ? 255 : 0
@@ -147,17 +219,51 @@ async function changed(a: Buffer, b: Buffer, w: number, h: number, least = 14): 
 }
 
 /**
- * Changes one layer (without one: the only layer, or the background). The model sees the part around the places; only
- * what it changed there is laid back into the layer's own pixels.
+ * What of the model's answer belongs to a thing that was put into a scene: the thing itself, and the contact and shadow
+ * that go out from it. The model redraws a little everywhere (rock, cloth: patches all over, 18 Dec 2026); what is not
+ * connected with the thing, or far from it, stays the scene's.
+ */
+export async function belonging(scene: Buffer, made: Buffer, own: Buffer, w: number, h: number): Promise<Buffer> {
+  const k = Math.max(1, Math.round(Math.max(w, h) / 900)), sw = Math.max(1, Math.round(w / k)), sh = Math.max(1, Math.round(h / k)), n = sw * sh
+  const small = (x: Buffer) => sharp(x, { raw: { width: w, height: h, channels: 4 } }).resize(sw, sh, { fit: 'fill', kernel: 'cubic' }).raw().toBuffer()
+  const [a, b, mine] = await Promise.all([small(scene), small(made), sharp(own, { raw: { width: w, height: h, channels: 1 } }).resize(sw, sh, { fit: 'fill' }).extractChannel(0).raw().toBuffer()])
+  const diff = new Uint8Array(n), far = new Int32Array(n).fill(-1), next: number[] = []
+  let x0 = sw, x1 = 0, y0 = sh, y1 = 0
+  for (let i = 0; i < n; i++) {
+    const o = i * 4
+    diff[i] = Math.max(Math.abs(a[o] - b[o]), Math.abs(a[o + 1] - b[o + 1]), Math.abs(a[o + 2] - b[o + 2]), Math.abs(a[o + 3] - b[o + 3]))
+    if (mine[i] > 128) { far[i] = 0; next.push(i); const x = i % sw, y = (i / sw) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  }
+  const around4 = (i: number) => [i % sw ? i - 1 : -1, i % sw < sw - 1 ? i + 1 : -1, i - sw, i + sw].filter((j) => j >= 0 && j < n)
+  for (let q = 0; q < next.length; q++) for (const j of around4(next[q])) if (far[j] < 0) { far[j] = far[next[q]] + 1; next.push(j) }
+  const size = Math.max(1, x1 - x0, y1 - y0), close = size * 0.05, reach = size * 0.28, d = Buffer.alloc(n), open: number[] = []
+  // at the thing every change is its own; away from it only a clear one, and only as far as it hangs together with it
+  for (let i = 0; i < n; i++) if (far[i] >= 0 && far[i] <= close && diff[i] > 14) { d[i] = 255; open.push(i) }
+  while (open.length) for (const j of around4(open.pop()!)) if (!d[j] && far[j] <= reach && diff[j] > 30) { d[j] = 255; open.push(j) }
+  return softly(d, sw, sh, w, h)
+}
+
+/** An outline as a mask of a part of the picture: white inside, a soft edge, grown by `by` pixels. */
+async function outlined(lines: [number, number][][], W: number, H: number, part: R, by: number): Promise<Buffer> {
+  const d = lines.map((l) => `M${l.map(([x, y]) => `${(x * W - part.left).toFixed(1)} ${(y * H - part.top).toFixed(1)}`).join('L')}Z`).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${part.width}" height="${part.height}"><path d="${d}" fill="#fff" fill-rule="evenodd" stroke="#fff" stroke-width="${2 * by}" stroke-linejoin="round"/></svg>`
+  return sharp(Buffer.from(svg), { limitInputPixels: false }).ensureAlpha().extractChannel(3).blur(Math.max(1, by / 2)).extractChannel(0).raw().toBuffer()
+}
+
+/**
+ * Changes one layer. The model sees the part around the places; only what it changed there is laid back into the
+ * layer's own pixels. Without a layer: the picture as it looks is changed, and what is another there becomes a layer of
+ * its own on top (a flat picture: the picture itself), so nothing below is lost and its eye compares the two.
  */
 export async function change(doc: Doc, layer: LayerState | undefined, a: { edits?: EditStep[]; prompt?: string; references?: string[] }): Promise<string[]> {
   const edits = a.edits || [], prompt = (a.prompt || '').trim()
-  const l = layer || doc.layers.find((x) => x.kind !== 'group' && !x.hidden) || doc.layers.find((x) => x.kind !== 'group')!
+  const px = doc.layers.filter((x) => x.kind !== 'group'), onTop = !layer && px.length > 1
+  const l = layer || px.find((x) => !x.hidden) || px[0]
   if (l.kind === 'group') throw new Error(`"${l.name}" is a group: pick the layer in it that should change`)
-  if (l.locked) throw new Error(`"${l.name}" is locked`)
+  if (l.locked && !onTop) throw new Error(`"${l.name}" is locked`)
   if (!edits.length && !prompt) throw new Error('say what should change')
   for (const e of edits) if ((e.kind === 'prompt' || e.kind === 'color') && !e.text?.trim()) throw new Error(`say what should happen to ${e.label || 'the area'}`)
-  const p = await pixelsOf(doc, l), solid = isOpaque(p.rgba)
+  const p: Pixels = onTop ? { rgba: await flat(doc), left: 0, top: 0, width: doc.W, height: doc.H } : await pixelsOf(doc, l), solid = isOpaque(p.rgba)
   const refs = []
   for (const f of a.references || []) {
     const file = resolveInside(doc.dir, f)
@@ -204,7 +310,8 @@ export async function change(doc: Doc, layer: LayerState | undefined, a: { edits
   const mask = await changed(own, made, w, h)
   if (edits.length) {
     const ask = Buffer.alloc(w * h)
-    for (const b of where) {
+    for (const e of edits) if (tight(e)) { const m = await outlined(e.outline!, W, H, part, Math.max(3, Math.min(w, h) * 0.006)); for (let i = 0; i < ask.length; i++) if (m[i] > ask[i]) ask[i] = m[i] }
+    for (const b of edits.filter((e) => !tight(e)).flatMap(places)) {
       const x0 = Math.max(0, Math.floor(b[0] * W - part.left)), x1 = Math.min(w, Math.ceil(b[2] * W - part.left))
       for (let y = Math.max(0, Math.floor(b[1] * H - part.top)); y < Math.min(h, Math.ceil(b[3] * H - part.top)); y++) if (x1 > x0) ask.fill(255, y * w + x0, y * w + x1)
     }
@@ -221,10 +328,18 @@ export async function change(doc: Doc, layer: LayerState | undefined, a: { edits
     if (n && n < region.length * 0.9) fix = membraneCorrection(strip(own), w, { left: 0, top: 0, width: w, height: h }, strip(made), region)
   }
   let any = false
+  // on a layer of its own: the new pixels, there as far as they are new
+  const top = onTop ? Buffer.alloc(w * h * 4) : null
   for (let i = 0; i < mask.length; i++) {
     const m = mask[i] / 255
     if (!m) continue
     any = true
+    if (top) {
+      const o = i * 4
+      for (let c = 0; c < 3; c++) top[o + c] = fix ? Math.max(0, Math.min(255, Math.round(made[o + c] + fix[i * 3 + c]))) : made[o + c]
+      top[o + 3] = Math.round(m * made[o + 3])
+      continue
+    }
     const o = i * 4, a0 = own[o + 3] / 255, a1 = made[o + 3] / 255, al = a0 * (1 - m) + a1 * m
     for (let c = 0; c < 3; c++) {
       const e = fix ? Math.max(0, Math.min(255, made[o + c] + fix[i * 3 + c])) : made[o + c]
@@ -233,6 +348,11 @@ export async function change(doc: Doc, layer: LayerState | undefined, a: { edits
     out[o + 3] = Math.round(al * 255)
   }
   if (!any) throw new Error('Nano Banana 3 gave the picture back unchanged. Say it in other words, or draw the area larger.')
+  if (top) {
+    const note = noteOf(edits, prompt), made1 = await store(doc, { id: newIds(doc.layers)(), name: clip(note.replace(/^./, (c) => c.toUpperCase()), 32) }, { rgba: top, left: part.left, top: part.top, width: w, height: h })
+    await save(doc, [...doc.layers, made1], note, { sent: words.filter(Boolean).join('\n') })
+    return [made1.id!]
+  }
   let whole = out
   if (w !== W || h !== H) {
     whole = Buffer.from(frame.rgba)
@@ -249,9 +369,10 @@ const newIds = (layers: LayerState[]) => { let n = Math.max(0, ...layers.map((l)
 
 /** Puts what a layer became in its place: side by side when it was the only one, else in a group of sublayers. */
 function inPlace(doc: Doc, l: LayerState, parts: LayerState[], id: string): LayerState[] {
+  const out = parts.filter((p) => p.id !== l.id), named = out.length === parts.length ? l.name : clip(`${l.name} + ${out.length === 1 ? out[0].name : `${out.length} things`}`, 40)
   const alone = doc.layers.filter((x) => x.kind !== 'group').length === 1
   if (alone) return doc.layers.flatMap((x) => (x.id === l.id ? parts : [x]))
-  const group: LayerState = { id, name: l.name, kind: 'group', file: '', parent: l.parent, ...(l.hidden ? { hidden: true } : {}), ...(l.opacity != null ? { opacity: l.opacity } : {}), ...(l.blend ? { blend: l.blend } : {}) }
+  const group: LayerState = { id, name: named, kind: 'group', file: '', parent: l.parent, ...(l.hidden ? { hidden: true } : {}), ...(l.opacity != null ? { opacity: l.opacity } : {}), ...(l.blend ? { blend: l.blend } : {}) }
   return doc.layers.flatMap((x) => (x.id === l.id ? [group, ...parts.map((p) => ({ ...p, parent: id, hidden: undefined, opacity: undefined, blend: undefined }))] : [x]))
 }
 
@@ -265,7 +386,7 @@ async function locate(p: Pixels, wanted?: string): Promise<Thing[]> {
     { text: (wanted
       ? `This picture is taken apart into layers. These things each get a layer of their own: ${wanted}. Find each of them, one entry per thing.`
       : 'This picture is taken apart into layers. Which things should each get a layer of their own? Each person, each animal, the main objects, each logo and text: what a designer would want to pick up and move, at most 8. Not the scenery, not the ground, not small things that belong to a larger one.') +
-      ' Answer with a JSON array, the thing nearest to the viewer first, the farthest last, of {"label": its name as on a label, one or two plain English words without article ("Man", "Red sofa"), "box_2d": [ymin, xmin, ymax, xmax] in thousandths of the picture, tight around all of it that can be seen}, nothing else.' },
+      ' Answer with a JSON array, the thing nearest to the viewer first, the farthest last, of {"label": what it is, as on a label: one or two plain English words, without article, without where it is or whose ("Man", "Red sofa", never "Sofa he sits on"), "box_2d": [ymin, xmin, ymax, xmax] in thousandths of the picture, tight around all of it that can be seen}, nothing else.' },
     { inlineData: { mimeType: 'image/jpeg', data } },
   ])
   return list.flatMap((o) => {
@@ -549,9 +670,15 @@ async function takeOut(doc: Doc, l: LayerState, p: Pixels, things: Thing[], note
 }
 
 /** One layer into sublayers: the things named (or what a designer would pick up), each on its own. */
-export async function split(doc: Doc, l: LayerState, prompt?: string): Promise<string[]> {
+export async function split(doc: Doc, l: LayerState, prompt?: string, wanted?: { label: string; box: Box }[]): Promise<string[]> {
   if (l.kind === 'group') throw new Error(`"${l.name}" is a group already: pick a layer in it`)
-  const p = await pixelsOf(doc, l), things = await locate(p, prompt?.trim().replace(/^layers:\s*/i, ''))
+  const p = await pixelsOf(doc, l)
+  if (wanted?.length) {
+    // picked one by one: exactly these; which stands before which is read from the photo
+    const x = (v: number) => (v * doc.W - p.left) / p.width, y = (v: number) => (v * doc.H - p.top) / p.height
+    return takeOut(doc, l, p, wanted.slice(0, 12).map((t) => ({ label: clip(t.label, 40), box: clampBox([x(t.box[0]), y(t.box[1]), x(t.box[2]), y(t.box[3])]) })), 'Split')
+  }
+  const things = await locate(p, prompt?.trim().replace(/^layers:\s*/i, ''))
   if (!things.length) throw new Error(prompt?.trim() ? `"${prompt.trim()}" was not found in "${l.name}"` : `nothing to take out of "${l.name}"`)
   return takeOut(doc, l, p, things.slice(0, 12), 'Split')
 }
@@ -565,6 +692,52 @@ export async function cut(doc: Doc, l: LayerState, subject: string, box?: Box): 
   const t = b ? { label: name, box: b } : (await locate(p, name))[0]
   if (!t) throw new Error(`"${subject.trim()}" was not found in "${l.name}"`)
   return takeOut(doc, l, p, [{ ...t, label: name }], 'Cut out')
+}
+
+/**
+ * A layer that was put somewhere by hand, made to belong there. The model sees the scene with it and draws it seated:
+ * contact, shadow, light, and what stands in front of it. The layer becomes exactly what is another in the scene because
+ * of it (its shadow too), so everything else keeps its own pixels and stays movable.
+ */
+export async function fit(doc: Doc, l: LayerState): Promise<string[]> {
+  if (l.kind === 'group') throw new Error(`"${l.name}" is a group: pick the layer in it that should fit in`)
+  if (l.locked) throw new Error(`"${l.name}" is locked`)
+  const { W, H } = doc, p = await pixelsOf(doc, l), without = doc.layers.map((x) => (x.id === l.id ? { ...x, hidden: true } : x))
+  const [now, scene] = await Promise.all([flat(doc), flat(doc, without)])
+  const box = clampBox([p.left / W, p.top / H, (p.left + p.width) / W, (p.top + p.height) / H])
+  if (box[2] - box[0] < 0.002 || box[3] - box[1] < 0.002) throw new Error(`"${l.name}" lies outside the picture`)
+  const part = around(box, 0.4, W, H), { width: w, height: h } = part
+  const own = crop(now, W, part), under = crop(scene, W, part), solid = isOpaque(own)
+  const at = [box[1] * H - part.top, box[0] * W - part.left, box[3] * H - part.top, box[2] * W - part.left].map((v, i) => Math.round((Math.max(0, Math.min(i % 2 ? w : h, v)) / (i % 2 ? w : h)) * 1000))
+  const name = l.name.toLowerCase(), sent = await framed({ rgba: own, width: w, height: h })
+  const ask = `The ${name} at [${at.join(', ')}] ([top, left, bottom, right] in thousandths) was put into this photograph by hand, like a cut-out. Make it part of the scene: the very same ${name}, at the same place and size, resting on what is under it, with contact and a shadow, lit like the scene, its edges natural. What stands in front of it covers it. Everything else stays exactly as it is: the same frame, position, sharpness, light and grain.`
+  const r = await callGemini({ prompt: ask, sourceImages: [sent.image], aspectRatio: sent.ratio, imageSize: sent.size, ...(solid ? {} : { background: 'transparent' as const }) })
+  const made = await sent.back(r.outputs), its = Buffer.alloc(w * h)
+  for (let y = Math.max(0, p.top - part.top); y < Math.min(h, p.top - part.top + p.height); y++) for (let x = Math.max(0, p.left - part.left); x < Math.min(w, p.left - part.left + p.width); x++) its[y * w + x] = p.rgba[((y + part.top - p.top) * p.width + x + part.left - p.left) * 4 + 3]
+  const [mask, moved] = await Promise.all([belonging(under, made, its, w, h), changed(own, made, w, h)]), out = Buffer.alloc(w * h * 4)
+  // its edge takes on the tone of the scene around it (the model's is a shade off)
+  let tone: Float32Array | null = null
+  if (solid) {
+    const region = new Uint8Array(w * h), strip = (b: Buffer) => { const t = Buffer.allocUnsafe(w * h * 3); for (let i = 0, k = 0; i < b.length; i += 4) { t[k++] = b[i]; t[k++] = b[i + 1]; t[k++] = b[i + 2] } return t }
+    let n = 0
+    for (let i = 0; i < region.length; i++) if (mask[i] > 8) { region[i] = 1; n++ }
+    if (n && n < region.length * 0.9) tone = membraneCorrection(strip(under), w, { left: 0, top: 0, width: w, height: h }, strip(made), region)
+  }
+  let any = false
+  for (let i = 0; i < mask.length; i++) {
+    // all of the layer that the model left as it was stays too, also where it looks like what is behind it
+    const m = Math.max(mask[i], (its[i] * (255 - moved[i])) / 255)
+    if (m < 1) continue
+    any = true
+    const o = i * 4, k = moved[i] / 255
+    // where the model left it, the layer's own pixels
+    for (let c = 0; c < 3; c++) out[o + c] = Math.max(0, Math.min(255, Math.round((made[o + c] + (tone ? tone[i * 3 + c] : 0)) * k + own[o + c] * (1 - k))))
+    out[o + 3] = Math.round(m)
+  }
+  if (!any) throw new Error('Nano Banana 3 gave the picture back unchanged. Try again.')
+  const next = await store(doc, { ...l, kind: undefined, opacity: undefined, blend: undefined }, { rgba: out, left: part.left, top: part.top, width: w, height: h })
+  await save(doc, doc.layers.map((x) => (x.id === l.id ? next : x)), `Fitted in: ${l.name}`, { sent: ask })
+  return [l.id!]
 }
 
 /** A new thing in the scene, on a layer of its own. */

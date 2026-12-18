@@ -208,7 +208,7 @@ const TAB_COLORS: Record<AdvancedTab, string> = {
 const TAB_HELP: Record<AdvancedTab, string> = {
   view: 'Full-size preview. Click any image in the library on the left to view it.',
   generate: 'Create images from scratch using presets. No source image needed — describe what you want and Nano Banana generates it.',
-  edit: 'Click a picture in the library: it opens in the editor, with its layers, its history and the tools.',
+  edit: 'Click a picture in the library to edit it.',
   'camera-raw': 'Click a photo in the library to open it in Camera Raw. Save writes a new photo next to the original (name-cr) and keeps the settings, so you can open it again and change them.',
   compose: 'Pick a scene image, then add subjects to place into it. Choose a preset to define the composition style. The prompt updates live as you select.',
   layout: 'Arrange multiple images into a grid layout. Pick a preset, then click images to fill the grid slots. The bento preview updates in real-time.',
@@ -483,9 +483,19 @@ export function AdvancedMode({
   // Edit (18 Dec 2026): the picture open in the editor, or null
   const isEditMode = activeTab === 'edit'
   const [editing, setEditing] = useState<string | null>(initialTab === 'edit' && initialImage ? initialImage.filename : null)
-  const refreshLibrary = useCallback(() => { void onSourceImagesRefresh?.() }, [onSourceImagesRefresh])
+  // EDIT in its cards (Ralph, 18 Dec 2026): the layers stand in the library's card, the picture in the middle one over
+  // the tab bar; the library comes back with one click, and the chat can step aside for a larger picture.
+  const [layersSlot, setLayersSlot] = useState<HTMLElement | null>(null)
+  const [editList, setEditList] = useState<'layers' | 'assets'>('layers')
+  const [editWide, setEditWide] = useState(false)
+  useEffect(() => { setEditWide(localStorage.getItem('oskar.edit.wide') === '1') }, [])
+  const [editTurn, setEditTurn] = useState(0)
+  const openInEditor = useCallback((f: string) => { setEditing(f); setEditTurn((n) => n + 1); setEditList('layers') }, [])
   // the picture the editor was closed on: picked once the library lists it
   const [selectWhenListed, setSelectWhenListed] = useState<string | null>(null)
+  /** The editor saved: the library lists the picture as it is now, and it stays the one that is picked. */
+  const editorChanged = useCallback((now: string) => { setSelectWhenListed(now); void onSourceImagesRefresh?.() }, [onSourceImagesRefresh])
+  const toggleEditWide = useCallback(() => setEditWide((v) => { localStorage.setItem('oskar.edit.wide', v ? '0' : '1'); return !v }), [])
   useEffect(() => {
     if (!selectWhenListed) return
     const img = sourceImages.find((x) => x.filename === selectWhenListed)
@@ -565,7 +575,7 @@ export function AdvancedMode({
       // --- Edit: the click opens the picture in the editor (a video only gets selected). ---
       if (activeTab === 'edit') {
         patchCurrentTab({ selectedImage: img })
-        if (EDITABLE.test(img.filename)) setEditing(img.filename)
+        if (EDITABLE.test(img.filename)) openInEditor(img.filename)
         return
       }
 
@@ -876,7 +886,7 @@ export function AdvancedMode({
       const img = perTabState[activeTab]?.selectedImage || perTabState.edit.selectedImage
       if (img) {
         patchTab('edit', { selectedImage: img })
-        if (EDITABLE.test(img.filename)) setEditing(img.filename)
+        if (EDITABLE.test(img.filename)) openInEditor(img.filename)
       }
     }
     // The picture picked where you were comes along (Ralph, 18 Dec 2026: "when I'm in EDIT, it doesn't select the
@@ -1679,6 +1689,7 @@ export function AdvancedMode({
   // The Camera Raw tab lays out like View (the preview fills the canvas, no presets / prompt below);
   // unlike View it keeps its help line.
   const fillsCanvas = isViewMode || isCameraRawMode || isEditMode
+  const inEditor = isEditMode && !!editing && !!sessionId, editorWide = inEditor && editWide
   // 2026-04-17: Brand tab now rides the normal Zone 1/2/3/4 layout like every
   // other tab. The old BrandingPanel special case was removed — Brand is just
   // a preset category defined in lib/image-presets.ts (BRAND_PRESETS).
@@ -1712,14 +1723,15 @@ export function AdvancedMode({
       <div
         className="bento-card"
         style={{
-          gridColumn: `span ${effectiveExpanded ? 2 : 4}`,
+          gridColumn: `span ${editorWide ? 3 : effectiveExpanded ? 2 : inEditor ? 3 : 4}`,
           gridRow: fillsCanvas ? '1' : '1 / 3',
           overflow: 'hidden',
           display: 'flex',
           minHeight: 0,
         }}
       >
-        <AssetGrid
+        {inEditor && editList === 'layers' ? <div ref={setLayersSlot} style={{ flex: 1, display: 'flex', minWidth: 0, minHeight: 0 }} /> : <AssetGrid
+          headerRight={inEditor ? <button onClick={() => setEditList('layers')} title="The layers of the picture" style={{ height: 28, padding: '0 10px', borderRadius: 6, border: '1px solid var(--border-card)', background: 'var(--bg-card)', color: 'var(--text-muted)', fontFamily: 'inherit', fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', cursor: 'pointer' }}>Layers</button> : undefined}
           sourceImages={sourceImages}
           selectedImageId={currentState.selectedImage?.id ?? null}
           onSelect={handleSelectImage}
@@ -1727,7 +1739,7 @@ export function AdvancedMode({
           onDelete={handleDeleteImage}
           onReplaceAll={handleReplaceAll}
           onUpload={onUpload}
-        />
+        />}
       </div>
 
       {/* ZONE 2 BENTO CARD: Canvas preview + tab bar (bar at BOTTOM per Ralph 2026-04-18).
@@ -1740,7 +1752,7 @@ export function AdvancedMode({
       <div
         className="bento-card"
         style={{
-          gridColumn: effectiveExpanded ? '3 / span 4' : '5 / span 6',
+          gridColumn: editorWide ? '4 / span 9' : effectiveExpanded ? '3 / span 4' : inEditor ? '4 / span 7' : '5 / span 6',
           gridRow: '1',
           overflow: 'hidden',
           display: 'grid',
@@ -1909,7 +1921,7 @@ export function AdvancedMode({
         {/* Canvas body — explicit gridRow: 1 (above the tab-bar footer). */}
         <div style={{ position: 'relative', overflow: 'hidden', minHeight: 0, gridRow: 1 }}>
           {/* Help text — floats on image, no background */}
-          {!isViewMode && (
+          {!isViewMode && !inEditor && (
                 <div
                   style={{
                     position: 'absolute',
@@ -2019,6 +2031,19 @@ export function AdvancedMode({
                   )
                   : null
 
+                if (inEditor) return (
+                  <PictureEditor
+                    key={editTurn}
+                    sessionId={sessionId!}
+                    filename={editing!}
+                    pictures={sourceImages.filter((x) => /\.(jpe?g|png|webp|avif|gif|svg)$/i.test(x.filename)).map((x) => x.filename)}
+                    panel={editList === 'layers' ? layersSlot : null}
+                    onChanged={editorChanged}
+                    onAssets={() => setEditList('assets')}
+                    wide={editWide}
+                    onWide={toggleEditWide}
+                  />
+                )
                 return (
                   <CanvasPreview
                     selectedImage={currentState.selectedImage}
@@ -2041,7 +2066,7 @@ export function AdvancedMode({
                     onArtifactUpdated={() => {
                       void onSourceImagesRefresh?.()
                     }}
-                    onOpenLayers={(img) => { patchTab('edit', { selectedImage: img }); setActiveTab('edit'); setEditing(img.filename) }}
+                    onOpenLayers={(img) => { patchTab('edit', { selectedImage: img }); setActiveTab('edit'); openInEditor(img.filename) }}
                   />
                 )
               })()}
@@ -2186,17 +2211,6 @@ export function AdvancedMode({
         />
       )}
 
-      {/* EDIT (Ralph 2026-12-18) — the picture editor over the whole window, after Google Flow's. */}
-      {isEditMode && editing && sessionId && (
-        <PictureEditor
-          sessionId={sessionId}
-          filename={editing}
-          pictures={sourceImages.filter((x) => /\.(jpe?g|png|webp|avif|gif|svg)$/i.test(x.filename)).map((x) => x.filename)}
-          onChanged={refreshLibrary}
-          onClose={(now) => { setEditing(null); setSelectWhenListed(now) }}
-        />
-      )}
-
       {/* VIDEO WORKSHOPS (2026-10-23) — replace Z3+Z4 on the two video tabs,
           same footprint as the Img Ops workshop: slots and settings left,
           the one video prompt right (video-mode/VideoWorkshop.tsx). Both stay
@@ -2247,7 +2261,7 @@ export function AdvancedMode({
           gridColumn: effectiveExpanded ? '7 / span 6' : '11 / span 2',
           gridRow: fillsCanvas ? '1' : '1 / 3',
           overflow: 'hidden',
-          display: 'flex',
+          display: editorWide ? 'none' : 'flex',
           minHeight: 0,
         }}
       >

@@ -36,9 +36,11 @@ export interface AssetGridProps {
    *  the BRIEF/STUDIO AssetsPanel. Receives the chosen File; parent adds it
    *  to sourceImages + IMAGES.md the same way upload-from-Studio does. */
   onUpload?: (file: File) => void
+  /** Beside the count: EDIT's way back to the layers. */
+  headerRight?: React.ReactNode
 }
 
-function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap = {}, onDelete, onReplaceAll, onUpload }: AssetGridProps) {
+function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap = {}, onDelete, onReplaceAll, onUpload, headerRight }: AssetGridProps) {
   const cleanName = (filename: string) => filename.replace(/^\d+-/, '')
   // a layered picture's flat file is rewritten in place when a layer changes: its tile asks again when the state changes
   const layerStamp = (ls: LayerState[]) => { let h = 5381; for (const c of JSON.stringify(ls)) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return h.toString(36) }
@@ -152,6 +154,7 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
           </svg>
           Assets
         </span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <span
           style={{
             fontSize: 10,
@@ -164,6 +167,8 @@ function AssetGridImpl({ sourceImages, selectedImageId, onSelect, roleBadgeMap =
           }}
         >
           {filteredImages.length}{filteredImages.length !== sourceImages.length ? ` / ${sourceImages.length}` : ''} items
+        </span>
+        {headerRight}
         </span>
       </div>
 

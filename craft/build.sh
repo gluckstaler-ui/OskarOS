@@ -114,6 +114,25 @@ build_image_gpu() {
   rm -rf "$out.new" && cp -R "$stage" "$out.new" && rm -rf "$out" && mv "$out.new" "$out"
   echo "image-gpu $(cat "$out/VERSION"): $(wc -c < "$out/craft_image_gpu_bg.wasm") bytes, Brotli $(wc -c < "$out/craft_image_gpu_bg.wasm.br") → public/__craft_image_gpu__/"
 }
+# The editor's selections: PhotoCraft's Object Selection and Quick Selection (craft/image-select), in a worker. Its
+# five files are written over the ones before; nothing is cleared first.
+build_image_select() {
+  local stage="$PWD/image-select/target/out" out="$PWD/../public/__craft_image_select__"
+  local wasm="image-select/target/wasm32-unknown-unknown/release/craft_image_select.wasm"
+  [ -d .upstream/photocraft ] || checkout photocraft "$PHOTOCRAFT_PIN"
+  (cd image-select && cargo build --release --lib --target wasm32-unknown-unknown)
+  mkdir -p "$stage" "$out"
+  wasm-bindgen --target web --no-typescript --out-dir "$stage" "$wasm"
+  wasm-opt -O3 --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext \
+    --enable-reference-types --enable-multivalue --enable-simd "$stage/craft_image_select_bg.wasm" -o "$stage/opt.wasm"
+  mv "$stage/opt.wasm" "$stage/craft_image_select_bg.wasm"
+  cp image-select/web/worker.js "$stage/"
+  local f
+  for f in craft_image_select_bg.wasm craft_image_select.js worker.js; do node ../ops/brotli.cjs "$stage/$f"; cp "$stage/$f" "$stage/$f.br" "$out/"; done
+  cp figcraft-web/htaccess "$out/.htaccess"
+  cat image-select/web/worker.js image-select/src/lib.rs image-select/Cargo.lock | sha1 | cut -c1-7 > "$out/VERSION"
+  echo "image-select $(cat "$out/VERSION"): $(wc -c < "$out/craft_image_select_bg.wasm") bytes, Brotli $(wc -c < "$out/craft_image_select_bg.wasm.br") → public/__craft_image_select__/"
+}
 check_bindgen_image() {
   local want have
   want=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' image/Cargo.lock)
@@ -126,5 +145,6 @@ case "${1:-design}" in
   editor) build_editor ;;
   image) build_image ;;
   image-gpu) build_image_gpu ;;
-  *) echo "usage: craft/build.sh design|editor|image|image-gpu" >&2; exit 2 ;;
+  image-select) build_image_select ;;
+  *) echo "usage: craft/build.sh design|editor|image|image-gpu|image-select" >&2; exit 2 ;;
 esac

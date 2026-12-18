@@ -177,7 +177,7 @@ async function postGenerateContent(body: any, model: string = IMAGE_MODEL): Prom
         imageGate.refused = response.status === 429 ? (imageGate.refused || 0) + 1 : 0
         imageGate.priority = priority
       }
-      if (priority && response.ok) console.log(`[gemini] ${model} answered on the priority lane (1.8x the price), ${Math.round((Date.now() - t0) / 1000)} s after the first try`)
+      if (priority && response.ok) console.log(`[gemini] ${model} answered, asked on the priority lane, ${Math.round((Date.now() - t0) / 1000)} s after the first try (billed as the "lane" line says)`)
       if (response.status !== 429 || Date.now() - t0 + wait > VERTEX_BUSY_BUDGET_MS) return response
       console.warn(`[gemini] ${model} busy (429, attempt ${attempt}${priority ? ', priority lane' : ''}), waiting ${(wait / 1000).toFixed(1)} s...`)
       await new Promise(r => setTimeout(r, wait))
