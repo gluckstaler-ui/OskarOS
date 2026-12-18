@@ -11,11 +11,11 @@ import type { LayersAction, LayersResult } from '@/lib/layers'
 
 export type Box = [number, number, number, number]
 export interface Thing { label: string; box: Box; kind?: 'part' | 'area' }
-export interface Work { label: string; since: number; tries: number }
+export interface Work { label: string; since: number; tries: number; priority?: boolean }
 
 const ROUTE = '/api/mcp/image-ops'
 /** One action on the server. `long`: as a job there, asked for every two seconds (the model may take minutes). */
-const call = async (sessionId: string, filename: string, params: LayersAction, long?: (refused: number) => void): Promise<LayersResult> => {
+const call = async (sessionId: string, filename: string, params: LayersAction, long?: (refused: number, priority: boolean) => void): Promise<LayersResult> => {
   const r = await fetch(ROUTE, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId, filename, operation: 'layers', params, ...(long ? { job: true } : {}) }),
   })
@@ -29,7 +29,7 @@ const call = async (sessionId: string, filename: string, params: LayersAction, l
     if (!a?.ok || !b) { if (++lost > 30) throw new Error('The server does not answer.'); j = { job: id }; continue }
     lost = 0
     if (b.done) j = b
-    else { long?.(b.refused || 0); j = { job: id } }
+    else { long?.(b.refused || 0, !!b.priority); j = { job: id } }
   }
   if (!j.ok) throw new Error(j.error || 'Nothing came back')
   return j.layers
@@ -100,7 +100,7 @@ export function usePicture(sessionId: string, filename: string, onChanged: (pict
     flush()
     setWork({ label, since: Date.now(), tries: 0 }); setError(null)
     try {
-      const r = await inTurn(() => call(sessionId, picture.current, a, QUICK.has(a.action) ? undefined : (tries) => setWork((w) => (w ? { ...w, tries } : w))))
+      const r = await inTurn(() => call(sessionId, picture.current, a, QUICK.has(a.action) ? undefined : (tries, priority) => setWork((w) => (w ? { ...w, tries, priority } : w))))
       take(r)
       onChanged(r.picture)
       return r

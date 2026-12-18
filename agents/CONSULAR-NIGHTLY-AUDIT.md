@@ -169,8 +169,9 @@ Write today's deck into `db/flight-deck.json`, by the rules in `agents/CONSULAR-
 ## 6. Images, skills, the agents' tools
 
 **Nano Banana 3** (`lib/gemini.ts`, since 17 Dec 2026). No paid test call: read what the day did.
-- `logs/server.log` since your last line: `stayed busy` (Google's 429s waited out for 90 s; an agent's job then tries
-  again for up to ten minutes) and `making it with`
+- `logs/server.log` since your last line: `stayed busy` (Google's 429s waited out for 3 minutes; an agent's job then tries
+  again for up to ten minutes), `lane ON_DEMAND_PRIORITY` (after 30 s of refusals, at 1.8 times the price: name the
+  day's number beside all `lane` lines; one that came without 30 s of `busy` lines before it is a fault) and `making it with`
   (a plain picture fell back to `gemini-nano-banana-2.1`). A few in a day is Google; every picture of the day is a
   fault of ours or a model that moved: a 404 on `gemini-nano-banana-3` means the model id changed — find the new id
   (Vertex's model list for the project), set `IMAGE_MODEL`, test one picture, commit.

@@ -459,7 +459,7 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
           {work ? (
             <div className="pe-work" role="status">
               <span className="pe-spin" /><b>{work.label}</b><span className="pe-dim">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
-              {work.tries > 2 && <span className="pe-dim">Google’s image model is full at the moment ({work.tries} refusals). Oskar asks again every few seconds.</span>}
+              {work.tries > 2 && <span className="pe-dim">Google’s image model is full at the moment ({work.tries} refusals). {work.priority ? 'Oskar is asking on the priority lane now.' : 'Oskar asks again every few seconds.'}</span>}
             </div>
           ) : tool === 'select' || tool === 'style' ? (
             <>

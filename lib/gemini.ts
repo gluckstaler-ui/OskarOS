@@ -25,16 +25,23 @@ const VERTEX_LOCATION = 'global'
 // takes 0.2 s and costs nothing), so a busy answer is asked again every 3–6 s for up to 3 minutes: waits of 15–30 s
 // between tries slept through the windows.
 const VERTEX_BUSY_BUDGET_MS = 180_000
+/** Nano Banana 3 refused for this long: the same picture is asked for on Google's priority lane (Priority PayGo), at
+ *  1.8 times the price ($0.09 instead of $0.05 for 2K, $0.20 instead of $0.11 for 4K). Ralph, 18 Dec 2026: yes, after
+ *  30 seconds of refusal. Every picture waits its own 30 s on the normal lane first. Only Nano Banana 3: the text model
+ *  and the fallback model stay on the normal lane. A refusal costs nothing on either lane. */
+const PRIORITY_AFTER_MS = 30_000
+const PRIORITY_LANE = { 'X-Vertex-AI-LLM-Shared-Request-Type': 'priority' }
 const IMAGE_CALLS_AT_ONCE = 2
 /** The model a plain picture is made with when Nano Banana 3 stays busy: the one Oskar used before (A, 17 Dec 2026).
  *  What only Nano Banana 3 does (clear background, layers, vector, upscale, a mask, 8K) never falls back. */
 export const FALLBACK_IMAGE_MODEL = process.env.OSKAR_IMAGE_FALLBACK_MODEL || 'gemini-nano-banana-2.1'
 
 /** Image calls in flight, across every route bundle of this server process. */
-const imageGate: { active: number; waiting: (() => void)[]; refused?: number } =
+const imageGate: { active: number; waiting: (() => void)[]; refused?: number; priority?: boolean } =
   ((globalThis as any).__oskarImageGate ??= { active: 0, waiting: [] })
-/** How often Google has answered "busy" in a row: the editor says so instead of only waiting. */
-export const refusedInARow = () => imageGate.refused || 0
+/** How often Google has answered "busy" in a row, and whether the priority lane is being asked: the editor says so
+ *  instead of only waiting. */
+export const imageBusy = () => ({ refused: imageGate.refused || 0, priority: !!imageGate.refused && !!imageGate.priority })
 async function inImageSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (imageGate.active < IMAGE_CALLS_AT_ONCE) imageGate.active++
   else await new Promise<void>((r) => imageGate.waiting.push(r)) // the slot is handed over, never re-counted
@@ -148,23 +155,31 @@ function toVertexBody(body: any): any {
 }
 
 /** POST a generateContent body to Vertex. Image calls wait for one of the two slots; a busy answer (429) is waited
- *  out for up to 90 s, and the last one is returned when it stays busy. */
+ *  out for up to 3 minutes, from 30 s on the priority lane (Nano Banana 3), and the last one is returned when it stays
+ *  busy. */
 async function postGenerateContent(body: any, model: string = IMAGE_MODEL): Promise<Response> {
   const modelsUrl = vertex()
   if (!modelsUrl) throw new Error(`Vertex key not found at ${VERTEX_KEY_FILE} (setup: docs/ops/vertex-setup.md)`)
   const payload = JSON.stringify(toVertexBody(body))
   const send = async () => {
     const t0 = Date.now()
+    let refusedSince = 0
     for (let attempt = 1; ; attempt++) {
+      const priority = model === IMAGE_MODEL && refusedSince > 0 && Date.now() - refusedSince >= PRIORITY_AFTER_MS
       const response = await fetch(`${modelsUrl}/${model}:generateContent`, {
         method: 'POST',
-        headers: await vertexHeaders(),
+        headers: { ...(await vertexHeaders()), ...(priority ? PRIORITY_LANE : {}) },
         body: payload,
       })
+      if (response.status === 429) refusedSince ||= Date.now()
       const wait = (attempt === 1 ? 2000 : 4500) * (0.7 + Math.random() * 0.6)
-      if (model !== TEXT_MODEL) imageGate.refused = response.status === 429 ? (imageGate.refused || 0) + 1 : 0
+      if (model !== TEXT_MODEL) {
+        imageGate.refused = response.status === 429 ? (imageGate.refused || 0) + 1 : 0
+        imageGate.priority = priority
+      }
+      if (priority && response.ok) console.log(`[gemini] ${model} answered on the priority lane (1.8x the price), ${Math.round((Date.now() - t0) / 1000)} s after the first try`)
       if (response.status !== 429 || Date.now() - t0 + wait > VERTEX_BUSY_BUDGET_MS) return response
-      console.warn(`[gemini] ${model} busy (429, attempt ${attempt}), waiting ${(wait / 1000).toFixed(1)} s...`)
+      console.warn(`[gemini] ${model} busy (429, attempt ${attempt}${priority ? ', priority lane' : ''}), waiting ${(wait / 1000).toFixed(1)} s...`)
       await new Promise(r => setTimeout(r, wait))
     }
   }
@@ -623,6 +638,8 @@ export async function callGemini(request: CallGeminiRequest): Promise<GeminiImag
     }
 
     const data = await response.json()
+    // what is billed: ON_DEMAND_PRIORITY at 1.8x; ON_DEMAND, also when Google had no room on the priority lane, at the normal price
+    console.log(`[Gemini ${label}] ${model}, lane ${data.usageMetadata?.trafficType || 'not named'}`)
     const candidate = data.candidates?.[0]
     const answer = answerParts(data)
 

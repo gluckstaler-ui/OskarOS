@@ -5,7 +5,7 @@
  * IMAGES.md entry.
  */
 
-import { refusedInARow } from '@/lib/gemini'
+import { imageBusy } from '@/lib/gemini'
 import { NextResponse } from 'next/server'
 import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
 import { join } from 'path'
@@ -47,10 +47,10 @@ const jobs: Map<string, Job> = ((globalThis as any).__oskarImageJobs ??= new Map
 
 export async function GET(request: Request) {
   const id = new URL(request.url).searchParams.get('job')
-  if (!id) return NextResponse.json({ refused: refusedInARow() })
+  if (!id) return NextResponse.json(imageBusy())
   const job = jobs.get(id)
   if (!job) return NextResponse.json({ error: 'This step is gone: the server was restarted. The picture is as it was before it.' }, { status: 404 })
-  return job.done ? NextResponse.json({ done: true, ...(job.done.body as object) }, { status: 200 }) : NextResponse.json({ done: false, refused: refusedInARow() })
+  return job.done ? NextResponse.json({ done: true, ...(job.done.body as object) }, { status: 200 }) : NextResponse.json({ done: false, ...imageBusy() })
 }
 
 export async function POST(request: Request) {
