@@ -33,5 +33,11 @@ export const placesOf = (a: { action: string; edits?: EditStep[]; prompt?: strin
 /** Everything these changes may touch. */
 export const touched = (edits: EditStep[]): Box[] => edits.flatMap(places)
 
+/** Is it the same thing, found twice? By what it is called and where it lies: an outline can be shorter than the box it was
+ *  found in (a foot under the table), so they have to cover each other for the most part, not to the corner. */
+export const alike = (a: { label: string; box: Box }, b: { label: string; box: Box }): boolean => {
+  const size = (x: Box) => Math.max(0, x[2] - x[0]) * Math.max(0, x[3] - x[1]), both = size([Math.max(a.box[0], b.box[0]), Math.max(a.box[1], b.box[1]), Math.min(a.box[2], b.box[2]), Math.min(a.box[3], b.box[3])])
+  return a.label.toLowerCase() === b.label.toLowerCase() && both > 0.5 * (size(a.box) + size(b.box) - both)
+}
 /** Do two lots of places touch? */
 export const meet = (a: Box[], b: Box[]) => a.some((p) => b.some((q) => p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]))

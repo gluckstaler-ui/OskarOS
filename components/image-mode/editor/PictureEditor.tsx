@@ -18,6 +18,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { alike } from '@/lib/layer-places'
 import { Feather, type FeatherName } from '@/components/Feather'
 import { VersionSidebar } from '@/components/advanced/CanvasPreview'
 import { EDITOR_STYLES } from '@/lib/image-presets'
@@ -167,7 +168,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   useEffect(() => { document.documentElement.style.setProperty('--pe-u', u.toFixed(3)) }, [u])
   const PAD = roomIn(stage.w, stage.h, u), room = { w: Math.max(80, stage.w - PAD.left - PAD.right), h: Math.max(80, stage.h - PAD.top - PAD.bottom) }, mid = { x: PAD.left + room.w / 2, y: PAD.top + room.h / 2 }
   const span = tool === 'frame' && frame ? { w: Math.max(W, frame.width) * 1.2, h: Math.max(H, frame.height) * 1.2 } : { w: W, h: H }
-  const fit = W && stage.w ? Math.min((room.w * stage.dpr) / span.w, (room.h * stage.dpr) / span.h, stage.dpr) : 1
+  const fit = W && stage.w ? Math.min((room.w * stage.dpr) / span.w, (room.h * stage.dpr) / span.h, stage.dpr * 3) : 1
   const zoom = view.zoom ?? fit, z = zoom / stage.dpr
   const cx = view.zoom === null ? W / 2 : view.cx, cy = view.zoom === null ? H / 2 : view.cy, ox = mid.x - cx * z, oy = mid.y - cy * z
   const toPicture = (e: { clientX: number; clientY: number }): Point => { const r = stageRef.current!.getBoundingClientRect(); return { x: (e.clientX - r.left - ox) / z, y: (e.clientY - r.top - oy) / z } }
@@ -223,7 +224,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   useEffect(() => { if (insideLayer) look(insideLayer) }, [insideLayer?.file, inside, look]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** What is in a layer and not lifted out of it yet. */
-  const inPhoto = (l: LayerState | null) => { const k = pic.thingsOf(l), up = l ? layers.filter((x) => x.hole?.in === l.id) : []; return up.length ? { ...k, things: k.things.filter((t) => !up.some((x) => { const b = box01(x.hole!); return x.name.toLowerCase() === t.label.toLowerCase() && b.every((v, i) => Math.abs(v - t.box[i]) < 0.03) })) } : k }
+  const inPhoto = (l: LayerState | null) => { const k = pic.thingsOf(l), up = l ? layers.filter((x) => x.hole?.in === l.id) : []; return up.length ? { ...k, things: k.things.filter((t) => !up.some((x) => alike({ label: x.name, box: box01(x.hole!) }, t))) } : k }
   const thingsAt = (l: LayerState, p: Point): Thing[] => {
     const x = p.x / W, y = p.y / H, size = (t: Thing) => (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]), rank = (t: Thing) => (t.kind === 'part' ? 1 : t.kind === 'area' ? 2 : 0)
     return inPhoto(l).things.filter((t) => x >= t.box[0] && x <= t.box[2] && y >= t.box[1] && y <= t.box[3] && (!t.lines || holds(t.lines, x, y))).sort((a, b) => rank(a) - rank(b) || size(a) - size(b))
@@ -319,8 +320,8 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   // (kept by what and where it is: the file below gets a new name whenever something behind a layer has been painted)
   type Mark = { label: string; box: Box }
   const [marks, setMarks] = useState<Mark[]>([])
-  const same = (a: Mark, b: Mark) => a.label === b.label && a.box.every((v, i) => Math.abs(v - b.box[i]) < 0.03), isMarked = (t: Mark) => marks.some((m) => same(m, t))
-  const mark = (ts: Mark[], on: boolean) => setMarks((m) => [...m.filter((x) => !ts.some((t) => same(x, t))), ...(on ? ts.map(({ label, box }) => ({ label, box })) : [])])
+  const isMarked = (t: Mark) => marks.some((m) => alike(m, t))
+  const mark = (ts: Mark[], on: boolean) => setMarks((m) => [...m.filter((x) => !ts.some((t) => alike(x, t))), ...(on ? ts.map(({ label, box }) => ({ label, box })) : [])])
   const makeLayers = (l: LayerState) => {
     const t = inPhoto(l).things.filter(isMarked)
     if (!t.length) return

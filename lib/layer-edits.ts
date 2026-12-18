@@ -18,7 +18,7 @@ import { editInPlace, findAlpha, membraneCorrection, nearestRatio } from './nb3-
 import { defringeImage } from './craft/psd-pack'
 import { askJson, flat, isOpaque, onNow, pixelsOf, save, store, within, type Doc, type Pixels } from './layers'
 import { resolveInside } from './session-paths'
-import { clampBox, places, type Box, type EditStep } from './layer-places'
+import { alike, clampBox, places, type Box, type EditStep } from './layer-places'
 import type { LayerState } from './types'
 
 export type { Box, EditStep } from './layer-places'
@@ -131,9 +131,6 @@ async function handOn(doc: Doc, was: { key: string } | null, next: LayerState, o
   found.set(look.key, Promise.resolve({ things }))
   await look.keep({ things })
 }
-/** The same place, as the browser sends it back. */
-const sameBox = (a: Box, b: Box, by = 0.03) => a.every((v, i) => Math.abs(v - b[i]) < by)
-
 /** Asked again beside the first asking when that takes too long: whichever answers first counts. (One and the same asking
  *  to the text model took 9 s and 84 s, 18 Dec 2026.) */
 async function hurried<T>(ask: () => Promise<T>, after: number): Promise<T> {
@@ -380,7 +377,7 @@ export async function change(doc: Doc, layer: LayerState | undefined, a: { edits
       const own = (b: Box): Box => [(b[0] * W - p.left) / p.width, (b[1] * H - p.top) / p.height, (b[2] * W - p.left) / p.width, (b[3] * H - p.top) / p.height]
       const there = (v: number, o: number, of: number, all: number) => (o + v * of) / all, toFrame = (t: Found): Found => ({ ...t, box: [there(t.box[0], p.left, p.width, W), there(t.box[1], p.top, p.height, H), there(t.box[2], p.left, p.width, W), there(t.box[3], p.top, p.height, H)], ...(t.line ? { line: t.line.map(([x, y]) => [there(x, p.left, p.width, W), there(y, p.top, p.height, H)] as [number, number]) } : {}) })
       await handOn(doc, known, next, (t) => {
-        const e = edits.find((x) => x.label === t.label && sameBox(own(x.box), t.box))
+        const e = edits.find((x) => x.label && alike({ label: x.label, box: own(x.box) }, t))
         if (!e) return toFrame(t)
         if (e.kind === 'remove') return null
         if (e.kind !== 'move' || !e.to) return e.kind === 'color' ? toFrame(t) : { ...toFrame(t), line: undefined }
@@ -698,7 +695,7 @@ async function takeOut(doc: Doc, l: LayerState, p: Pixels, things: Thing[], note
   let keep = solid
   if (!solid) { let had = 0, has = 0; for (let k = 3; k < rest.length; k += 4) { if (p.rgba[k] > 40) had++; if (rest[k] > 40) has++ } keep = has > had * 0.03 }
   const ground = keep ? await store(doc, { id: l.id!, name: l.name, locked: l.locked }, { ...p, rgba: rest }) : null, all = ground ? [ground, ...made] : made
-  if (ground) await handOn(doc, was, ground, (t) => (order.some((g) => g.thing.label === t.label && sameBox(g.thing.box, t.box)) ? null : t))
+  if (ground) await handOn(doc, was, ground, (t) => (order.some((g) => alike(g.thing, t)) ? null : t))
   await save(doc, inPlace(doc, l, all, gid), clip(`${note}: ${made.map((m) => m.name).reverse().join(', ')}`, 80))
   return made.map((m) => m.id!)
 }
@@ -720,7 +717,7 @@ async function liftNow(doc: Doc, l: LayerState, things: { label: string; box: Bo
     const mask = await sharp(masks.subarray(from, from + t.bytes)).ensureAlpha().extractChannel(3).resize(at.width, at.height, { fit: 'fill' }).raw().toBuffer(), rgba = crop(p.rgba, p.width, at)
     for (let k = 0; k < mask.length; k++) rgba[k * 4 + 3] = Math.round((rgba[k * 4 + 3] * mask[k]) / 255)
     const name = clip(t.label.replace(/^./, (c) => c.toUpperCase()), 40), place = { left: p.left + at.left, top: p.top + at.top, width: at.width, height: at.height }
-    const raw = await store(doc, { id: id(), name, ...(t.graphic || flatOnes.some((g) => sameBox(g.box, t.box)) ? { graphic: true } : {}) }, { rgba, ...place })
+    const raw = await store(doc, { id: id(), name, ...(t.graphic || flatOnes.some((g) => alike(g, t)) ? { graphic: true } : {}) }, { rgba, ...place })
     // the first cut-out stays as it was, for `heal`; the layer's own edge pixels lose what was behind them
     const own = await store(doc, raw, { rgba, ...place })
     await defringeImage(join(doc.dir, own.file), join(doc.dir, own.file), { mode: 'decontaminate', radius: 3, amount: 0.85 }).catch(() => {})
@@ -729,7 +726,7 @@ async function liftNow(doc: Doc, l: LayerState, things: { label: string; box: Bo
   }
   // the same file below, but these are on layers now
   const look = await lookInto(doc, l), known = await (found.get(look.key) || look.read())
-  if (known) { const k = { things: known.things.filter((t) => !gone.some((g) => g.label === t.label && sameBox(g.box, t.box))) }; found.set(look.key, Promise.resolve(k)); await look.keep(k) }
+  if (known) { const k = { things: known.things.filter((t) => !gone.some((g) => alike(g, t))) }; found.set(look.key, Promise.resolve(k)); await look.keep(k) }
   // what matters most was found first and lies in front
   await save(doc, inPlace(doc, l, [l, ...[...made].reverse()], gid), clip(`${listed(made.map((m) => m.name))} on ${made.length > 1 ? 'layers' : 'a layer'}`, 80))
   return made.map((m) => m.id!)
@@ -785,7 +782,7 @@ export async function cut(doc: Doc, l: LayerState, subject: string, box?: Box): 
   const b = box && clampBox([(box[0] * doc.W - p.left) / p.width, (box[1] * doc.H - p.top) / p.height, (box[2] * doc.W - p.left) / p.width, (box[3] * doc.H - p.top) / p.height])
   const t = b ? { label: name, box: b } : (await locate(p, name))[0]
   if (!t) throw new Error(`"${subject.trim()}" was not found in "${l.name}"`)
-  return takeOut(doc, l, p, [{ ...t, label: name, graphic: (await graphicsIn(doc, l)).some((g) => sameBox(g.box, t.box)) }], 'Cut out')
+  return takeOut(doc, l, p, [{ ...t, label: name, graphic: (await graphicsIn(doc, l)).some((g) => alike({ ...g, label: name }, { label: name, box: t.box })) }], 'Cut out')
 }
 
 /**

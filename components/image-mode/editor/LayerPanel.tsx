@@ -133,7 +133,9 @@ export function LayerPanel(p: LayerPanelProps) {
     window.addEventListener('pointerup', end)
   }
 
-  const photo = p.photo, found = photo?.look.things.filter((t) => t.kind !== 'part' || !photo.ground) || [], things = [...found.filter((t) => t.kind !== 'area'), ...found.filter((t) => t.kind === 'area')], free = things.filter((t) => !p.busy(t.name)), wanted = free.filter((t) => p.marked(t))
+  const photo = p.photo, few = (photo?.look.things.filter((t) => !t.kind).length || 0) <= 4,
+    // the ground itself is a layer already; parts only where there is little else, or in a layer that was opened
+    found = photo?.look.things.filter((t) => (t.kind !== 'part' || !photo.ground || few) && !(t.kind === 'area' && t.label.toLowerCase() === photo.of.name.toLowerCase())) || [], things = [...found.filter((t) => t.kind !== 'area'), ...found.filter((t) => t.kind === 'area')], free = things.filter((t) => !p.busy(t.name)), wanted = free.filter((t) => p.marked(t))
   const n = layers.filter((l) => l.kind !== 'group').length
   useEffect(() => { if (p.heldThing) list.current?.querySelector(`[data-thing="${CSS.escape(p.heldThing)}"]`)?.scrollIntoView({ block: 'nearest' }) }, [p.heldThing])
   const card = (t: Thing, of: LayerState) => {
@@ -211,7 +213,7 @@ export function LayerPanel(p: LayerPanelProps) {
             <header><span>{photo.ground ? 'In the photo' : `In ${photo.of.name}`} <i>· not on a layer yet</i></span>{photo.look.looking && <span className="pe-spin" />}{!photo.ground && <button className="pe-link" onClick={p.leave}>Close</button>}</header>
             {things.length > 0 && (
               <div className="pe-make">
-                <button className="pe-btn photo" disabled={!wanted.length} data-testid="pe-make" onClick={() => p.makeLayers(photo.of)}><Feather name="layers" size={14} />{wanted.length ? `Make ${wanted.length} ${wanted.length === 1 ? 'layer' : 'layers'}` : 'Mark what should become a layer'}</button>
+                <button className="pe-btn photo" disabled={!wanted.length} data-testid="pe-make" onClick={() => p.makeLayers(photo.of)}><Feather name="layers" size={14} />{wanted.length ? `Make ${wanted.length} ${wanted.length === 1 ? 'layer' : 'layers'}` : 'Mark what becomes a layer'}</button>
                 <button className="pe-btn" disabled={!free.length} onClick={() => p.mark(free, wanted.length < free.length)}>{wanted.length && wanted.length === free.length ? 'None' : 'All'}</button>
               </div>
             )}
