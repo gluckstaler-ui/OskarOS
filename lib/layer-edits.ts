@@ -219,28 +219,26 @@ async function softly(d: Buffer, sw: number, sh: number, w: number, h: number): 
 }
 
 /**
- * What of the model's answer belongs to a thing that was put into a scene: the thing itself, and the contact and shadow
- * that go out from it. The model redraws a little everywhere (rock, cloth: patches all over, 18 Dec 2026); what is not
- * connected with the thing, or far from it, stays the scene's.
+ * The shadow a thing throws on a scene, as how much darker the scene became (0–255): only what hangs together with the
+ * thing, read from soft versions of both, so the rock and cloth the model redrew a little are no shadow.
  */
-export async function belonging(scene: Buffer, made: Buffer, own: Buffer, w: number, h: number): Promise<Buffer> {
-  const k = Math.max(1, Math.round(Math.max(w, h) / 900)), sw = Math.max(1, Math.round(w / k)), sh = Math.max(1, Math.round(h / k)), n = sw * sh
-  const small = (x: Buffer) => sharp(x, { raw: { width: w, height: h, channels: 4 } }).resize(sw, sh, { fit: 'fill', kernel: 'cubic' }).raw().toBuffer()
-  const [a, b, mine] = await Promise.all([small(scene), small(made), sharp(own, { raw: { width: w, height: h, channels: 1 } }).resize(sw, sh, { fit: 'fill' }).extractChannel(0).raw().toBuffer()])
-  const diff = new Uint8Array(n), far = new Int32Array(n).fill(-1), next: number[] = []
+export async function shadowOf(scene: Buffer, made: Buffer, own: Buffer, w: number, h: number): Promise<Buffer> {
+  const k = Math.max(1, Math.round(Math.max(w, h) / 700)), sw = Math.max(1, Math.round(w / k)), sh = Math.max(1, Math.round(h / k)), n = sw * sh, raw = { width: w, height: h, channels: 4 as const }
+  const grey = (x: Buffer) => sharp(x, { raw }).removeAlpha().resize(sw, sh, { fit: 'fill' }).greyscale().extractChannel(0).raw().toBuffer(), one = { width: sw, height: sh, channels: 1 as const }
+  const [a, b, mine] = await Promise.all([grey(scene), grey(made), sharp(own, { raw: { width: w, height: h, channels: 1 } }).resize(sw, sh, { fit: 'fill' }).extractChannel(0).raw().toBuffer()])
+  // under the thing itself there is nothing to compare: it must not darken its surroundings in the soft versions
+  for (let i = 0; i < n; i++) if (mine[i] > 40) b[i] = a[i]
+  const soft = (x: Buffer) => sharp(x, { raw: one }).blur(Math.max(1.5, Math.max(sw, sh) * 0.006)).extractChannel(0).raw().toBuffer(), [p, q] = await Promise.all([soft(a), soft(b)])
+  const far = new Int32Array(n).fill(-1), next: number[] = [], d = Buffer.alloc(n), dark = new Float32Array(n), open: number[] = []
   let x0 = sw, x1 = 0, y0 = sh, y1 = 0
-  for (let i = 0; i < n; i++) {
-    const o = i * 4
-    diff[i] = Math.max(Math.abs(a[o] - b[o]), Math.abs(a[o + 1] - b[o + 1]), Math.abs(a[o + 2] - b[o + 2]), Math.abs(a[o + 3] - b[o + 3]))
-    if (mine[i] > 128) { far[i] = 0; next.push(i); const x = i % sw, y = (i / sw) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
-  }
-  const around4 = (i: number) => [i % sw ? i - 1 : -1, i % sw < sw - 1 ? i + 1 : -1, i - sw, i + sw].filter((j) => j >= 0 && j < n)
-  for (let q = 0; q < next.length; q++) for (const j of around4(next[q])) if (far[j] < 0) { far[j] = far[next[q]] + 1; next.push(j) }
-  const size = Math.max(1, x1 - x0, y1 - y0), close = size * 0.05, reach = size * 0.28, d = Buffer.alloc(n), open: number[] = []
-  // at the thing every change is its own; away from it only a clear one, and only as far as it hangs together with it
-  for (let i = 0; i < n; i++) if (far[i] >= 0 && far[i] <= close && diff[i] > 14) { d[i] = 255; open.push(i) }
-  while (open.length) for (const j of around4(open.pop()!)) if (!d[j] && far[j] <= reach && diff[j] > 30) { d[j] = 255; open.push(j) }
-  return softly(d, sw, sh, w, h)
+  for (let i = 0; i < n; i++) { dark[i] = 1 - (q[i] + 8) / (p[i] + 8); if (mine[i] > 128) { far[i] = 0; next.push(i); const x = i % sw, y = (i / sw) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y } }
+  const beside = (i: number) => [i % sw ? i - 1 : -1, i % sw < sw - 1 ? i + 1 : -1, i - sw, i + sw].filter((m) => m >= 0 && m < n)
+  for (let c = 0; c < next.length; c++) for (const m of beside(next[c])) if (far[m] < 0) { far[m] = far[next[c]] + 1; next.push(m) }
+  const size = Math.max(1, x1 - x0, y1 - y0), reach = size * 0.45, seen = new Uint8Array(n)
+  for (let i = 0; i < n; i++) if (far[i] === 0 || (far[i] > 0 && far[i] < size * 0.03)) { seen[i] = 1; open.push(i) }
+  while (open.length) for (const m of beside(open.pop()!)) if (!seen[m] && far[m] <= reach && dark[m] > 0.09) { seen[m] = 1; open.push(m) }
+  for (let i = 0; i < n; i++) if (seen[i]) d[i] = Math.round(255 * Math.max(0, Math.min(0.8, (dark[i] - 0.05) * 1.05)) * Math.min(1, Math.max(0, 1.4 - far[i] / reach)))
+  return sharp(await soft(d), { raw: one }).resize(w, h, { fit: 'fill', kernel: 'cubic' }).extractChannel(0).raw().toBuffer()
 }
 
 /** An outline as a mask of a part of the picture: white inside, a soft edge, grown by `by` pixels. */
@@ -695,47 +693,80 @@ export async function cut(doc: Doc, l: LayerState, subject: string, box?: Box): 
 }
 
 /**
+ * Where something stands in front of the thing, what is hidden is known only roughly (in steps of some pixels). There
+ * every pixel goes to what it looks like: the scene as it was (within a few pixels, the model never redraws a pot in
+ * exactly the same place), or the thing right beside it.
+ */
+export async function cleanAgainst(thing: Buffer, alpha: Buffer, g: Lifted, scene: Buffer, made: Buffer, w: number, h: number) {
+  const near = Math.max(6, Math.round(Math.max(g.at.width, g.at.height) * 0.014)), one = { raw: { width: w, height: h, channels: 1 as const } }, n = w * h, whole = Buffer.alloc(n), gone = Buffer.alloc(n)
+  for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const i = (y + g.at.top) * w + x + g.at.left, a = g.alpha[y * g.at.width + x]; whole[i] = a; if (a > 127 && alpha[i] < 128) gone[i] = 255 }
+  const band = await sharp(gone, one).blur(near).extractChannel(0).raw().toBuffer(), open = (i: number) => band[i] > 8 && band[i] < 235 && whole[i] > 8
+  const sure = (i: number) => whole[i] > 250 && band[i] <= 8, step = Math.max(1, Math.round(near / 8)), far = Math.max(1, Math.round(near * 0.8)), own = Buffer.alloc(n)
+  // outside the open part it is settled, so that smoothing has something to lean on
+  for (let i = 0; i < n; i++) if (band[i] <= 8) own[i] = 255
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * 4
+    if (!open(i)) continue
+    let before = 1e9
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const X = x + dx * step, Y = y + dy * step
+      if (X < 0 || Y < 0 || X >= w || Y >= h) continue
+      const q = (Y * w + X) * 4, d = Math.abs(made[o] - scene[q]) + Math.abs(made[o + 1] - scene[q + 1]) + Math.abs(made[o + 2] - scene[q + 2])
+      if (d < before) before = d
+    }
+    // the thing can have several colours there, a hand on a robe: the closest one counts
+    let now = 120
+    for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+      const X = x + dx * far, Y = y + dy * far
+      if (X < 0 || Y < 0 || X >= w || Y >= h || !sure(Y * w + X)) continue
+      const q = (Y * w + X) * 4, d = Math.abs(made[o] - made[q]) + Math.abs(made[o + 1] - made[q + 1]) + Math.abs(made[o + 2] - made[q + 2])
+      if (d < now) now = d
+    }
+    own[i] = Math.round(255 * Math.max(0, Math.min(1, ((before + 6) / (before + now + 12) - 0.3) / 0.25)))
+  }
+  // what stands in front hangs together with what is hidden for certain; a hole on its own is a dark fold of the thing
+  const joined = new Uint8Array(n), todo: number[] = []
+  for (let i = 0; i < n; i++) if (gone[i] && band[i] >= 235) { joined[i] = 1; todo.push(i) }
+  while (todo.length) { const i = todo.pop()!, x = i % w; for (const m of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (m >= 0 && m < n && !joined[m] && own[m] < 128 && open(m)) { joined[m] = 1; todo.push(m) } }
+  for (let i = 0; i < n; i++) if (own[i] < 128 && open(i) && !joined[i]) own[i] = 255
+  // single pixels follow their neighbours
+  const calm = await sharp(own, one).median(5).blur(0.8).extractChannel(0).raw().toBuffer()
+  for (let i = 0; i < n; i++) if (open(i)) { const o = i * 4; alpha[i] = Math.round((whole[i] * calm[i]) / 255); for (let c = 0; c < 3; c++) thing[o + c] = made[o + c] }
+}
+
+/**
  * A layer that was put somewhere by hand, made to belong there. The model sees the scene with it and draws it seated:
- * contact, shadow, light, and what stands in front of it. The layer becomes exactly what is another in the scene because
- * of it (its shadow too), so everything else keeps its own pixels and stays movable.
+ * contact, shadow, light, and what stands in front of it. From that scene the thing is cut out as in a split, and its
+ * shadow is kept as darkness: the layer is the thing and its shadow, nothing else, and can be moved again. Everything
+ * else in the picture keeps its own pixels.
  */
 export async function fit(doc: Doc, l: LayerState): Promise<string[]> {
   if (l.kind === 'group') throw new Error(`"${l.name}" is a group: pick the layer in it that should fit in`)
   if (l.locked) throw new Error(`"${l.name}" is locked`)
-  const { W, H } = doc, p = await pixelsOf(doc, l), without = doc.layers.map((x) => (x.id === l.id ? { ...x, hidden: true } : x))
-  const [now, scene] = await Promise.all([flat(doc), flat(doc, without)])
+  const { W, H } = doc, p = await pixelsOf(doc, l)
+  const [now, scene] = await Promise.all([flat(doc), flat(doc, doc.layers.map((x) => (x.id === l.id ? { ...x, hidden: true } : x)))])
   const box = clampBox([p.left / W, p.top / H, (p.left + p.width) / W, (p.top + p.height) / H])
   if (box[2] - box[0] < 0.002 || box[3] - box[1] < 0.002) throw new Error(`"${l.name}" lies outside the picture`)
-  const part = around(box, 0.4, W, H), { width: w, height: h } = part
-  const own = crop(now, W, part), under = crop(scene, W, part), solid = isOpaque(own)
-  const at = [box[1] * H - part.top, box[0] * W - part.left, box[3] * H - part.top, box[2] * W - part.left].map((v, i) => Math.round((Math.max(0, Math.min(i % 2 ? w : h, v)) / (i % 2 ? w : h)) * 1000))
-  const name = l.name.toLowerCase(), sent = await framed({ rgba: own, width: w, height: h })
-  const ask = `The ${name} at [${at.join(', ')}] ([top, left, bottom, right] in thousandths) was put into this photograph by hand, like a cut-out. Make it part of the scene: the very same ${name}, at the same place and size, resting on what is under it, with contact and a shadow, lit like the scene, its edges natural. What stands in front of it covers it. Everything else stays exactly as it is: the same frame, position, sharpness, light and grain.`
-  const r = await callGemini({ prompt: ask, sourceImages: [sent.image], aspectRatio: sent.ratio, imageSize: sent.size, ...(solid ? {} : { background: 'transparent' as const }) })
-  const made = await sent.back(r.outputs), its = Buffer.alloc(w * h)
-  for (let y = Math.max(0, p.top - part.top); y < Math.min(h, p.top - part.top + p.height); y++) for (let x = Math.max(0, p.left - part.left); x < Math.min(w, p.left - part.left + p.width); x++) its[y * w + x] = p.rgba[((y + part.top - p.top) * p.width + x + part.left - p.left) * 4 + 3]
-  const [mask, moved] = await Promise.all([belonging(under, made, its, w, h), changed(own, made, w, h)]), out = Buffer.alloc(w * h * 4)
-  // its edge takes on the tone of the scene around it (the model's is a shade off)
-  let tone: Float32Array | null = null
-  if (solid) {
-    const region = new Uint8Array(w * h), strip = (b: Buffer) => { const t = Buffer.allocUnsafe(w * h * 3); for (let i = 0, k = 0; i < b.length; i += 4) { t[k++] = b[i]; t[k++] = b[i + 1]; t[k++] = b[i + 2] } return t }
-    let n = 0
-    for (let i = 0; i < region.length; i++) if (mask[i] > 8) { region[i] = 1; n++ }
-    if (n && n < region.length * 0.9) tone = membraneCorrection(strip(under), w, { left: 0, top: 0, width: w, height: h }, strip(made), region)
+  const part = around(box, 0.4, W, H), { width: w, height: h } = part, own = crop(now, W, part), under = crop(scene, W, part), solid = isOpaque(own)
+  const inPart: Box = clampBox([(box[0] * W - part.left) / w, (box[1] * H - part.top) / h, (box[2] * W - part.left) / w, (box[3] * H - part.top) / h])
+  const name = l.name.toLowerCase(), sent = await framed({ rgba: own, width: w, height: h }), [x0, y0, x1, y1] = inPart.map((v) => Math.round(v * 1000))
+  const ask = `The ${name} at [${y0}, ${x0}, ${y1}, ${x1}] ([top, left, bottom, right] in thousandths) was put into this photograph by hand, like a cut-out. Make it part of the scene: the very same ${name}, at the same place and size, resting on what is under it, with contact and a shadow, lit like the scene, its edges natural. What stands in front of it covers it. Everything else stays exactly as it is: the same frame, position, sharpness, light and grain.`
+  const r = await remembered([ask, sent.image.data], () => callGemini({ prompt: ask, sourceImages: [sent.image], aspectRatio: sent.ratio, imageSize: sent.size, ...(solid ? {} : { background: 'transparent' as const }) }))
+  const made = await sent.back(r.outputs)
+  // the thing out of the new scene, with what stands before it left where it is
+  const [g] = await stand(made, w, h, [await lift(made, w, h, { label: l.name, box: inPart })])
+  if (!g || g.match < 0.5) throw new Error(`${l.name} could not be cut out of the new scene cleanly. Try again, or move it a little.`)
+  const thing = Buffer.alloc(w * h * 4), alpha = Buffer.alloc(w * h)
+  for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const a = (y * g.at.width + x) * 4, i = (y + g.at.top) * w + x + g.at.left; g.rgba.copy(thing, i * 4, a, a + 4); alpha[i] = g.rgba[a + 3] }
+  await cleanAgainst(thing, alpha, g, under, made, w, h)
+  const shade = await shadowOf(under, made, alpha, w, h)
+  for (let i = 0; i < alpha.length; i++) {
+    const a = alpha[i] / 255, s = (shade[i] / 255) * (1 - a), all = a + s, o = i * 4
+    if (all < 0.004) { thing[o + 3] = 0; continue }
+    for (let c = 0; c < 3; c++) thing[o + c] = Math.round((thing[o + c] * a) / all)
+    thing[o + 3] = Math.round(all * 255)
   }
-  let any = false
-  for (let i = 0; i < mask.length; i++) {
-    // all of the layer that the model left as it was stays too, also where it looks like what is behind it
-    const m = Math.max(mask[i], (its[i] * (255 - moved[i])) / 255)
-    if (m < 1) continue
-    any = true
-    const o = i * 4, k = moved[i] / 255
-    // where the model left it, the layer's own pixels
-    for (let c = 0; c < 3; c++) out[o + c] = Math.max(0, Math.min(255, Math.round((made[o + c] + (tone ? tone[i * 3 + c] : 0)) * k + own[o + c] * (1 - k))))
-    out[o + 3] = Math.round(m)
-  }
-  if (!any) throw new Error('Nano Banana 3 gave the picture back unchanged. Try again.')
-  const next = await store(doc, { ...l, kind: undefined, opacity: undefined, blend: undefined }, { rgba: out, left: part.left, top: part.top, width: w, height: h })
+  const next = await store(doc, { ...l, kind: undefined, opacity: undefined, blend: undefined }, { rgba: thing, left: part.left, top: part.top, width: w, height: h })
   await save(doc, doc.layers.map((x) => (x.id === l.id ? next : x)), `Fitted in: ${l.name}`, { sent: ask })
   return [l.id!]
 }
