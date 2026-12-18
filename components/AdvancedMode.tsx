@@ -556,10 +556,22 @@ export function AdvancedMode({
     [activeTab]
   )
 
+  /** What a tab holds once a picture is picked in it: the picture, and the prompt that goes with it. */
+  const selectionPatch = useCallback((tab: AdvancedTab, img: SourceImage): Partial<TabState> => {
+    const label = perTabState[tab].activePresetLabel
+    const preset = label ? findPresetByLabel(tab, label) : null
+    if (preset) {
+      const prompt = buildPromptFromPreset(preset, img, tab, undefined, undefined, activeBrandData || undefined)
+      // WP-13A: mirror prompt → loadedPrompt so Reset has a baseline.
+      return { selectedImage: img, prompt, promptSource: 'none', loadedPrompt: prompt, loadedPromptSource: 'none' }
+    }
+    // WP-1D: the 4-tier prompt-resolution waterfall: manifest → reprompt → sourcePrompt → empty.
+    const r = resolvePrompt(img, imageManifests)
+    return { selectedImage: img, prompt: r.prompt, promptSource: r.source, loadedPrompt: r.prompt, loadedPromptSource: r.source }
+  }, [perTabState, activeBrandData, imageManifests])
+
   const handleSelectImage = useCallback(
     (img: SourceImage) => {
-      const tabState = perTabState[activeTab]
-
       // --- Camera Raw: the click selects the photo and opens it in the filter (a video only gets selected). ---
       if (activeTab === 'camera-raw') {
         patchCurrentTab({ selectedImage: img })
@@ -665,35 +677,9 @@ export function AdvancedMode({
       }
 
       // --- Edit / Generate / View: standard select ---
-      const currentPresetLabel = tabState.activePresetLabel
-      if (currentPresetLabel) {
-        const preset = findPresetByLabel(activeTab, currentPresetLabel)
-        if (preset) {
-          const newPrompt = buildPromptFromPreset(preset, img, activeTab, undefined, undefined, activeBrandData || undefined)
-          // WP-13A: mirror prompt → loadedPrompt so Reset has a baseline.
-          patchCurrentTab({
-            selectedImage: img,
-            prompt: newPrompt,
-            promptSource: 'none',
-            loadedPrompt: newPrompt,
-            loadedPromptSource: 'none',
-          })
-          return
-        }
-      }
-      // WP-1D: Run the 4-tier prompt-resolution waterfall.
-      // Tier 1 (manifest) → Tier 2 (reprompt) → Tier 3 (sourcePrompt) → Tier 4 (empty).
-      const resolved = resolvePrompt(img, imageManifests)
-      patchCurrentTab({
-        selectedImage: img,
-        prompt: resolved.prompt,
-        promptSource: resolved.source,
-        // WP-13A: waterfall output is the Reset baseline for this image.
-        loadedPrompt: resolved.prompt,
-        loadedPromptSource: resolved.source,
-      })
+      patchCurrentTab(selectionPatch(activeTab, img))
     },
-    [patchCurrentTab, activeTab, perTabState, setPerTabState, imageManifests, activeBrandData]
+    [patchCurrentTab, activeTab, setPerTabState, selectionPatch]
   )
 
   const handlePromptChange = useCallback(
@@ -899,9 +885,14 @@ export function AdvancedMode({
         if (/\.(jpe?g|png|webp|avif|tiff?|gif|heic|heif)$/i.test(img.filename)) setCameraRawFile(img.filename)
       }
     }
+    // The picture picked where you were comes along (Ralph, 18 Dec 2026: "when I'm in EDIT, it doesn't select the
+    // picture anymore"). Compose, Layout and the video tabs have slots of their own.
+    else if (['view', 'edit', 'layers', 'image-ops'].includes(tab)) {
+      const img = perTabState[activeTab]?.selectedImage
+      if (img && perTabState[tab].selectedImage?.id !== img.id) patchTab(tab, selectionPatch(tab, img))
+    }
     setActiveTab(tab)
-    // No need to save/restore — perTabState already holds all tabs' state
-  }, [activeTab, perTabState, patchTab])
+  }, [activeTab, perTabState, patchTab, selectionPatch])
 
   // --- Copy description to prompt (non-destructive, insert at cursor) --------
   const promptEditorRef = useRef<PromptEditorHandle>(null)
