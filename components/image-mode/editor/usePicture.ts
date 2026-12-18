@@ -42,6 +42,7 @@ export function usePicture(sessionId: string, filename: string, onChanged: (pict
   const [layers, setLayers] = useState<LayerState[]>([])
   const [things, setThings] = useState<Thing[] | null>(null)
   const [looking, setLooking] = useState(false)
+  const [blind, setBlind] = useState(false)
   const [work, setWork] = useState<Work | null>(null)
   const [error, setError] = useState<string | null>(null)
   const picture = useRef(filename), latest = useRef(layers), timer = useRef<{ t: ReturnType<typeof setTimeout>; note: string } | null>(null)
@@ -118,14 +119,14 @@ export function usePicture(sessionId: string, filename: string, onChanged: (pict
     const key = `${picture.current}|${layer?.file || ''}|${layer?.id || ''}`
     if (asked.current === key) return
     asked.current = key
-    setLooking(true)
+    setLooking(true); setBlind(false)
     call(sessionId, picture.current, { action: 'objects', ...(layer && layer.file !== picture.current ? { layer: layer.id } : {}) })
       .then((r) => { if (asked.current === key) setThings(r.objects || []) })
-      .catch(() => { if (asked.current === key) { asked.current = ''; setThings((t) => t || []) } })
+      .catch(() => { if (asked.current === key) { setThings((t) => t || []); setBlind(true) } })
       .finally(() => { if (asked.current === key || !asked.current) setLooking(false) })
   }, [sessionId])
 
-  return { doc, layers, things, looking, work, error, setError, arrange, setLocal: (l: LayerState[]) => { setLayers(l); latest.current = l }, run, reopen, look, flush, picture: () => picture.current }
+  return { doc, layers, things, looking, blind, lookAgain: (layer: LayerState | null) => { asked.current = ''; look(layer) }, work, error, setError, arrange, setLocal: (l: LayerState[]) => { setLayers(l); latest.current = l }, run, reopen, look, flush, picture: () => picture.current }
 }
 
 export type Picture = ReturnType<typeof usePicture>

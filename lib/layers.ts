@@ -479,12 +479,16 @@ export async function nameLayers(files: { path: string }[]): Promise<string[]> {
 }
 
 /** A question to Oskar's text model that is answered in JSON. */
-export async function askJson<T>(parts: any[], quick = false): Promise<T> {
+export async function askJson<T>(parts: any[], quick = false, again = 2): Promise<T> {
   const r = await generateContentRaw({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json', ...(quick ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}) } }, process.env.OSKAR_TEXT_MODEL || 'gemini-3.8-flash')
   if (!r.ok) throw new Error(`Oskar's text model: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
   const text = ((await r.json()).candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('')
   const a = Math.min(...['[', '{'].map((c) => text.indexOf(c)).filter((i) => i >= 0))
-  return JSON.parse(text.slice(a, Math.max(text.lastIndexOf(']'), text.lastIndexOf('}')) + 1)) as T
+  try { return JSON.parse(text.slice(a, Math.max(text.lastIndexOf(']'), text.lastIndexOf('}')) + 1)) as T } catch (e) {
+    // now and then an answer breaks off or has a stray quote in it: asked again it is right
+    if (again > 0) return askJson(parts, quick, again - 1)
+    throw new Error(`Oskar's text model answered no readable list (${(e as Error).message.slice(0, 80)})`)
+  }
 }
 
 // ── the actions ─────────────────────────────────────────────────────────────

@@ -450,6 +450,7 @@ export function PictureEditor({ sessionId, filename, pictures, onChanged, onClos
             </>
           )}
           {!W && !pic.error && <div className="pe-note">Opening {filename}…</div>}
+          {tool === 'select' && pic.blind && !pic.looking && !work && <div className="pe-tag act" onPointerDown={(e) => e.stopPropagation()}>What is in it could not be read just now. Drawing an area works.<button onClick={() => pic.lookAgain(target)}>Look again</button></div>}
           {tool === 'select' && pic.looking && !work && <div className="pe-tag">Finding what can be clicked. You can draw an area already.</div>}
         </div>
 
