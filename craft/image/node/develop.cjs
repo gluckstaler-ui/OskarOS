@@ -18,6 +18,9 @@ if (cmd === 'version') {
   const concat = Buffer.concat(bufs)
   fs.writeFileSync(outPath, m.pack_psd(spec, concat))
   console.log(m.version())
+} else if (cmd === 'read-psd' && args[2]) {
+  fs.writeFileSync(args[2], m.read_psd(fs.readFileSync(args[1])))
+  console.log(m.version())
 } else if (cmd === 'defringe' && args.length >= 8) {
   const [, input, w, h, mode, radius, amount, output] = args
   const rgba = fs.readFileSync(input)
@@ -34,6 +37,6 @@ if (cmd === 'version') {
   fs.writeFileSync(output, m.refine_mask(fs.readFileSync(input), Number(w), Number(h), Number(expand) || 0, Number(feather) || 0))
   console.log(m.version())
 } else {
-  console.error('usage: develop.cjs version | develop ... | pack-psd <spec.json> <out.psd> <layer0.rgba>... | defringe ... | refine-mask ...')
+  console.error('usage: develop.cjs version | develop ... | pack-psd <spec.json> <out.psd> <layer0.rgba>... | read-psd <in.psd> <out.bin> | defringe ... | refine-mask ...')
   process.exit(2)
 }

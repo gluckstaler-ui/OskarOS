@@ -60,7 +60,7 @@ export async function uploadChatImages(
         allUrls.push(data.path)
         // Only true images go into the bubble thumbnail set. A PDF rendered as
         // <img> would 404-by-decode; the agent still gets it via agentRef.
-        if ((file.type || '').startsWith('image/')) imageUrls.push(data.path)
+        if (/\.(png|jpe?g|webp|gif|avif|svg)$/i.test(data.path)) imageUrls.push(data.path) // a .psd comes back as its picture
       } else {
         console.warn('[chat-image-upload] upload rejected:', data?.error || res.status)
       }

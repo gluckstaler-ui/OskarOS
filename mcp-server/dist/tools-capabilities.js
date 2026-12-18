@@ -365,7 +365,7 @@ export const CAPABILITY_TOOL_DEFINITIONS = [
             'cutout ({subject?, outputName?} — Nano Banana 3 finds the outline, the picture keeps its OWN pixels at full size: safe on a client photo), ' +
             'upscale ({size?: "2K"|"4K"|"8K", outputName?} — a generated picture by Nano Banana 3; a client\'s picture is enlarged plainly, never redrawn), ' +
             'pick-mask ({subject} or {from: a cut-out/layer file}, grow? — writes masks/<picture>-<subject>.png: white where the thing is; pass it as generate_image\'s mask to edit only there. The result is a STATE of the picture), ' +
-            'layers ({action, …} on a layered picture — filename is its flat picture: "state" lists the layers (name, file, eye, move, fade); "set" {layers} writes names, order, hidden, dx/dy, opacity and rewrites the flat picture; ' +
+            'layers ({action, …} on a layered picture — filename is its flat picture ("open-psd" with a .psd of the session as filename makes one from it; an uploaded .psd is opened already): "state" lists the layers (name, file, eye, move, fade); "set" {layers} writes names, order, hidden, dx/dy, opacity and rewrites the flat picture; ' +
             '"merge" {indices}; "duplicate" {index}; "extract" {indices} saves the pick as its own picture; "flatten"; "psd" writes the Photoshop file now; "web" writes a WebP per layer cut to what it holds and answers with the finished page markup, every layer at its place (skills/scroll-layers moves them); ' +
             '"name" lets the text model name them; "edit" {indices, prompt} changes ONLY the picked layers with Nano Banana 3, the rest untouched; "add" {prompt} adds a new thing as its own layer. Split a picture first with generate_image task "layer-decomposition"), ' +
             'match-color ({reference: the hero photo, targets?: [the page\'s other photos], strength? 0–1 = 0.8} — one look for a set: each photo takes the reference\'s colour, its own pixels, no model; writes <stem>-matched.<ext>), ' +
@@ -668,7 +668,7 @@ export async function callCapabilityTool(name, args, ctx) {
                 ? `\n${L.layers.length} layers of ${filename} (${L.width}x${L.height}), back to front:\n` + L.layers.map((l, i) => `${i}: ${l.name} — ${l.file}${l.hidden ? ' · off' : ''}${l.dx || l.dy ? ` · moved ${l.dx || 0},${l.dy || 0}` : ''}${l.opacity != null && l.opacity < 1 ? ` · opacity ${l.opacity}` : ''}${l.web ? ` · web ${l.web.file} x${l.web.x} y${l.web.y} w${l.web.w} h${l.web.h}` : ''}`).join('\n')
                 : L ? `\n${filename} has no layers (split it: generate_image task "layer-decomposition").` : '';
             return {
-                text: `image_ops ${operation} → ${summary}${list}${L?.markup ? `\n\nOn the page (skills/scroll-layers/layers.js; inside a .ol-scene):\n${L.markup}` : ''}`,
+                text: `image_ops ${operation} → ${summary}${list}${L?.notes?.length ? `\n${L.notes.join('\n')}` : ''}${L?.markup ? `\n\nOn the page (skills/scroll-layers/layers.js; inside a .ol-scene):\n${L.markup}` : ''}`,
                 isError: false,
             };
         }

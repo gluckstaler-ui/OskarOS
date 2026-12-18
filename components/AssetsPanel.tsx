@@ -1270,7 +1270,7 @@ export function AssetsPanel({
       // silently reject them despite the picker showing image/*. Falling
       // back to the .svg extension closes that gap. Ralph 2026-05-30.
       // 2026-05-31: PDFs join the accept set — same flow, icon-tile render.
-      const isImage = f.type.startsWith('image/') || /\.svg$/i.test(f.name)
+      const isImage = f.type.startsWith('image/') || /\.(svg|psd|psb)$/i.test(f.name)
       const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
       // 2026-10-23: videos (source clips for the Image mode VIDEO tab).
       const isVideo = f.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(f.name)
@@ -1677,7 +1677,7 @@ export function AssetsPanel({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,image/svg+xml,.svg,application/pdf,.pdf,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                accept="image/*,image/svg+xml,.svg,application/pdf,.pdf,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.psd,.psb"
                 multiple
                 onChange={e => {
                   Array.from(e.target.files || []).forEach(f => onUpload(f))

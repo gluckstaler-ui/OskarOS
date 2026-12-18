@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { writeFile, mkdir, access } from 'fs/promises'
+import { writeFile, mkdir, access, unlink } from 'fs/promises'
 import { randomUUID } from 'crypto'
 import path from 'path'
+import { openPsd } from '@/lib/layers'
 
 // Check if file exists
 async function fileExists(filePath: string): Promise<boolean> {
@@ -79,6 +80,20 @@ export async function POST(req: NextRequest) {
     await writeFile(filePath, buffer)
     publicPath = sessionId ? `/${sessionId}/${filename}` : `/uploads/${filename}`
     console.log(`File uploaded to: ${publicPath}`)
+
+    // A Photoshop file opens as a layered picture (18 Dec 2026): the answer is that picture, the .psd stays beside it.
+    if (sessionId && /\.ps[db]$/i.test(filename)) {
+      try {
+        const o = await openPsd(outputDir, filename)
+        return NextResponse.json({
+          id: `upload-${Date.now()}-${randomUUID().slice(0, 8)}`, filename: o.picture, path: `/${sessionId}/${o.picture}`, originalName: file.name,
+          size: file.size, type: 'image/png', uploadedAt: new Date().toISOString(), layers: o.layers.map((l) => l.name), notes: o.notes,
+        })
+      } catch (e) {
+        await unlink(filePath).catch(() => {}) // this request's own copy: nothing in Oskar can use it
+        return NextResponse.json({ error: `${file.name}: ${e instanceof Error ? e.message : String(e)}` }, { status: 400 })
+      }
+    }
 
     // CD agent analyzes images — not Gemini automatically
     // Images are saved to disk, CD reads and analyzes them during discovery

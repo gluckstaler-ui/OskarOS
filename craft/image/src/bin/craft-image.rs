@@ -3,6 +3,7 @@
 //!   craft-image version
 //!   craft-image develop <in.rgba> <w> <h> <settings.json> <out.rgba> [seed]
 //!   craft-image pack-psd <spec.json> <out.psd> <layer0.rgba> [layer1.rgba ...]
+//!   craft-image read-psd <in.psd> <out.bin>
 //!   craft-image defringe <in.rgba> <w> <h> <mode:decontaminate|white|black> <radius> <amount> <out.rgba>
 //!   craft-image refine-mask <in.rgba> <w> <h> <expand_px> <feather_px> <out.rgba>
 fn main() {
@@ -36,6 +37,12 @@ fn main() {
                 println!("{}", craft_image::core::version());
                 Ok(())
             }
+            Some("read-psd") if a.len() >= 4 => {
+                let bytes = std::fs::read(&a[2]).map_err(|e| format!("{}: {e}", a[2]))?;
+                std::fs::write(&a[3], craft_image::psd::read_psd(&bytes)?).map_err(|e| format!("{}: {e}", a[3]))?;
+                println!("{}", craft_image::core::version());
+                Ok(())
+            }
             Some("defringe") if a.len() >= 9 => {
                 let rgba = std::fs::read(&a[2]).map_err(|e| format!("{}: {e}", a[2]))?;
                 let w: u32 = a[3].parse().map_err(|_| "width".to_string())?;
@@ -63,7 +70,7 @@ fn main() {
                 println!("{}", craft_image::core::version());
                 Ok(())
             }
-            _ => Err("usage: craft-image version | develop ... | pack-psd <spec.json> <out.psd> <layer0.rgba>... | defringe ... | refine-mask ...".into()),
+            _ => Err("usage: craft-image version | develop ... | pack-psd <spec.json> <out.psd> <layer0.rgba>... | read-psd <in.psd> <out.bin> | defringe ... | refine-mask ...".into()),
         }
     };
     if let Err(e) = run() {

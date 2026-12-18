@@ -442,3 +442,160 @@ pub fn refine_mask(mask_rgba: &[u8], w: u32, h: u32, expand_px: i32, feather_px:
     }
     Ok(out)
 }
+
+// ── Reading (18 Dec 2026): a Photoshop file becomes one of Oskar's layered pictures ──────────────────────────────────
+
+/// One picture layer of the file as Oskar takes it: its pixels inside the canvas, mask and clipping already in the alpha.
+struct ReadLayer {
+    name: String,
+    group: String,
+    visible: bool,
+    opacity: u8,
+    blend: String,
+    left: i32,
+    top: i32,
+    width: usize,
+    height: usize,
+    rgba: Vec<u8>,
+}
+
+struct Reader<'a> {
+    file: &'a craft_psd::file::PsdFile,
+    w: i32,
+    h: i32,
+    out: Vec<ReadLayer>,
+    /// Layers without pixels of their own (adjustments, empty ones): named for the user, not taken.
+    skipped: Vec<String>,
+}
+
+impl Reader<'_> {
+    /// Nodes bottom to top. A group's eye and opacity act on what is in it, as Photoshop shows it.
+    fn walk(&mut self, nodes: &[craft_psd::tree::LayerNode], group: &str, visible: bool, opacity: f32) -> Result<(), String> {
+        let mut base: Option<usize> = None; // the layer a clipped one is clipped to
+        for node in nodes {
+            let Some(layer) = self.file.layer(node.index()) else { continue };
+            let rec = layer.record;
+            let on = visible && rec.is_visible();
+            let op = opacity * f32::from(rec.opacity) / 255.0;
+            if node.is_group() {
+                let name = layer.name();
+                let path = if group.is_empty() { name } else { format!("{group} / {name}") };
+                self.walk(node.children(), &path, on, op)?;
+                base = None;
+                continue;
+            }
+            let name = layer.name();
+            if rec.rect.is_empty() {
+                self.skipped.push(name);
+                continue;
+            }
+            let img = layer.rgba8().map_err(|e| format!("layer \"{name}\": {e}"))?;
+            let (x0, y0) = (img.left.max(0), img.top.max(0));
+            let (x1, y1) = ((img.left + img.width as i32).min(self.w), (img.top + img.height as i32).min(self.h));
+            if x1 <= x0 || y1 <= y0 {
+                self.skipped.push(name);
+                continue;
+            }
+            let (lw, lh) = ((x1 - x0) as usize, (y1 - y0) as usize);
+            let mut rgba = Vec::with_capacity(lw * lh * 4);
+            for y in y0..y1 {
+                let row = (((y - img.top) as usize) * img.width as usize + (x0 - img.left) as usize) * 4;
+                rgba.extend_from_slice(&img.data[row..row + lw * 4]);
+            }
+            if !rec.layer_mask().is_some_and(craft_psd::layer::LayerMask::disabled) {
+                if let Some(mask) = layer.user_mask() {
+                    let m = mask.map_err(|e| format!("mask of \"{name}\": {e}"))?;
+                    for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+                        let (x, y) = (x0 + (i % lw) as i32 - m.left, y0 + (i / lw) as i32 - m.top);
+                        let v = if x >= 0 && y >= 0 && x < m.width as i32 && y < m.height as i32 { m.data[y as usize * m.width as usize + x as usize] } else { m.default_value };
+                        px[3] = (u16::from(px[3]) * u16::from(v) / 255) as u8;
+                    }
+                }
+            }
+            let clipped = rec.clipping == 1;
+            if let (true, Some(b)) = (clipped, base.map(|i| &self.out[i])) {
+                for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+                    let (x, y) = (x0 + (i % lw) as i32 - b.left, y0 + (i / lw) as i32 - b.top);
+                    let a = if x >= 0 && y >= 0 && (x as usize) < b.width && (y as usize) < b.height { b.rgba[(y as usize * b.width + x as usize) * 4 + 3] } else { 0 };
+                    px[3] = (u16::from(px[3]) * u16::from(a) / 255) as u8;
+                }
+            }
+            let fill = f32::from(rec.fill_opacity()) / 255.0;
+            self.out.push(ReadLayer {
+                name,
+                group: group.to_string(),
+                visible: on,
+                opacity: (op * fill * 255.0).round() as u8,
+                blend: format!("{:?}", rec.blend_mode),
+                left: x0,
+                top: y0,
+                width: lw,
+                height: lh,
+                rgba,
+            });
+            if !clipped {
+                base = Some(self.out.len() - 1);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Reads a PSD/PSB. Answers one buffer: u32 (little-endian) length of the JSON, the JSON, then the pixels it lists in
+/// order — every layer bottom to top as straight RGBA8 of its own box, then the merged picture, then the ICC profile.
+pub fn read_psd(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let file = craft_psd::file::PsdFile::from_bytes(bytes).map_err(|e| format!("not a Photoshop file Oskar can read: {e}"))?;
+    let (w, h) = (file.header.width, file.header.height);
+    let mut r = Reader { file: &file, w: w as i32, h: h as i32, out: Vec::new(), skipped: Vec::new() };
+    r.walk(&file.layer_tree(), "", true, 1.0)?;
+    let rgb = matches!(file.header.color_mode, craft_psd::header::ColorMode::Rgb);
+    let icc = if rgb { file.icc_profile().unwrap_or(&[]) } else { &[] };
+    // without a real merged picture (Maximize Compatibility off) the caller composites the layers itself
+    let merged = if r.out.is_empty() || file.has_real_merged_data() != Some(false) { file.composite_rgba8().ok().map(|i| i.data) } else { None };
+    let layers: Vec<serde_json::Value> = r
+        .out
+        .iter()
+        .map(|l| serde_json::json!({"name": l.name, "group": l.group, "visible": l.visible, "opacity": l.opacity, "blend": l.blend, "left": l.left, "top": l.top, "width": l.width, "height": l.height}))
+        .collect();
+    let meta = serde_json::json!({
+        "width": w, "height": h, "depth": file.header.depth, "colorMode": format!("{:?}", file.header.color_mode),
+        "layers": layers, "skipped": r.skipped, "merged": merged.as_ref().map_or(0, Vec::len), "icc": icc.len(),
+    })
+    .to_string();
+    let mut out = Vec::with_capacity(4 + meta.len() + r.out.iter().map(|l| l.rgba.len()).sum::<usize>() + merged.as_ref().map_or(0, Vec::len) + icc.len());
+    out.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+    out.extend_from_slice(meta.as_bytes());
+    for l in &r.out {
+        out.extend_from_slice(&l.rgba);
+    }
+    if let Some(m) = merged {
+        out.extend_from_slice(&m);
+    }
+    out.extend_from_slice(icc);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_packed_is_read() {
+        let spec = r#"{"width":4,"height":2,"layers":[{"name":"Grund"},{"name":"Biene","visible":false,"opacity":128,"width":2,"height":1,"left":1,"top":1}]}"#;
+        let ground = [10u8, 20, 30, 255].repeat(8);
+        let bee = vec![200, 100, 0, 255, 0, 0, 0, 0];
+        let psd = pack_psd_from_buffers(spec, vec![ground.clone(), bee.clone()]).unwrap();
+        let out = read_psd(&psd).unwrap();
+        let n = u32::from_le_bytes(out[..4].try_into().unwrap()) as usize;
+        let meta: serde_json::Value = serde_json::from_slice(&out[4..4 + n]).unwrap();
+        assert_eq!((meta["width"].as_u64(), meta["height"].as_u64()), (Some(4), Some(2)));
+        let l = &meta["layers"];
+        assert_eq!((l[0]["name"].as_str(), l[1]["name"].as_str()), (Some("Grund"), Some("Biene")));
+        assert_eq!((l[1]["visible"].as_bool(), l[1]["opacity"].as_u64(), l[1]["left"].as_i64(), l[1]["top"].as_i64()), (Some(false), Some(128), Some(1), Some(1)));
+        assert_eq!(&out[4 + n..4 + n + 32], &ground[..]);
+        let w = l[1]["width"].as_u64().unwrap() as usize * l[1]["height"].as_u64().unwrap() as usize * 4;
+        assert_eq!(&out[4 + n + 32..4 + n + 36], &bee[..4]);
+        assert_eq!(meta["merged"].as_u64(), Some(32));
+        assert_eq!(&out[4 + n + 32 + w..4 + n + 36 + w], &[10, 20, 30, 255]); // the bee is off in the merged picture
+    }
+}

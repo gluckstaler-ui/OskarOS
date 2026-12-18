@@ -24,5 +24,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  // Next hands a route behind this file only the first 10 MB of a request (proxyClientMaxBodySize): a Photoshop file, a
+  // large photo or a video never arrived. The three that take files are open in lib/auth-gate.ts anyway, so they go
+  // around it (18 Dec 2026).
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/upload$|api/edit-image$|api/generate-image$).*)'],
 }

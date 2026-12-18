@@ -19,8 +19,10 @@ import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSess
 import { resolveInside } from './session-paths'
 import type { GenerationRecord, LayerState } from './types'
 import { packLayersToPsd } from './craft/psd-pack'
+import { readPsd } from './craft/psd-read'
 
 export type LayersAction =
+  | { action: 'open-psd' }
   | { action: 'state' }
   | { action: 'set'; layers: LayerState[] }
   | { action: 'merge'; indices: number[] }
@@ -41,6 +43,8 @@ export interface LayersResult {
   height: number
   /** `web`: the picture as page markup — the frame with every layer at its place (skills/scroll-layers). */
   markup?: string
+  /** `open-psd`: what the file had that Oskar shows otherwise (adjustment layers, blend modes). */
+  notes?: string[]
 }
 
 type ImagesMdEntry = (filename: string, note: string, operation: string) => Promise<void>
@@ -184,8 +188,73 @@ const addPrompt = (instruction: string) =>
   `Into the scene in this image, add ${instruction.trim()}. Place it where it belongs, at a natural scale, lit like the scene. ` +
   'Return ONLY the new thing, isolated on a completely transparent background, as the full frame at the same size, at its place in the frame.'
 
+/** More layers than this and a Photoshop file comes in by its outermost groups: one layer per group. */
+const MAX_PSD_LAYERS = 24
+
+/**
+ * A Photoshop file of the session becomes a layered picture (18 Dec 2026): `<stem>.png` as Photoshop saved it, one
+ * full-frame PNG per layer, and the record that makes it open in Layers like a split one. The file itself stays.
+ */
+export async function openPsd(sessionDir: string, psd: string): Promise<{ picture: string; layers: LayerState[]; notes: string[]; width: number; height: number }> {
+  const sessionId = basename(sessionDir), file = resolveInside(sessionDir, psd)
+  if (!file || !existsSync(file)) throw new Error(`no such file: ${psd}`)
+  const p = await readPsd(file), W = p.width, H = p.height, notes: string[] = []
+  const dir = dirname(psd) === '.' ? '' : dirname(psd) + '/'
+  let picture = `${dir}${stemOf(psd)}.png`
+  for (let n = 2; existsSync(join(sessionDir, picture)); n++) picture = `${dir}${stemOf(psd)}-${n}.png`
+
+  const full = async (l: (typeof p.layers)[number]) => sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: await p.toPng(l.rgba, l.width, l.height), left: l.left, top: l.top }]).png().toBuffer()
+  // one entry per layer, or per outermost group when there are too many
+  type Part = { name: string; from: typeof p.layers; whole: boolean }
+  let parts: Part[] = p.layers.map((l) => ({ name: l.name || 'Layer', from: [l], whole: false }))
+  if (parts.length > MAX_PSD_LAYERS) {
+    const top = (l: (typeof p.layers)[number]) => l.group.split(' / ')[0]
+    parts = []
+    for (const l of p.layers) {
+      const last = parts[parts.length - 1], g = top(l)
+      if (g && last?.whole && last.name === g) last.from.push(l)
+      else parts.push({ name: g || l.name || 'Layer', from: [l], whole: !!g })
+    }
+    notes.push(`${p.layers.length} layers came in as ${parts.length}: each outer group is one layer.`)
+    if (parts.length > 60) throw new Error(`${p.layers.length} layers in ${parts.length} outer groups: group or merge them in Photoshop first (60 at most).`)
+  }
+  const layers: LayerState[] = []
+  for (const part of parts) {
+    const out = freeName(sessionDir, picture, `layer-${slug(part.name)}`)
+    if (!part.whole) await writeFile(join(sessionDir, out), await full(part.from[0]))
+    else {
+      const on = part.from.some((l) => l.visible) ? part.from.filter((l) => l.visible) : part.from
+      await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+        .composite(await Promise.all(on.map(async (l) => ({ input: await (async () => {
+          const raw = Buffer.from(l.rgba); if (l.opacity < 255) for (let i = 3; i < raw.length; i += 4) raw[i] = Math.round(raw[i] * l.opacity / 255)
+          return p.toPng(raw, l.width, l.height)
+        })(), left: l.left, top: l.top })))).png().toFile(join(sessionDir, out))
+    }
+    const op = part.whole ? 1 : part.from[0].opacity / 255
+    layers.push({ file: out, name: part.name.trim().slice(0, 40), ...(part.from.some((l) => l.visible) ? {} : { hidden: true }), ...(op < 0.998 ? { opacity: +op.toFixed(3) } : {}) })
+  }
+  if (p.skipped.length) notes.push(`Without pixels of their own, so not layers here: ${p.skipped.slice(0, 6).join(', ')}${p.skipped.length > 6 ? ` and ${p.skipped.length - 6} more` : ''}. Their effect is in the picture, not in the layers.`)
+  const modes = [...new Set(p.layers.filter((l) => !['Normal', 'PassThrough'].includes(l.blend)).map((l) => `${l.name} (${l.blend})`))]
+  if (modes.length) notes.push(`Laid on plainly here, not blended: ${modes.slice(0, 6).join(', ')}.`)
+  if (!layers.length && !p.merged) throw new Error(`${psd} has neither layers nor a saved picture`)
+
+  await writeFile(join(sessionDir, picture), p.merged ? await p.toPng(p.merged, W, H) : await png(await composite(sessionDir, layers, W, H), W, H).toBuffer())
+  await withSessionLock(sessionId, () => appendLineageLocked(sessionId, {
+    id: newGenerationId(), parentImage: psd, sourceImages: [psd], preset: 'Photoshop file', userPrompt: '', actualPromptSent: '',
+    resultImage: picture, timestamp: new Date().toISOString(), mode: 'decompose', origin: 'client',
+    ...(layers.length > 1 ? { nb3: { layers: layers.map((l) => l.file), layerState: layers } } : {}),
+  }))
+  return { picture, layers, notes, width: W, height: H }
+}
+
 export async function runLayersAction(sessionDir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
   const sessionId = basename(sessionDir)
+  if (a.action === 'open-psd') {
+    const o = await openPsd(sessionDir, picture)
+    await entry(o.picture, `${picture} opened: ${o.layers.length} layers`, 'layers')
+    return { layers: o.layers, files: [o.picture], width: o.width, height: o.height, notes: o.notes }
+  }
   if (a.action === 'state') {
     // a flat picture is a normal answer: no layers (the Layers subtab offers to split it)
     const has = (await readLineage(sessionId)).some((r) => r.resultImage === picture && (r.nb3?.layerState?.length || r.nb3?.layers?.length))
@@ -257,7 +326,9 @@ export async function runLayersAction(sessionDir: string, picture: string, a: La
 
     case 'psd': {
       // written now, from the layers as they are: never older than the picture (Ralph's study, 10 Dec 2026)
-      const out = join(dirname(picture) === '.' ? '' : dirname(picture), `${stemOf(picture)}.psd`)
+      let out = join(dirname(picture) === '.' ? '' : dirname(picture), `${stemOf(picture)}.psd`)
+      // a Photoshop file that came from outside is never written over
+      if ((await readLineage(sessionId)).some((r) => r.preset === 'Photoshop file' && r.sourceImages.includes(out))) out = out.replace(/\.psd$/, '-oskar.psd')
       await packLayersToPsd(
         await Promise.all(layers.map(async (l) => ({
           buffer: await png(await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H), W, H).toBuffer(),

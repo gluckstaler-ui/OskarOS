@@ -2113,6 +2113,7 @@ export default function Home() {
 
       if (data.error) {
         console.error('Upload error:', data.error)
+        if (sessionId) emitError(sessionId, `Upload: ${data.error}`)
         return
       }
 

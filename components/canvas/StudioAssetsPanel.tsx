@@ -140,7 +140,7 @@ export function StudioAssetsPanel({
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/*,.svg,.pdf,video/*"
+          accept="image/*,.svg,.pdf,.psd,.psb,video/*"
           style={{ display: 'none' }}
           onChange={(e) => void handleUpload(e.target.files)}
         />
