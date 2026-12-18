@@ -42,6 +42,12 @@ export interface LayersApi {
   web: () => Promise<string[]>
   edit: (prompt: string, size: '1K' | '2K') => Promise<void>
   add: (prompt: string, size: '1K' | '2K') => Promise<void>
+  /** One picked layer into several. */
+  splitLayer: (prompt: string, size: '1K' | '2K') => Promise<void>
+  /** One thing out of the picked layer (or the background) as its own layer, the hole filled in. */
+  cut: (subject: string) => Promise<void>
+  /** The picked layer's file replaced by a version of it (Camera Raw). */
+  replaceFile: (i: number, file: string) => void
   split: (prompt: string, size: '1K' | '2K') => Promise<string | null>
   generate: (prompt: string, size: '1K' | '2K', ratio: string) => Promise<string | null>
 }
@@ -104,6 +110,7 @@ export function useLayers(sessionId: string | null | undefined, image: SourceIma
   /** A local change: shown at once, saved (flat picture rewritten) a moment later. */
   const change = useCallback((next: LayerState[], delay = 600) => {
     setLayers(next)
+    latest.current = next // the save below may run before React has rendered (after an await it did: the old layers were saved)
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null
@@ -152,6 +159,9 @@ export function useLayers(sessionId: string | null | undefined, image: SourceIma
     web: async () => (await run('Writing the web layers…', { action: 'web' })) || [],
     edit: async (prompt, sz) => { await run(`Nano Banana 3 is changing ${picks.size} layer${picks.size > 1 ? 's' : ''}…`, { action: 'edit', indices: pickList(), prompt, size: sz }) },
     add: async (prompt, sz) => { await run('Nano Banana 3 is adding a layer…', { action: 'add', prompt, size: sz }) },
+    splitLayer: async (prompt, sz) => { const i = pickList()[0]; if (await run(`Splitting ${layers[i]?.name || 'the layer'}… about a minute`, { action: 'split', index: i, prompt, size: sz })) setPicks(new Set()) },
+    cut: async (subject) => { const i = pickList()[0] ?? 0; if (await run(`Cutting out ${subject}… about a minute`, { action: 'cut', index: i, subject })) setPicks(new Set([i + 1])) },
+    replaceFile: (i, file) => change(layers.map((l, k) => (k === i ? { ...l, file, web: undefined } : l)), 0),
     split: async (prompt, sz) => {
       if (!picture || !image) return null
       setBusy('Splitting into layers… about two minutes'); setError(null)

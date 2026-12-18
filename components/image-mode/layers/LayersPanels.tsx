@@ -51,13 +51,15 @@ const fileUrl = (sessionId: string, file: string, v: number) => `/${sessionId}/$
 
 /* ─────────────────────────────── the stack, lower left ─────────────────────────────── */
 
-export function LayerStack({ api, sessionId, thumb, onNameToPrompt, onPictureMade }: {
+export function LayerStack({ api, sessionId, thumb, onNameToPrompt, onPictureMade, onLightAndColour }: {
   api: LayersApi
   sessionId: string
   /** The selected picture's own path, for the not-yet-split row. */
   thumb: string | null
   onNameToPrompt: (name: string) => void
   onPictureMade: (file: string) => void
+  /** Opens Camera Raw on the picked layer (its place in the list). */
+  onLightAndColour: (i: number) => void
 }) {
   const [renaming, setRenaming] = useState<number | null>(null)
   const n = api.picks.size, one = n === 1, some = n > 0
@@ -130,6 +132,7 @@ export function LayerStack({ api, sessionId, thumb, onNameToPrompt, onPictureMad
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
           <Act label="Merge" on={n > 1 && !api.busy} title="Make one layer of the picked ones" onClick={() => void api.merge()} />
           <Act label="Duplicate" on={one && !api.busy} onClick={() => void api.duplicate()} />
+          <Act label="Light & colour" on={one && !api.busy} title="Camera Raw on this layer only: exposure, colour, curves. The other layers stay as they are" onClick={() => onLightAndColour([...api.picks][0])} />
           <Act label="Delete" on={some && !onlyBackground && api.picks.size < api.layers.length && !api.busy} title="Takes the pick out of the picture (its file stays)" onClick={api.remove} />
           <Act label="Put back" on={some && !api.busy} title="Undo moving and fading" onClick={api.putBack} />
           <Act label="Save as picture" on={some && !api.busy} title="The pick becomes its own picture in the library" onClick={async () => { const f = await api.extract(); if (f) onPictureMade(f) }} />
@@ -266,7 +269,9 @@ function MenuItem({ label, note, onClick }: { label: string; note: string; onCli
 
 /* ─────────────────────────────── the prompt, lower right ─────────────────────────────── */
 
-type Mode = 'split' | 'generate' | 'edit' | 'add'
+type Mode = 'split' | 'generate' | 'edit' | 'add' | 'further' | 'cut'
+/** Google's two ways to split a scene: the things in it, or how far away they are. */
+const BY_DEPTH = 'Split by depth, not by object: each layer is one distance from the camera and holds everything at that distance. Back to front: the far background, the middle distance, the near ground with what stands on it, the very front.'
 const PICK_PRESETS: Array<{ label: string; start: string; one?: boolean }> = [
   { label: 'Recolour', start: 'Recolour it to ' },
   { label: 'Change material', start: 'Make it out of ' },
@@ -289,19 +294,25 @@ export function LayerPrompt({ api, prompt, setPrompt, onMade }: {
   // a picture chosen (or split): its mode — none: Generate Layers, flat: Decompose Scene, layered: edit the pick
   useEffect(() => { setMode(!api.picture ? 'generate' : !layered ? 'split' : 'edit') }, [api.picture, layered])
   // a new pick keeps Generate Layers or Add a thing when they were chosen, otherwise it is an edit of the pick
-  useEffect(() => { if (n) setMode((m) => (m === 'generate' || m === 'add' ? m : 'edit')) }, [n])
+  useEffect(() => { if (n) setMode((m) => (m === 'generate' || m === 'add' || m === 'cut' || (m === 'further' && n === 1) ? m : 'edit')) }, [n])
 
-  const sends = mode === 'generate' ? 'the text only' : mode === 'split' ? 'the picture' : mode === 'add' ? 'the whole picture' : n ? `${n} layer${n > 1 ? 's' : ''} + the whole picture as reference` : 'nothing yet'
+  const only = n === 1 ? api.layers[[...api.picks][0]] : null
+  const from = mode === 'cut' ? (only?.name || api.layers[0]?.name || 'the background') : only?.name
+  const sends = mode === 'generate' ? 'the text only' : mode === 'further' ? (only ? `the layer ${from}` : 'nothing yet') : mode === 'cut' ? `the layer ${from}` : mode === 'split' ? 'the picture' : mode === 'add' ? 'the whole picture' : n ? `${n} layer${n > 1 ? 's' : ''} + the whole picture as reference` : 'nothing yet'
   const back = mode === 'generate' || mode === 'split'
     ? 'one background + a layer for each thing you name · about 2 min · billed as one picture per layer'
+    : mode === 'further' ? (only ? `${from} as several layers, in place · about a minute` : 'pick one layer first')
+    : mode === 'cut' ? `one new layer with its own pixels · the place behind it in ${from} filled in`
     : mode === 'add' ? 'one new layer, in place, named by Oskar'
       : n ? `${n} layer${n > 1 ? 's' : ''}, in place · the other ${api.layers.length - n} files are not touched` : 'pick layers first, or use Add a thing'
-  const can = !api.busy && !!prompt.trim() && (mode === 'generate' || (mode === 'split' && !!api.picture) || mode === 'add' || (mode === 'edit' && n > 0))
+  const can = !api.busy && !!prompt.trim() && (mode === 'generate' || (mode === 'split' && !!api.picture) || mode === 'add' || (mode === 'edit' && n > 0) || (mode === 'further' && !!only) || (mode === 'cut' && n <= 1))
 
   const go = async () => {
     if (!can) return
     if (mode === 'split') { const f = await api.split(prompt, size); if (f) { setPrompt(''); onMade(f) } }
     else if (mode === 'generate') { const f = await api.generate(prompt, size, ratio); if (f) { setPrompt(''); setMode('edit'); onMade(f) } }
+    else if (mode === 'further') { await api.splitLayer(prompt, size); setPrompt(''); setMode('edit') }
+    else if (mode === 'cut') { await api.cut(prompt); setPrompt(''); setMode('edit') }
     else if (mode === 'add') { await api.add(prompt, size); setPrompt(''); setMode('edit') }
     else { await api.edit(prompt, size); setPrompt('') }
   }
@@ -324,25 +335,28 @@ export function LayerPrompt({ api, prompt, setPrompt, onMade }: {
         {pill('Generate Layers', !api.busy, mode === 'generate', () => setMode('generate'), 'A new layered scene from text, each thing on its own layer')}
         <span style={{ ...sub, paddingLeft: 8 }}>With the pick:</span>
         {PICK_PRESETS.map((p) => pill(p.label, layered && n > 0 && (!p.one || n === 1) && !api.busy, false, () => { setMode('edit'); setPrompt(p.start) }))}
+        {pill('Split further', layered && n === 1 && !api.busy, mode === 'further', () => { setMode('further'); setPrompt('') }, 'The picked layer into several: name the things that should get their own')}
         <span style={{ ...sub, paddingLeft: 8 }}>Picture:</span>
+        {pill('Cut one more out', layered && n <= 1 && !api.busy, mode === 'cut', () => { setMode('cut'); setPrompt('') }, 'One thing out of the background (or the picked layer) as its own layer; what was behind it is filled in')}
         {pill('Add a thing', layered && !api.busy, mode === 'add', () => { setMode('add'); setPrompt('') }, 'Something new, as its own layer, where it belongs')}
       </div>
       <div style={{ padding: '8px 16px 0', display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-dim)' }}>
         RES {opt('1K', size === '1K', () => setSize('1K'))}{opt('2K', size === '2K', () => setSize('2K'))}
+        {mode === 'split' && (<><span style={{ paddingLeft: 8 }}>SPLIT</span>{opt('By object', prompt !== BY_DEPTH, () => setPrompt('Layers: '))}{opt('By depth', prompt === BY_DEPTH, () => setPrompt(BY_DEPTH))}</>)}
         {mode === 'generate' && (<><span style={{ paddingLeft: 8 }}>RATIO</span>{['16:9', '3:2', '1:1', '9:16'].map((r) => opt(r, ratio === r, () => setRatio(r)))}</>)}
       </div>
       <div style={{ padding: '8px 16px 0', fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
         Sends: <b style={{ color: 'var(--text-main)' }}>{sends}</b><br />Comes back: <b style={{ color: 'var(--text-main)' }}>{back}</b>
       </div>
       <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="Layer prompt"
-        placeholder={mode === 'split' ? 'Name the things that should get their own layer…' : mode === 'generate' ? 'Describe the scene and name its layers, back to front…' : mode === 'add' ? 'What to add, and where…' : 'Pick layers, then say what should change. Click a layer\'s name to write it here.'}
+        placeholder={mode === 'split' ? 'Name the things that should get their own layer…' : mode === 'generate' ? 'Describe the scene and name its layers, back to front…' : mode === 'add' ? 'What to add, and where…' : mode === 'further' ? 'Name the things that should get their own layer…' : mode === 'cut' ? 'The one thing to cut out, e.g. the bee on the left blossom…' : 'Pick layers, then say what should change. Click a layer\'s name to write it here.'}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void go() }}
         style={{ flex: 1, minHeight: 60, margin: '8px 16px 0', padding: 10, borderRadius: 8, border: '1px solid var(--border-card)', background: 'var(--bg-input, transparent)', color: 'var(--text-main)', fontSize: 12, fontFamily: 'inherit', resize: 'none' }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px 12px', flexShrink: 0 }}>
         <span style={{ fontSize: 11, color: api.error ? '#f87171' : 'var(--text-dim)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={api.error || api.busy || ''}>{api.error || api.busy || ''}</span>
         <button type="button" onClick={() => void go()} disabled={!can}
           style={{ height: 32, padding: '0 18px', borderRadius: 8, border: 'none', background: can ? LAYERS_ACCENT : 'var(--border-card)', color: can ? '#fff' : 'var(--text-dim)', fontWeight: 700, fontSize: 12, letterSpacing: '0.04em', cursor: can ? 'pointer' : 'not-allowed', fontFamily: 'inherit' }}>
-          {mode === 'split' ? 'SPLIT' : 'GENERATE'}
+          {mode === 'split' || mode === 'further' ? 'SPLIT' : mode === 'cut' ? 'CUT OUT' : 'GENERATE'}
         </button>
       </div>
     </div>

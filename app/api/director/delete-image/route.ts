@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { readFile, writeFile, unlink, readdir } from 'fs/promises'
 import path from 'path'
 import { resolveSessionDir, resolveSessionFile } from '@/lib/session-paths'
+import { readLineage } from '@/lib/lineage-store'
 
 /**
  * WP-11A: Delete a generated image with orphan guard.
@@ -54,6 +55,16 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    // A split picture's own files: every layer it ever had, and its web layers — unless another picture has them too.
+    const own = new Set<string>(), others = new Set<string>()
+    for (const r of await readLineage(sessionId)) {
+      const into = r.resultImage === filename ? own : others
+      for (const l of r.nb3?.layers || []) into.add(l)
+      for (const l of r.nb3?.layerState || []) { into.add(l.file); if (l.web) into.add(l.web.file) }
+      if (r.resultImage !== filename) others.add(r.resultImage)
+    }
+    const parts = [...own].filter((f) => !others.has(f) && resolveSessionFile(sessionId, f))
+
     // ── Scan for references ──
     const references: Array<{
       file: string
@@ -87,6 +98,9 @@ export async function POST(req: NextRequest) {
         }
         if (contexts.length === 0) contexts.push('text reference')
         references.push({ file: htmlFile, context: contexts.join(', '), kind: 'html' })
+      } else {
+        const used = parts.filter((f) => html.includes(f))
+        if (used.length) references.push({ file: htmlFile, context: `${used.length} of its layers`, kind: 'html' })
       }
     }
 
@@ -168,8 +182,14 @@ export async function POST(req: NextRequest) {
       console.warn(`[delete-image] Could not delete file ${filename}:`, err)
     }
 
+    // a layer a page still shows stays; the rest goes with the picture (until 18 Dec 2026 they stayed on disk, unseen)
+    const pages = (await Promise.all(htmlFiles.map((f) => readFile(path.join(sessionPath, f), 'utf-8').catch(() => '')))).join('\n')
+    let layersDeleted = 0
+    for (const f of parts) if (!pages.includes(f)) { try { await unlink(resolveSessionFile(sessionId, f)!); layersDeleted++ } catch { /* gone already */ } }
+
     return NextResponse.json({
       success: true,
+      layersDeleted,
       deleted: filename,
       referencesReplaced: references.filter((r) => r.file.endsWith('.html')).length,
     })

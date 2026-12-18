@@ -61,6 +61,8 @@ export interface CanvasPreviewProps {
   imageOpsSplitView?: ReactNode
   /** Fired after an NB3/PhotoCraft artifact action writes or updates a file (PSD, defringe, SVG text edit). */
   onArtifactUpdated?: (createdFiles?: string[]) => void
+  /** Opens a layered picture in the Layers tab. */
+  onOpenLayers?: (image: SourceImage) => void
 }
 
 function CanvasPreviewImpl({
@@ -80,9 +82,9 @@ function CanvasPreviewImpl({
   onImageNaturalSize,
   imageOpsSplitView,
   onArtifactUpdated,
+  onOpenLayers,
 }: CanvasPreviewProps) {
   const [checkerboard, setCheckerboard] = useState(false)
-  const [activeLayerPath, setActiveLayerPath] = useState<string | null>(null)
   const [cacheBust, setCacheBust] = useState(0)
 
   const liveSelectedImage = useMemo(() => {
@@ -94,14 +96,8 @@ function CanvasPreviewImpl({
   }, [sourceImages, selectedImage])
 
   useEffect(() => {
-    setActiveLayerPath(null)
     setCheckerboard(Boolean(liveSelectedImage?.nb3?.background === 'transparent'))
   }, [selectedImage?.path, liveSelectedImage?.nb3?.background])
-
-  const handleSelectLayerPath = useCallback((path: string | null) => {
-    setActiveLayerPath(path)
-    if (path) setCheckerboard(true)
-  }, [])
 
   const handleArtifactUpdated = useCallback(
     (createdFiles?: string[]) => {
@@ -223,7 +219,7 @@ function CanvasPreviewImpl({
                       />
                     )
                   }
-                  const rawDisplaySrc = activeLayerPath || selectedImage.path
+                  const rawDisplaySrc = selectedImage.path
                   const displaySrc = cacheBust > 0
                     ? `${rawDisplaySrc}${rawDisplaySrc.includes('?') ? '&' : '?'}v=${cacheBust}`
                     : rawDisplaySrc
@@ -490,8 +486,7 @@ function CanvasPreviewImpl({
           selectedImage={liveSelectedImage}
           checkerboard={checkerboard}
           onToggleCheckerboard={() => setCheckerboard((v) => !v)}
-          activeLayerPath={activeLayerPath}
-          onSelectLayerPath={handleSelectLayerPath}
+          onOpenLayers={onOpenLayers ? () => onOpenLayers(liveSelectedImage) : undefined}
           onArtifactUpdated={handleArtifactUpdated}
         />
       )}

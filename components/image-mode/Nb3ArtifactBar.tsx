@@ -5,8 +5,8 @@
  *
  * Surfaces:
  *   • Checkerboard alpha toggle (for RGBA PNG cutouts & layered SVGs)
- *   • Decomposed Layer Solo Preview pills (Composite / L1 / L2 / …)
- *   • Save to PSD / Download .psd (PhotoCraft craft-psd)
+ *   • A layered picture: its count, which opens it in the Layers tab — the one place for layers (18 Dec 2026)
+ *   • Save to PSD / Download .psd (PhotoCraft craft-psd), for a flat picture; a layered one's is in Layers › Download
  *   • Defringe Alpha (PhotoCraft matting color decontamination)
  *   • Edit SVG Text (live zero-cost <text>/<textPath> editor for SVG_LAYERING assets) + Download .svg
  */
@@ -18,9 +18,8 @@ export interface Nb3ArtifactBarProps {
   selectedImage: SourceImage
   checkerboard: boolean
   onToggleCheckerboard: () => void
-  /** Active solo layer path override (`null` = show main/composite image). */
-  activeLayerPath: string | null
-  onSelectLayerPath: (path: string | null) => void
+  /** Opens the picture in the Layers tab. */
+  onOpenLayers?: () => void
   /** Called after an op creates/updates a file so parent refreshes assets/preview. */
   onArtifactUpdated?: (createdFiles?: string[]) => void
 }
@@ -55,8 +54,7 @@ export function Nb3ArtifactBar({
   selectedImage,
   checkerboard,
   onToggleCheckerboard,
-  activeLayerPath,
-  onSelectLayerPath,
+  onOpenLayers,
   onArtifactUpdated,
 }: Nb3ArtifactBarProps) {
   const [busy, setBusy] = useState<string | null>(null)
@@ -73,7 +71,7 @@ export function Nb3ArtifactBar({
   const isSvgFile = /\.svg($|\?)/i.test(selectedImage.filename)
   const svgRelFile = nb3?.svgFile || (isSvgFile ? selectedImage.filename : null)
   const psdRelFile = localPsd || nb3?.psdFile || null
-  const layers = nb3?.layers || []
+  const layers = nb3?.layerState?.length ? nb3.layerState : nb3?.layers || []
   const isPng = /\.png($|\?)/i.test(selectedImage.filename)
   const isVideo = /\.(mp4|webm|mov)($|\?)/i.test(selectedImage.filename)
 
@@ -93,14 +91,7 @@ export function Nb3ArtifactBar({
           sessionId,
           filename: selectedImage.filename,
           operation: 'pack-psd',
-          params: layers.length
-            ? {
-                layers: layers.map((file, i) => ({
-                  file,
-                  name: i === 0 ? 'Layer 1 · Background Plate' : `Layer ${i + 1}`,
-                })),
-              }
-            : {},
+          params: {},
         }),
       })
       const data = await r.json()
@@ -121,21 +112,18 @@ export function Nb3ArtifactBar({
     } finally {
       setBusy(null)
     }
-  }, [sessionId, busy, selectedImage.filename, layers, flash, onArtifactUpdated])
+  }, [sessionId, busy, selectedImage.filename, flash, onArtifactUpdated])
 
   const handleDefringe = useCallback(async () => {
     if (!sessionId || busy) return
     setBusy('Defringing…')
     try {
-      const target = activeLayerPath
-        ? activeLayerPath.replace(new RegExp(`^/${sessionId}/`), '')
-        : selectedImage.filename
       const r = await fetch('/api/mcp/image-ops', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionId,
-          filename: target,
+          filename: selectedImage.filename,
           operation: 'defringe',
           params: { mode: 'decontaminate', radius: 4, amount: 0.85 },
         }),
@@ -150,7 +138,7 @@ export function Nb3ArtifactBar({
     } finally {
       setBusy(null)
     }
-  }, [sessionId, busy, activeLayerPath, selectedImage.filename, flash, onArtifactUpdated])
+  }, [sessionId, busy, selectedImage.filename, flash, onArtifactUpdated])
 
   const openSvgTextEditor = useCallback(async () => {
     if (!sessionId || !svgRelFile) return
@@ -256,7 +244,7 @@ export function Nb3ArtifactBar({
         </button>
 
         {/* PhotoCraft PSD Save / Download */}
-        {sessionId && (
+        {sessionId && !layers.length && (
           psdRelFile ? (
             <a
               href={`/${encodeURIComponent(sessionId)}/${psdRelFile.split('/').map(encodeURIComponent).join('/')}`}
@@ -269,7 +257,7 @@ export function Nb3ArtifactBar({
                 color: '#0EA5E9',
               }}
             >
-              ↓ PSD{layers.length ? ` (${layers.length}L)` : ''}
+              ↓ PSD
             </a>
           ) : (
             <button
@@ -285,7 +273,7 @@ export function Nb3ArtifactBar({
         )}
 
         {/* PhotoCraft Alpha Defringe on PNGs */}
-        {sessionId && (isPng || Boolean(activeLayerPath)) && (
+        {sessionId && isPng && !layers.length && (
           <button
             type="button"
             onClick={handleDefringe}
@@ -325,54 +313,11 @@ export function Nb3ArtifactBar({
           </>
         )}
 
-        {/* Layer Solo Preview Pills when decomposed */}
-        {sessionId && layers.length > 0 && (
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 2,
-              padding: '2px 3px',
-              borderRadius: 5,
-              background: 'var(--pill-bg, var(--bg-card-hover))',
-              border: '1px solid var(--pill-border, var(--border-card))',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => onSelectLayerPath(null)}
-              style={{
-                ...pill,
-                padding: '2px 6px',
-                border: 'none',
-                background: !activeLayerPath ? '#3B82F6' : 'transparent',
-                color: !activeLayerPath ? '#fff' : 'var(--text-muted)',
-              }}
-            >
-              All
-            </button>
-            {layers.map((lf, idx) => {
-              const lPath = `/${sessionId}/${lf}`
-              const isActive = activeLayerPath === lPath
-              return (
-                <button
-                  key={lf}
-                  type="button"
-                  onClick={() => onSelectLayerPath(isActive ? null : lPath)}
-                  title={idx === 0 ? `Layer 1 · Background Plate (${lf})` : `Layer ${idx + 1} (${lf})`}
-                  style={{
-                    ...pill,
-                    padding: '2px 6px',
-                    border: 'none',
-                    background: isActive ? '#3B82F6' : 'transparent',
-                    color: isActive ? '#fff' : 'var(--text-muted)',
-                  }}
-                >
-                  L{idx + 1}
-                </button>
-              )
-            })}
-          </div>
+        {layers.length > 0 && (
+          <button type="button" onClick={onOpenLayers} title="Open its layers: pick, move, change, Photoshop file, web layers"
+            style={{ ...pill, borderColor: '#F97316', background: 'rgba(249, 115, 22, 0.14)', color: '#F97316' }}>
+            {layers.length} layers →
+          </button>
         )}
 
         {toast && (

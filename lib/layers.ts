@@ -10,11 +10,12 @@
  *
  * Every action here is one image-op (`layers`), so Studio's Layers subtab and the agents' image_ops do the same thing.
  */
-import { copyFile, mkdir, writeFile } from 'fs/promises'
+import { copyFile, mkdir, unlink, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import sharp from 'sharp'
 import { callGemini, generateContentRaw } from './gemini'
+import { editInPlace, findAlpha } from './nb3-actions'
 import { appendLineageLocked, newGenerationId, originFrom, readLineage, withSessionLock } from './lineage-store'
 import { resolveInside } from './session-paths'
 import type { GenerationRecord, LayerState } from './types'
@@ -34,6 +35,10 @@ export type LayersAction =
   | { action: 'name' }
   | { action: 'edit'; indices: number[]; prompt: string; size?: '1K' | '2K' }
   | { action: 'add'; prompt: string; size?: '1K' | '2K' }
+  /** One layer into several: the things named get their own, what is left of it stays. */
+  | { action: 'split'; index: number; prompt: string; size?: '1K' | '2K' }
+  /** One thing out of a layer (the background unless `index` says otherwise) as its own layer, the hole filled in. */
+  | { action: 'cut'; subject: string; index?: number }
 
 export interface LayersResult {
   layers: LayerState[]
@@ -154,6 +159,13 @@ async function recordPicture(sessionId: string, picture: string, out: string, pr
   }))
 }
 
+/** A layer that fills the frame (a background), not a thing on a clear one. */
+function covers(raw: Buffer): boolean {
+  let solid = 0, seen = 0
+  for (let k = 3; k < raw.length; k += 4 * 97) { seen++; if (raw[k] > 250) solid++ }
+  return solid > seen * 0.97
+}
+
 /** A model answer → RGBA PNG at W×H. */
 async function answerLayer(dataUrl: string, W: number, H: number): Promise<Buffer> {
   return sharp(Buffer.from(dataUrl.split(',')[1], 'base64')).ensureAlpha().resize(W, H, { fit: 'fill' }).png().toBuffer()
@@ -183,6 +195,10 @@ const editPrompt = (name: string, instruction: string) =>
   `The first image is one layer ("${name}") of the layered scene in the second image. In it: ${instruction.trim()} ` +
   'Change only this layer. Keep its exact scale, position, bounds, orientation and perspective; match the light, colour and texture of the scene. ' +
   'Return ONLY this layer, isolated on a completely transparent background, as the full frame at the same size, the thing exactly where it was.'
+
+const splitPrompt = (name: string, instruction: string) =>
+  `This image is one layer ("${name}") of a layered scene, on a transparent background. Split it into layers: ${instruction.trim().replace(/^layers:\s*/i, '')}. ` +
+  'Each named thing on its own layer, full frame at the same size, exactly where it is, with clean edges; what one thing hid of another is filled in. Change nothing else.'
 
 const addPrompt = (instruction: string) =>
   `Into the scene in this image, add ${instruction.trim()}. Place it where it belongs, at a natural scale, lit like the scene. ` +
@@ -408,6 +424,79 @@ export async function runLayersAction(sessionDir: string, picture: string, a: La
       if (names?.[layers.length - 1]) layers[layers.length - 1].name = names[layers.length - 1]
       await save(sessionId, sessionDir, picture, prev, layers, W, H)
       files.push(out)
+      return done()
+    }
+
+    case 'split': {
+      const [i] = pick([a.index])
+      if (!a.prompt?.trim()) throw new Error('name the things this layer should be split into')
+      const l = layers[i], own = await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H)
+      const r = await callGemini({
+        prompt: splitPrompt(l.name, a.prompt),
+        sourceImages: [{ data: (await png(own, W, H).toBuffer()).toString('base64'), mimeType: 'image/png' }],
+        task: 'layer-decomposition', imageSize: a.size || '2K',
+      })
+      const got = await Promise.all(r.outputs.filter((o) => o.ext !== 'svg').map(async (o) => sharp(await answerLayer(o.dataUrl, W, H)).raw().toBuffer()))
+      const parts = got.filter((g) => !covers(g)), taken = new Uint8Array(W * H)
+      if (!parts.length) throw new Error(`Nano Banana 3 found nothing to take out of "${l.name}"`)
+      for (const g of parts) for (let k = 0; k < taken.length; k++) if (g[k * 4 + 3] > taken[k]) taken[k] = g[k * 4 + 3]
+      const made: LayerState[] = []
+      // what is left: a background keeps the model's filled-in plate; a clear layer its own pixels minus the parts
+      const plate = got.find(covers)
+      let rest: Buffer | null = null
+      if (i === 0) rest = plate || own
+      else {
+        rest = Buffer.from(own); let left = 0, had = 0
+        for (let k = 0; k < taken.length; k++) { if (own[k * 4 + 3] > 40) had++; rest[k * 4 + 3] = Math.round(own[k * 4 + 3] * (1 - taken[k] / 255)); if (rest[k * 4 + 3] > 40) left++ }
+        if (left < had * 0.03) rest = null
+      }
+      for (const [k, raw] of [...(rest ? [rest] : []), ...parts].entries()) {
+        const out = freeName(sessionDir, picture, `layer-${slug(l.name)}-part`)
+        await png(raw, W, H).toFile(join(sessionDir, out))
+        files.push(out)
+        made.push({ file: out, name: rest && k === 0 ? l.name : 'New layer', ...(l.hidden ? { hidden: true } : {}), ...(l.opacity != null ? { opacity: l.opacity } : {}) })
+      }
+      layers.splice(i, 1, ...made)
+      const names = await nameLayers(sessionDir, layers, W, H).catch(() => null)
+      if (names) for (const m of made) if (m.name === 'New layer') m.name = names[layers.indexOf(m)] || m.name
+      await save(sessionId, sessionDir, picture, prev, layers, W, H)
+      return done()
+    }
+
+    case 'cut': {
+      if (!a.subject?.trim()) throw new Error('say what to cut out')
+      const [i] = pick([a.index ?? 0]), l = layers[i], subject = a.subject.trim()
+      const own = await placedLayer(join(sessionDir, l.file), { ...l, opacity: 1 }, W, H)
+      const src = join(sessionDir, freeName(sessionDir, picture, 'cut-source'))
+      try {
+        await png(own, W, H).toFile(src)
+        const { alpha } = await findAlpha(src, subject)
+        const thing = Buffer.from(own), hole = Buffer.alloc(W * H); let n = 0
+        for (let k = 0; k < hole.length; k++) { thing[k * 4 + 3] = Math.round(own[k * 4 + 3] * alpha[k] / 255); if (thing[k * 4 + 3] > 24) { hole[k] = 255; n++ } }
+        if (n < 40) throw new Error(`"${subject}" was not found in "${l.name}"`)
+        // behind it: a background is filled in by the model inside the thing's place, everything else keeps its pixels
+        const soft = await sharp(hole, { raw: { width: W, height: H, channels: 1 } }).blur(Math.max(2, Math.min(W, H) * 0.004)).extractChannel(0).raw().toBuffer()
+        let behind: Buffer
+        if (covers(own)) {
+          for (let k = 0; k < hole.length; k++) hole[k] = soft[k] >= 10 ? 255 : 0
+          const r = await editInPlace({
+            prompt: `Remove ${subject} completely, with its shadow and reflection. Continue what is behind it: the same surfaces, pattern, light and grain. Add nothing new.`,
+            sourceImages: [{ data: (await png(own, W, H).removeAlpha().png().toBuffer()).toString('base64'), mimeType: 'image/png' }],
+            maskImage: { data: (await sharp(hole, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()).toString('base64'), mimeType: 'image/png' },
+          })
+          behind = await sharp(await answerLayer(r.outputs[0].dataUrl, W, H)).raw().toBuffer()
+        } else {
+          behind = Buffer.from(own)
+          for (let k = 0; k < hole.length; k++) behind[k * 4 + 3] = Math.round(own[k * 4 + 3] * (1 - alpha[k] / 255))
+        }
+        const out = freeName(sessionDir, picture, `layer-${slug(subject)}`)
+        await png(thing, W, H).toFile(join(sessionDir, out))
+        const under = freeName(sessionDir, picture, `layer-${slug(l.name)}`)
+        await png(behind, W, H).toFile(join(sessionDir, under))
+        layers.splice(i, 1, { ...l, file: under, dx: 0, dy: 0, web: undefined }, { file: out, name: subject.replace(/^(the|a|an)\s+/i, '').replace(/^./, (c) => c.toUpperCase()).slice(0, 40) })
+        files.push(out, under)
+      } finally { await unlink(src).catch(() => {}) }
+      await save(sessionId, sessionDir, picture, prev, layers, W, H)
       return done()
     }
   }

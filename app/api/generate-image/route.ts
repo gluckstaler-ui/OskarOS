@@ -68,9 +68,11 @@ function safeSlug(input: string): string {
 export async function POST(req: NextRequest) {
   const requestId = Date.now()
   console.log(`=== Image Generation API called [${requestId}] ===`)
+  let failedIn: string | undefined // the session, for the failure notice (the body can be read once)
 
   try {
     const body = await req.json() as ImageGenerationPayload
+    failedIn = body.sessionId
     const {
       sessionId,
       vibe,
@@ -142,14 +144,18 @@ export async function POST(req: NextRequest) {
       maskUsed: Boolean(maskImage),
       model: genResult.model,
     })
-    const filename = persisted.filename
-    // a state of another picture lies exactly on it: the same size to the pixel (18 Dec 2026)
+    let filename = persisted.filename
+    // a state of another picture lies exactly on it: the same size to the pixel, and the same kind of file (the model
+    // answers now JPEG, now PNG: one jar of four came as a 20 MB PNG, 18 Dec 2026)
     if (stateOf && resolveSessionFile(sessionId, stateOf)) {
       const base = await sharp(resolveSessionFile(sessionId, stateOf)!).metadata(), file = path.join(sessionDir, filename)
-      const made = await sharp(file).metadata()
-      if (base.width && base.height && (made.width !== base.width || made.height !== base.height)) {
-        const same = sharp(await fs.promises.readFile(file)).resize(base.width, base.height, { fit: 'fill' })
-        await (/\.jpe?g$/i.test(filename) ? same.jpeg({ quality: 95, chromaSubsampling: '4:4:4' }) : same).toFile(file)
+      const bytes = await fs.promises.readFile(file), made = await sharp(bytes).metadata()
+      const asJpeg = base.format === 'jpeg' && made.format !== 'jpeg', resize = base.width && base.height && (made.width !== base.width || made.height !== base.height)
+      if (asJpeg || resize) {
+        const same = resize ? sharp(bytes).resize(base.width, base.height, { fit: 'fill' }) : sharp(bytes)
+        filename = asJpeg ? filename.replace(/\.[^.]+$/, '.jpg') : filename
+        await (base.format === 'jpeg' ? same.jpeg({ quality: 95, chromaSubsampling: '4:4:4' }) : same).toFile(path.join(sessionDir, filename))
+        if (filename !== persisted.filename) await fs.promises.unlink(file)
       }
     }
     const publicPath = `/${sessionId}/${filename}`
@@ -254,14 +260,14 @@ export async function POST(req: NextRequest) {
       ...(genResult.notice ? { notice: genResult.notice } : {}),
       extraFiles: persisted.extraFiles,
       nb3: persisted.nb3,
-      createdFiles: persisted.createdFiles,
+      createdFiles: persisted.createdFiles.map((f) => (f === persisted.filename ? filename : f)),
     })
 
   } catch (error) {
     console.error(`[${requestId}] Image generation error:`, error)
-    const sessionIdForFailure = (await req.clone().json().catch(() => ({}))).sessionId
-    if (sessionIdForFailure) {
-      publish(sessionIdForFailure, {
+    // (until 18 Dec 2026 this read the used-up body again, threw, and the agent got a bare "HTTP 500" for every error)
+    if (failedIn) {
+      publish(failedIn, {
         type: 'image_failed',
         error: String(error),
         level: 'error',

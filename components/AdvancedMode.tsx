@@ -507,6 +507,8 @@ export function AdvancedMode({
     if (img) { setPerTabState((prev) => ({ ...prev, layers: { ...prev.layers, selectedImage: img } })); setSelectWhenListed(null) }
   }, [selectWhenListed, sourceImages])
   const [cameraRawFile, setCameraRawFile] = useState<string | null>(null)
+  // Layers › Light & colour: Camera Raw on one layer; what it saves becomes that layer's file
+  const [layerRaw, setLayerRaw] = useState<{ i: number; file: string } | null>(null)
 
   // ── VIDEO tabs (2026-10-23) ──────────────────────────────────────────────
   // Prompt, filename and active preset live in perTabState like every tab;
@@ -2086,6 +2088,7 @@ export function AdvancedMode({
                     onArtifactUpdated={() => {
                       void onSourceImagesRefresh?.()
                     }}
+                    onOpenLayers={(img) => { patchTab('layers', { selectedImage: img }); setActiveTab('layers') }}
                   />
                 )
               })()}
@@ -2102,7 +2105,8 @@ export function AdvancedMode({
           <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '3 / span 2' : '5 / span 2', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0 }}>
             <LayerStack api={layersApi} sessionId={sessionId} thumb={perTabState.layers.selectedImage?.path || null}
               onNameToPrompt={(name) => setLayerPrompt((p) => (p.trim() ? `${p.trimEnd()} ${name}` : name))}
-              onPictureMade={(f) => setSelectWhenListed(f)} />
+              onPictureMade={(f) => setSelectWhenListed(f)}
+              onLightAndColour={(i) => setLayerRaw({ i, file: layersApi.layers[i].file })} />
           </div>
           <div className="bento-card" style={{ gridColumn: effectiveExpanded ? '5 / span 2' : '7 / span 4', gridRow: 2, overflow: 'hidden', display: 'flex', minHeight: 0 }}>
             <LayerPrompt api={layersApi} prompt={layerPrompt} setPrompt={setLayerPrompt} onMade={(f) => setSelectWhenListed(f)} />
@@ -2243,6 +2247,15 @@ export function AdvancedMode({
             void emitSnackbar(sessionId, `camera raw → ${out}`, 'success')
             if (onSourceImagesRefresh) void onSourceImagesRefresh()
           }}
+        />
+      )}
+
+      {isLayersMode && layerRaw && sessionId && (
+        <CameraRawOverlay
+          sessionId={sessionId}
+          filename={layerRaw.file}
+          onClose={() => setLayerRaw(null)}
+          onSaved={(out) => { layersApi.replaceFile(layerRaw.i, out); setLayerRaw(null) }}
         />
       )}
 

@@ -328,10 +328,14 @@ export const CD_TOOL_DEFINITIONS = [
             'same turn — it costs context and tells you nothing more than one poll. ' +
             'If the job is "stuck", DO NOT poll again — surface to the user or call ' +
             'cancel_job.\n\n' +
+            'WAITING: when nothing else is left to do until a job ends, pass `wait` (seconds, up to 100): the answer ' +
+            'comes as soon as a running job has ended. Call it again while jobs still run. Never end your turn on ' +
+            '"the pictures are still running" when the user is waiting for the finished thing.\n\n' +
             'When jobId is omitted, returns ALL jobs for the session (newest first).',
         inputSchema: {
             type: 'object',
             properties: {
+                wait: { type: 'number', description: 'Seconds to wait for a running job to end, up to 100.' },
                 jobId: {
                     type: 'string',
                     description: 'The jobId returned by build_vibe / build_wireframes / generate_image. Omit to list all session jobs.',
@@ -963,7 +967,7 @@ export async function callCDTool(name, args, ctx) {
         // ── Phase 2.5: escrow polling + cancel ───────────────────────────────
         case 'job_status': {
             const jobId = args.jobId ? String(args.jobId).trim() : undefined;
-            const r = await postJson('/api/mcp/job-status', { sessionId, jobId });
+            const r = await postJson('/api/mcp/job-status', { sessionId, jobId, ...(Number(args.wait) > 0 ? { wait: Number(args.wait) } : {}) });
             if (!r.ok)
                 return { text: r.error || 'job_status failed', isError: true };
             // Return the structured payload — CD reads job.status / job.result / job.error.

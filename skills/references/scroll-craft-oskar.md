@@ -21,6 +21,8 @@ ten directions, wireframes and a choice of vibes. That is this path; the five ph
 4. **Make the pictures** (next section): the scenes first, then their layers and states from those same pictures. Look at
    every one before you go on; a state where something else moved, or a product with a wrong label, is made again.
    Independent pictures go out together (two run at a time).
+   While they run, write the spec; then wait with `job_status({ wait: 90 })`, again and again, until all are there: you
+   stay in this turn until the page stands and you have looked at it. Google is busy at times; the jobs keep trying.
 5. **`build_vibe`.** The spec names every file: which picture is split, which are states of which, which film.
 6. **Look at the page yourself**: `screenshot` with `scroll` on desktop and phone, and with `pointer` on every scene that
    answers to the cursor. What is wrong goes back to WebDev in one list. Then tell Ralph in three lines what it is, and what

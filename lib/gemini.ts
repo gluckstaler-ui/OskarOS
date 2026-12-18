@@ -222,8 +222,10 @@ export function extFromMime(mimeType: string | undefined): 'png' | 'jpg' | 'webp
 }
 
 function sniffDataUrl(input: string): { mimeType: string; data: string } {
-  const m = input.match(/^data:([^;]+);base64,([\s\S]+)$/i);
-  if (m) return { mimeType: m[1].toLowerCase(), data: m[2] };
+  // Only the head is matched: a regex over the whole string overflows the stack on a
+  // reference of a few MB (a 2K picture as base64 is about 5 MB).
+  const head = input.slice(0, 128).match(/^data:([^;,]+);base64,/i);
+  if (head) return { mimeType: head[1].toLowerCase(), data: input.slice(head[0].length) };
   return { mimeType: 'image/png', data: input };
 }
 

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AssetGrid } from '@/components/advanced/AssetGrid'
 import { useLayers } from '@/components/image-mode/layers/useLayers'
+import { CameraRawOverlay } from '@/components/image-mode/CameraRawTool'
 import { LayerCanvas, LayerPrompt, LayerStack } from '@/components/image-mode/layers/LayersPanels'
 import { originIn } from '@/lib/picture-origin'
 import type { SourceImage } from '@/lib/types'
@@ -17,6 +18,7 @@ export default function LayersHarness() {
   const [session, setSession] = useState<string | null>(null)
   const [images, setImages] = useState<SourceImage[]>([])
   const [selected, setSelected] = useState<SourceImage | null>(null)
+  const [raw, setRaw] = useState<{ i: number; file: string } | null>(null)
   const [prompt, setPrompt] = useState('')
   const [want, setWant] = useState<string | null>(null)
 
@@ -59,7 +61,8 @@ export default function LayersHarness() {
         {selected && !api.flat ? <LayerCanvas api={api} sessionId={session} /> : selected ? <img src={selected.path} alt={selected.filename} style={{ maxWidth: '100%', maxHeight: '100%', margin: 'auto' }} /> : null}
       </div>
       <div className="bento-card" style={{ overflow: 'hidden', display: 'flex', minHeight: 0 }} data-testid="stack">
-        <LayerStack api={api} sessionId={session} thumb={selected?.path || null} onNameToPrompt={(n) => setPrompt((p) => (p.trim() ? `${p.trimEnd()} ${n}` : n))} onPictureMade={setWant} />
+        <LayerStack api={api} sessionId={session} thumb={selected?.path || null} onNameToPrompt={(n) => setPrompt((p) => (p.trim() ? `${p.trimEnd()} ${n}` : n))} onPictureMade={setWant} onLightAndColour={(i) => setRaw({ i, file: api.layers[i].file })} />
+        {raw && <CameraRawOverlay sessionId={session} filename={raw.file} onClose={() => setRaw(null)} onSaved={(out) => { api.replaceFile(raw.i, out); setRaw(null) }} />}
       </div>
       <div className="bento-card" style={{ overflow: 'hidden', display: 'flex', minHeight: 0 }} data-testid="prompt">
         <LayerPrompt api={api} prompt={prompt} setPrompt={setPrompt} onMade={setWant} />

@@ -159,46 +159,47 @@ export async function POST(req: NextRequest) {
     target: dedupTarget,
     runner: async ({ signal }) => {
       const baseUrl = ownUrl()
-      let upstream: Response
-      try {
-        upstream = await fetch(`${baseUrl}/api/generate-image`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...internalHeaders() },
-          body: JSON.stringify({
-            sessionId: body.sessionId,
-            vibe: 'cd-direct',
-            purpose: slot,
-            prompt: body.prompt,
-            aspectRatio: ratio,
-            imageSize,
-            referenceImages,
-            background: body.background,
-            task: body.task,
-            thinkingLevel: body.thinkingLevel,
-            maskImage,
-            sourceFilenames: Array.isArray(body.refs) ? body.refs : [],
-            packPsd: body.packPsd,
-            defringe: body.defringe,
-            stateOf: body.state ? body.refs![0] : undefined,
-          }),
-          signal, // cancel_job propagates here
-        })
-      } catch (err) {
-        return {
-          ok: false as const,
-          error: `Internal call to /api/generate-image failed: ${err instanceof Error ? err.message : String(err)}`,
+      // Google's model is at times busy for minutes (HTTP 429, nothing made or charged). A job has time: it tries again
+      // for up to ten minutes before it gives up (18 Dec 2026).
+      type Made = { success?: boolean; filename?: string; path?: string; geminiText?: string | null; nb3?: Record<string, unknown>; createdFiles?: string[]; error?: string }
+      let data: Made = {}
+      for (const start = Date.now(); ;) {
+        let upstream: Response
+        try {
+          upstream = await fetch(`${baseUrl}/api/generate-image`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...internalHeaders() },
+            body: JSON.stringify({
+              sessionId: body.sessionId,
+              vibe: 'cd-direct',
+              purpose: slot,
+              prompt: body.prompt,
+              aspectRatio: ratio,
+              imageSize,
+              referenceImages,
+              background: body.background,
+              task: body.task,
+              thinkingLevel: body.thinkingLevel,
+              maskImage,
+              sourceFilenames: Array.isArray(body.refs) ? body.refs : [],
+              packPsd: body.packPsd,
+              defringe: body.defringe,
+              stateOf: body.state ? body.refs![0] : undefined,
+            }),
+            signal, // cancel_job propagates here
+          })
+        } catch (err) {
+          return {
+            ok: false as const,
+            error: `Internal call to /api/generate-image failed: ${err instanceof Error ? err.message : String(err)}`,
+          }
         }
-      }
-      const data = (await upstream.json().catch(() => ({}))) as {
-        success?: boolean
-        filename?: string
-        path?: string
-        geminiText?: string | null
-        nb3?: Record<string, unknown>
-        createdFiles?: string[]
-        error?: string
-      }
-      if (!upstream.ok || !data.success) {
+        data = (await upstream.json().catch(() => ({}))) as Made
+        if (upstream.ok && data.success) break
+        if (/stayed busy|HTTP 429/.test(data.error || '') && Date.now() - start < 600_000 && !signal.aborted) {
+          await new Promise((r) => setTimeout(r, 20_000 + Math.random() * 20_000))
+          continue
+        }
         return { ok: false as const, error: data.error || `HTTP ${upstream.status}` }
       }
       return {

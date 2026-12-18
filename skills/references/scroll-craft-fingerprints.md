@@ -28,6 +28,7 @@ changes only grammar and world will fail it.
 
 | Build | Grammar | Nav treatment | Hero device | Act-sequence shape | Close pattern | Signature move | World | Port |
 |---|---|---|---|---|---|---|---|---|
+| Bergblust (2026-12-18, `public/2026-12-18-bergblust/`) | Filmic, distinct scenes | No menu: logo left, the six-slot crate with jar count and the one action right | Depth scene from layers (push + cursor follow), headline in the sky top left | 7 acts: depth pin, count, lens split, scrub, state pin (peak, 520vh), pan, form | Empty jar beside the order form, holds | The crate: six slots that fill in each honey's colour, sixth jar ships free | Photographic, alpine apiary | none (session page) |
 
 *(empty: your first build has nothing to clear, so build whatever the interview
 points at. From the second onwards, this table is the constraint.)*
@@ -41,7 +42,7 @@ reusing: a grammar, a nav treatment, a close pattern, a signature move, an
 act-count-and-length band. The shared columns are what the next build inherits
 as a constraint, so writing them down is the whole point.
 
-Nothing is taken yet.
+- Bergblust: filmic with distinct scenes; a product that stays put while its state changes as the peak; a persistent order tally (crate) in the header as nav; close on the product in its empty state beside a form.
 
 ---
 

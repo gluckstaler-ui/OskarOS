@@ -7,7 +7,8 @@
 // fills images directly onto the live FigCraft canvas via `image.place` /
 // `image.replace`.
 // ============================================================================
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { GenerationRecord } from '@/lib/types'
 
 export interface StudioAssetItem {
   filename: string
@@ -32,7 +33,31 @@ interface Props {
   onAskCDAboutAsset?: (asset: StudioAssetItem) => void
 }
 
+/** The session's split pictures: their layers by name and file, and every file that is only a layer of one. */
+function useLayered(sessionId: string, assets: StudioAssetItem[]) {
+  const [made, setMade] = useState<{ layers: Map<string, { name: string; file: string }[]>; parts: Set<string> }>({ layers: new Map(), parts: new Set() })
+  useEffect(() => {
+    let gone = false
+    fetch(`/api/sessions/${encodeURIComponent(sessionId)}/lineage`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then(({ records = [] }: { records?: GenerationRecord[] }) => {
+        if (gone) return
+        const layers = new Map<string, { name: string; file: string }[]>(), parts = new Set<string>()
+        for (const r of records) {
+          for (const f of [...(r.nb3?.layers || []), ...(r.nb3?.layerState || []).map((l) => l.file)]) parts.add(f)
+          const ls = r.nb3?.layerState?.filter((l) => !l.hidden) || []
+          if (ls.length) layers.set(r.resultImage, ls.map((l) => ({ name: l.name, file: l.file })))
+        }
+        setMade({ layers, parts })
+      })
+      .catch(() => { /* the panel shows the files as they are */ })
+    return () => { gone = true }
+  }, [sessionId, assets])
+  return made
+}
+
 export function StudioAssetsPanel({
+  sessionId,
   assets,
   headerLeft,
   headerRight,
@@ -49,15 +74,34 @@ export function StudioAssetsPanel({
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
+  const { layers: layersOf, parts } = useLayered(sessionId, assets)
+  const [openLayers, setOpenLayers] = useState<string | null>(null)
+  const [placing, setPlacing] = useState<string | null>(null)
+  const [placeError, setPlaceError] = useState<string | null>(null)
+
+  /** A split picture goes onto the canvas as one group of its named layers, on the page that is open here. */
+  const placeLayers = async (asset: StudioAssetItem) => {
+    // /canvas/<session>/<page>: the address follows the page that is open (CanvasHost)
+    const page = window.location.pathname.split('/').slice(3).map(decodeURIComponent).join('/')
+    if (!page || page === 'design-system') { onPlaceOnCanvas(asset); return }
+    setPlacing(asset.filename); setPlaceError(null)
+    try {
+      const r = await fetch('/api/mcp/canvas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId, action: 'place_image', page, imageFile: asset.filename, layers: true, width: 960, reload: true }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`)
+    } catch (e) { setPlaceError(`${asset.filename}: ${e instanceof Error ? e.message : String(e)}`) } finally { setPlacing(null) }
+  }
+
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    if (!q) return assets
-    return assets.filter(
+    const whole = assets.filter((a) => !parts.has(a.filename)) // a layer is part of its picture, not an asset
+    if (!q) return whole
+    return whole.filter(
       (a) =>
         a.filename.toLowerCase().includes(q) ||
         (a.description || '').toLowerCase().includes(q),
     )
-  }, [assets, filter])
+  }, [assets, filter, parts])
 
   const handleUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return
@@ -188,7 +232,9 @@ export function StudioAssetsPanel({
             : 'Click Place to add an image to the canvas, or select a frame first to swap its fill.'
         }
       >
-        {hasCanvasSelection && selectedLabel ? (
+        {placeError ? (
+          <span style={{ color: '#f87171' }} title={placeError}>{placeError}</span>
+        ) : hasCanvasSelection && selectedLabel ? (
           <>
             <span style={{ color: 'var(--brand-green-bright, #15B981)' }}>●</span> Target:{' '}
             <strong style={{ color: 'var(--text-main)' }}>{selectedLabel}</strong>
@@ -231,7 +277,8 @@ export function StudioAssetsPanel({
             }}
           >
             {filtered.map((asset) => {
-              const isBusy = busyAsset === asset.filename
+              const isBusy = busyAsset === asset.filename || placing === asset.filename
+              const own = layersOf.get(asset.filename)
               const isImage = asset.kind === 'image'
               return (
                 <div
@@ -300,6 +347,13 @@ export function StudioAssetsPanel({
                         PDF
                       </div>
                     )}
+                    {own && (
+                      <button type="button" aria-label={`${own.length} layers`} title={openLayers === asset.filename ? 'Close the layers' : `${own.length} layers: open them here`}
+                        onClick={(e) => { e.stopPropagation(); setOpenLayers((o) => (o === asset.filename ? null : asset.filename)) }}
+                        style={{ position: 'absolute', left: 6, top: 6, height: 18, padding: '0 6px', borderRadius: 4, border: 'none', background: openLayers === asset.filename ? '#F97316' : 'rgba(0,0,0,0.68)', color: '#fff', fontSize: 10, fontWeight: 700, fontFamily: 'var(--font-mono)', cursor: 'pointer', lineHeight: 1 }}>
+                        {own.length} {openLayers === asset.filename ? '▾' : '▸'}
+                      </button>
+                    )}
                     {asset.size && (
                       <span
                         style={{
@@ -334,12 +388,19 @@ export function StudioAssetsPanel({
                     >
                       {asset.filename}
                     </div>
+                    {own && openLayers === asset.filename && [...own].reverse().map((l) => (
+                      <button key={l.file} type="button" title={`Place only ${l.name}`} onClick={() => onPlaceOnCanvas({ filename: l.file, path: `/${sessionId}/${l.file}`, kind: 'image' })}
+                        style={{ textAlign: 'left', padding: '3px 6px', borderRadius: 4, border: '1px solid var(--border-card)', background: 'transparent', color: 'var(--text-main)', fontSize: 10.5, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {l.name}
+                      </button>
+                    ))}
                     {isImage ? (
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => onPlaceOnCanvas(asset)}
+                          title={own ? `Place ${asset.filename} as a group of its ${own.length} layers` : undefined}
+                          onClick={() => (own ? void placeLayers(asset) : onPlaceOnCanvas(asset))}
                           style={{
                             flex: 1,
                             padding: '4px 6px',
@@ -356,7 +417,7 @@ export function StudioAssetsPanel({
                             fontFamily: 'inherit',
                           }}
                         >
-                          {isBusy ? '…' : '+ Place'}
+                          {isBusy ? '…' : own ? '+ Place layers' : '+ Place'}
                         </button>
                         {hasCanvasSelection && (
                           <button
