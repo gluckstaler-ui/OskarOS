@@ -6,22 +6,24 @@ the Creative Director that stresses **layers as website material**, informed by 
 (github.com/nateherkai/scroll-craft) brought in as a skill CD knows exists, after research, because it predates Nano Banana 3;
 the nightly run told what it now has to keep current; everything tested. Estimates are agent hours with tests and fixes.
 
-## Audit against the vision, 18 Dec 2026 — NOT done (Ralph: "check if all of the vision was implemented")
-Read from his full message of 17 Dec (48,661 characters, three video transcripts), not from this plan. The packages below
-landed as tools; what they are for did not:
-1. **No website was ever built with it.** The videos: one sentence to the agent → a finished scroll page of layers, states
-   and film. In Oskar: text in three agent files, zero pages, zero layered pictures outside the test session `canvas-e2e`.
-2. **The effects the videos are about have no code:** press and hold → the whole picture changes state, let go → back; a lens
-   that shows the other state or layer under the cursor; a magnifier. `scrollcraft.js` has scrub, pin, pan, reveal,
-   parallax, count, tilt, magnet, spotlight — none of these three.
-3. **WebDev cannot get at the layers:** no `image_ops`; `list_assets`/`find_assets` say nothing of layers, names, places.
-4. **PSD in:** no upload takes a `.psd`. PhotoCraft's `craft-psd` reads them (`PsdFile::from_bytes`); Oskar only writes.
-5. **Layers, missing:** Split further, Cut one more out, Light & colour on the pick (Camera Raw with the stack), split by
-   depth (Google's reel: "by object or by depth"), the count and named layers in BRIEF and STUDIO, no button to the canvas.
-6. **Two layer surfaces:** the preview's old L1…LN bar beside IMAGE › Layers. Deleting a layered picture leaves its layer
-   files on disk, hidden from the library.
-7. **PSD out** was broken by G and repaired 18 Dec: "Decompose to PSD", the PSD output and "Layered PSD" wrote none; the
-   preview's "Save PSD" wrote "Layer 1…N" without eye and moves over the good file.
+## The vision against the app, 18 Dec 2026
+Ralph asked whether the vision was there, not the plan. It was not; the gaps found that morning and what closed them:
+| Gap | Now |
+|---|---|
+| No website was ever built with it | One sentence to CD → `public/2026-12-18-bergblust/` (an invented honey farm): one question card, 11 pictures, 2 splits, 5 states, a film, one page. The path is in `skills/references/scroll-craft-oskar.md` § One sentence |
+| Press and hold, lens, magnifier had no code | `skills/scroll-layers/` (layers.js, layers.css, inline.mjs): also depth with camera and cursor, states over the scroll and on click, parts that fly, crumbs, floating, hover; keyboard, touch, reduced motion |
+| The layers never reached an agent: `image_ops` answered file names only | It answers names, places, eye; `web` gives the page markup; WebDev has the tool; `list_assets` shows layers and states |
+| CD could not film | `generate_video`: Omni Flash as a job, cut for scrolling, with its poster |
+| A state was only a masked edit | `generate_image` `state: true`: the same frame, size and file type, recorded as `variantOf` |
+| No Photoshop file could be opened | Every upload takes .psd/.psb (PhotoCraft's `craft-psd`); it becomes a layered picture; the file is never written over |
+| Photoshop export wrote nothing (broken by G) | Repaired (d69d730) |
+| Layers: Split further, Cut one more out, Light & colour, by depth | In the Layers tab and as `layers` actions `split` / `cut` |
+| Two layer bars; BRIEF and STUDIO knew nothing of layers; deletion left the files | One (the preview's button opens Layers); counts and names in both, Studio places the group; deletion takes them along |
+
+Found only by building for real, and fixed: a reference over a few MB crashed `generate_image` (a regex over the whole
+data URL); its error came back as a bare HTTP 500; jobs gave up after 90 s of a busy Google and lost any answer that took
+over 300 s (Node's fetch); no upload over 10 MB ever arrived (the login gate's request copy); the IMAGE tab cut every
+preview off at the right on a narrow window; a layer changed after a wait was shown but the old one saved.
 
 ## Packages landed, 17 Dec 2026 (each commit says how it was tested, with real Vertex calls where the model is in it)
 | # | Commit | What landed |

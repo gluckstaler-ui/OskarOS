@@ -169,7 +169,8 @@ Write today's deck into `db/flight-deck.json`, by the rules in `agents/CONSULAR-
 ## 6. Images, skills, the agents' tools
 
 **Nano Banana 3** (`lib/gemini.ts`, since 17 Dec 2026). No paid test call: read what the day did.
-- `logs/server.log` since your last line: `stayed busy` (Google's 429s waited out for 90 s) and `making it with`
+- `logs/server.log` since your last line: `stayed busy` (Google's 429s waited out for 90 s; an agent's job then tries
+  again for up to ten minutes) and `making it with`
   (a plain picture fell back to `gemini-nano-banana-2.1`). A few in a day is Google; every picture of the day is a
   fault of ours or a model that moved: a 404 on `gemini-nano-banana-3` means the model id changed — find the new id
   (Vertex's model list for the project), set `IMAGE_MODEL`, test one picture, commit.
@@ -186,6 +187,16 @@ Write today's deck into `db/flight-deck.json`, by the rules in `agents/CONSULAR-
 - Edit presets that became Camera Raw looks (Vibrant, Brighten, Dramatic Contrast, Vintage Film, Color Grade) are
   not to come back as model presets: a picture of the day made with one of those labels by Nano Banana is a sign that
   an old prompt or a pasted preset sent the photo to the model; say so in your line.
+
+**Photoshop files** (18 Dec 2026, `lib/craft/psd-read.ts`, `craft/image/src/psd.rs`). After a PhotoCraft update (§ 3)
+build the image module (`craft/build.sh image`) and run `npx vitest run lib/craft lib/layers.test.ts`: a packed file is
+read back with names, places, eye and opacity. A changed `craft-psd` API shows in that build first.
+
+**Pages made of layers** (`skills/scroll-layers/`, Oskar's own: hold, lens, magnifier, depth, states). `npx vitest run
+lib/scroll-layers.test.ts`, and one screenshot call with `pointer` on `canvas-e2e`'s `layers-test.html`: `{target:
+"layers-test.html", scroll: [0.25], pointer: {x: 0.3, y: 0.4, press: true}}` shows an orange on the plate; the same
+without `pointer` an empty plate. A browser update that breaks masks or pointer events shows there. When scroll-craft
+brings one of these effects itself, compare before you keep both.
 
 **scroll-craft** (`skills/scroll-craft/`, pin in its `UPSTREAM.md`). `git ls-remote https://github.com/nateherkai/scroll-craft HEAD`.
 When it is past the pin: clone it into a temp folder, replace `skills/scroll-craft/` with its
