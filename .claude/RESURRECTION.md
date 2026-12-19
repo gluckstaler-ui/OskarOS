@@ -212,6 +212,17 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-19 — Nightly audit on the MacBook (01:00–02:05)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **FigCraft 4b31bcb → 81a6f49** (89 commits, 8dd849c). `z-host-libraries-catalog` no longer fitted: FigCraft's Assets panel got a source choice (`local` is false when one library is chosen). Rewritten so both stay: FigCraft's choice and our order (libraries first while the file has nothing of its own). 18/18, an SVG logo on the canvas answers `svg.import`.
+- **A patch can fit, build and pass every check and still break something:** FigCraft added the key `"Library"` to `locales/en.toml`, our patch adds it too, a key twice makes the file unreadable, and the build only warns («the language is left out»: English plurals then read «1 warnings»). Found by reading the warnings of the build log, not by a test. Our line is out of the patch; `craft/update.sh` now stops on a key that stands twice, before the build. Read the warnings of a build that passed.
+- **PhotoCraft → 8811688, craft-libs af81ae1** (da50771). Three modules follow PhotoCraft now and all were rebuilt: Camera Raw, its GPU stage (`craft/image-gpu`), the selections (`craft/image-select`). The GPU comparison runs without a person in headless Google Chrome with WebGPU; GPU numbers and selection masks are the same as on the build of before.
+- **The 43 «context only» WhatsApp envelopes are explained:** all from before Baileys 7.2.0 (10 Dec); they were HD copies and album headers the old Baileys could not read. None since. Nothing to change.
+- **The day's 40 answers with 500** were all Ralph's working day on the picture editor (files caught half-edited, and the six faults his one-sentence build found and fixed at 09:15Z); every route answers 200 now. A quiet day otherwise: the Mac on the charger, 4 disconnects, 1 failed mail sweep (at the one idle sleep, 17:26).
+- **Still open, Ralph's:** the server is cron's child since 13 Dec and runs three times slower (`ops/launchd/ch.oskar.server.plist`, not installed; its restart also puts the WhatsApp fix a849092, the `[stall]` line and the 16 threads live); the trimmed `update-check.cjs` (uncommitted, from 11 Dec); `OSKAR_ALERT_EMAIL` not set on the MacBook.
+
 ## 2026-12-18 — Nightly audit on the MacBook (01:00–02:00)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
