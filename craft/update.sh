@@ -64,6 +64,9 @@ fit_patches() { # Oskar's patches on FigCraft $1: one whose surroundings moved i
     elif git -C "$up" apply --3way "../../$p" >/dev/null 2>&1; then git -C "$up" diff "$before" "$(git -C "$up" write-tree)" > "$p"; echo "fitted: $p (its surroundings moved)"
     else echo "doesn't fit: $p — FigCraft rewrote the same lines in:"; git -C "$up" diff --name-only --diff-filter=U; return 1; fi
   done
+  # a key Oskar's patches add that FigCraft now has too: the build only warns, and English is left out (19 Dec 2026, "Library")
+  local twice; twice=$(awk '/^\[/{t=$0} /^"/{k=$0; sub(/" = .*/,"\"",k); if(seen[t k]++) print k}' "$up/crates/ui-egui/locales/en.toml")
+  if [ -n "$twice" ]; then echo "doesn't fit: locales/en.toml has these keys twice, take Oskar's line out of its patch: $twice"; return 1; fi
   git -C "$up" reset -q --hard
 }
 
