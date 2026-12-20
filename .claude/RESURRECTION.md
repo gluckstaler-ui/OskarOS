@@ -212,6 +212,17 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-20 — Nightly audit on the MacBook (01:00–01:42)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **A quiet day: no answer outside 2xx/3xx in 13,418 log lines, no request over 10 s.** 22 WhatsApp `timedOut`: 21 at the second of a wake of the Mac (it slept through the early morning and most of the afternoon, on the charger at 100 %), one in a network outage of 14 minutes (23:50Z to 00:04Z) that also failed one mail sweep and tonight's first FigCraft fetch. The second start of the update ran through.
+- **One fault of ours, fixed (a732257):** the image list showed a picture twice and React warned of a key twice, when IMAGES.md holds two `####` blocks for the same file (generator and CD each wrote one). `getImageManifestsAction` now makes one asset per file.
+- **`[browser]` lines can be a day old:** a tab sends its kept console again when it reconnects. 52 «VersionSidebar was not found» at 03:56Z were 18 Dec's errors; the server wrote no `⨯` and answered no 500.
+- **FigCraft 81a6f49 → f533b99** (11 commits, 4104b4c): all six patches fit unchanged, 18/18, no TOML warning, editor 17 minutes. **PhotoCraft → 553f034, craft-libs ed96b7f** (106a386): the three modules rebuilt, GPU numbers and selection masks the same as before.
+- **Flight Deck:** Silke Lengler's card is gone (the lunch was 19 Dec). Two cards left: Feyer, Bettoni.
+- **Still open, Ralph's:** the server is cron's child since 13 Dec (`ops/launchd/ch.oskar.server.plist`, not installed); the trimmed `update-check.cjs` (uncommitted, from 11 Dec); `OSKAR_ALERT_EMAIL` not set on the MacBook.
+
 ## 2026-12-19 — Nightly audit on the MacBook (01:00–02:05)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
