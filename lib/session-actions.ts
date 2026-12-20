@@ -602,6 +602,23 @@ export async function getImageManifestsAction(
             ? actualFilename
             : `${vibeId}-${actualFilename}`
 
+          // One file is one asset. IMAGES.md can hold two `####` blocks for the
+          // same file (the generator's with the prompt, the CD's with the
+          // verdict): the second adds its flags to the first, it is not a
+          // second picture (it showed twice and gave a duplicate React key).
+          const same = manifests.get(vibeId)!.assets.find(a => a.id === assetId) as
+            (ImageAsset & { isActive?: boolean; isReplaced?: boolean }) | undefined
+          if (same) {
+            same.isActive = same.isActive || versionStatusLower.includes('active')
+            same.isReplaced = same.isReplaced || versionStatusLower.includes('replaced')
+            if (assetStatus === 'complete' && same.status !== 'complete') {
+              same.status = 'complete'
+              same.resultPath = resultPath
+              same.generatedUrl = resultPath
+            }
+            continue
+          }
+
           const asset = {
             id: assetId,
             filename: actualFilename,
