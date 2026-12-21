@@ -114,7 +114,7 @@ index 7b1bcccf5..1e01777a7 100644
          figcraft_ui_egui::egui_copy_text(&self.ctx, s);
      }
 diff --git a/crates/engine/src/assets/library.rs b/crates/engine/src/assets/library.rs
-index a6fd2d64c..3f90a1660 100644
+index c7dd5bdd0..5602d33da 100644
 --- a/crates/engine/src/assets/library.rs
 +++ b/crates/engine/src/assets/library.rs
 @@ -630,9 +630,29 @@ struct Entry {
@@ -244,7 +244,7 @@ index 6c6bedbef..0f198a8db 100644
              // A library link is stored in the document, so opening someone else's file would
              // otherwise reach whatever path it names. Only a path on this computer is followed: a
 diff --git a/crates/engine/src/cmd/library.rs b/crates/engine/src/cmd/library.rs
-index c30a1ccc4..c5b38e330 100644
+index 66738b690..e5229755a 100644
 --- a/crates/engine/src/cmd/library.rs
 +++ b/crates/engine/src/cmd/library.rs
 @@ -62,10 +62,17 @@ pub fn specs() -> Vec<CommandSpec> {
@@ -266,7 +266,7 @@ index c30a1ccc4..c5b38e330 100644
          spec!(
              "library.usage",
              "Library usage",
-@@ -841,11 +848,50 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
+@@ -848,11 +855,50 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
      Ok(res)
  }
  
@@ -321,13 +321,14 @@ index c30a1ccc4..c5b38e330 100644
          // Added by you: its server may be checked for updates from now on (#1097).
          s.allow_library(&path);
 diff --git a/crates/ui-egui/locales/en.toml b/crates/ui-egui/locales/en.toml
-index 8355bd0e3..fdaf30434 100644
+index 65aa85e41..77efeabce 100644
 --- a/crates/ui-egui/locales/en.toml
 +++ b/crates/ui-egui/locales/en.toml
-@@ -8,6 +8,22 @@
- name = "English"
- 
- [ui]
+@@ -12,6 +12,23 @@ name = "English"
+ "Collaboration" = "Collaboration"
+ "Files" = "Files"
+ "Integrations" = "Integrations"
++
 +# Oskar's patch (z-host-libraries-catalog): the session's pages and design systems on Home and in Assets
 +"Available design systems" = "Available design systems"
 +"Canvas edited" = "Canvas edited"
@@ -943,10 +944,10 @@ index b09b37efc..77a3e6984 100644
 +    chosen
 +}
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index a128b0065..a3fd133c5 100644
+index b9e70b2d4..1e35ad916 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -1006,8 +1006,13 @@ pub struct UiState {
+@@ -1010,8 +1010,13 @@ pub struct UiState {
      /// Save was answered: the files save next frame, once a panel field the click took the
      /// keyboard from has committed what was typed (as [`UiState::after_field`]).
      pub save_on_close: bool,
@@ -960,7 +961,7 @@ index a128b0065..a3fd133c5 100644
  impl Default for UiState {
      /// Seed the default UI state (panel widths, tabs, pages, Home, presenters, pickers and
      /// dialogs off, and the rest of the transient UI fields); `FigApp::new` overrides panel
-@@ -1171,6 +1176,7 @@ impl Default for UiState {
+@@ -1175,6 +1180,7 @@ impl Default for UiState {
              close_tab: None,
              close_after_save_as: None,
              save_on_close: false,
@@ -969,10 +970,10 @@ index a128b0065..a3fd133c5 100644
      }
  }
 diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
-index 2f2bd864d..8007ded66 100644
+index 792b40dc8..d20f521a8 100644
 --- a/crates/ui-egui/src/panels/assets_panel.rs
 +++ b/crates/ui-egui/src/panels/assets_panel.rs
-@@ -855,8 +855,45 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+@@ -856,8 +856,45 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
      let collapsed_id = Id::unique("asset_collapsed_libraries");
      let collapsed: HashSet<String> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
      let mut act = None;
@@ -1019,7 +1020,7 @@ index 2f2bd864d..8007ded66 100644
              title(ui, w, tr("Local components"));
              if listing.local.is_empty() {
                  if q.is_empty() {
-@@ -866,46 +903,27 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+@@ -867,46 +904,27 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
                      hint(ui, tr("No matching components"));
                  }
              }
@@ -1080,7 +1081,7 @@ index 2f2bd864d..8007ded66 100644
          }
      });
      render_thumbs(ui, w, &mut thumbs, &wanted);
-@@ -1268,7 +1286,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -1273,7 +1291,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
          form = PublishForm::default();
          // Other files read the saved file.
          app.save();
@@ -1090,7 +1091,7 @@ index 2f2bd864d..8007ded66 100644
          let v = r["version"].as_u64().unwrap_or(0);
          app.toast(if saved {
              trf("Published version {v}", &[("v", &v)])
-@@ -1595,6 +1614,54 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -1600,6 +1619,54 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
              }
          });
      }
@@ -1145,7 +1146,7 @@ index 2f2bd864d..8007ded66 100644
      ui.add_space(4.0);
      let mut add = false;
      start_row(ui, |ui| {
-@@ -1635,8 +1702,8 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -1640,8 +1707,8 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
          });
      }
      if add && !crate::menus::dev_mode_refuses(app, ADD) {
