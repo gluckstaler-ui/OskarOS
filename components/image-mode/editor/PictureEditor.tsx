@@ -37,6 +37,7 @@ import { usePicture, type Box, type Job, type Thing } from './usePicture'
 
 type Tool = 'select' | 'brush' | 'erase' | 'frame' | 'shot' | 'light' | 'style'
 const DOCK: { id: Tool; label: string; icon: FeatherName; tip: string }[] = [
+  { id: 'select', label: 'Pick', icon: 'mouse-pointer', tip: 'Pick a thing: drag it, pull a corner to resize it, turn it (V)' },
   { id: 'brush', label: 'Brush', icon: 'edit-3', tip: 'Brush over any part to pick it (W)' },
   { id: 'frame', label: 'Crop', icon: 'crop', tip: 'Crop, or go on beyond the edges (C)' },
   { id: 'shot', label: 'Camera', icon: 'camera', tip: 'The same moment from another camera (S)' },
@@ -503,6 +504,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     if (space || e.button === 1 || tool === 'shot') { grab.current = { do: 'pan', x: e.clientX, y: e.clientY, cx, cy, moved: false }; return }
     if (tool === 'frame' && frame) { grab.current = { do: 'frame', how: how || 'move', p, box: frame, moved: false }; return }
     if (tool === 'light') { grab.current = { do: 'light' }; setLight((l) => ({ ...l, x: clamp((p.x / W) * 100, 4, 96), y: clamp((p.y / H) * 100, 4, 96) })); return }
+    if (how && held && tool === 'brush' && how !== 'move') { grab.current = { do: 'thing', how, p, at: held.at, moved: false }; return }
     if (tool === 'brush') { if (!busyHand) { grab.current = { do: 'stroke', pts: [p], less: brush.less !== e.altKey }; setStroke([p]) } return }
     if (tool === 'erase') {
       if (eraseLayer && eraser.ready) { const back = brush.less !== e.altKey; grab.current = { do: 'erase', back }; dab(p, back, true) } else { const u = under(p); if (u && !u.thing && !isGround(u.layer)) pick([u.layer.id!]) }
@@ -633,10 +635,8 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     } else if (g.do === 'maybe') { if (g.thing) hold(g.thing, g.layer || null) }
     else if (g.do === 'thing' && heldRef.current) {
       const held = heldRef.current
-      if (g.moved) {
-        if (held.own) setHeld((h) => h && { ...h, from: h.hand ? h.from : { left: h.at.left, top: h.at.top, width: h.at.width, height: h.at.height }, at: h.hand ? h.from : h.at })
-        else settle({ ...held, at: wherePut(g, p, e) })
-      } else if (g.how === 'move' && !held.own) {
+      if (g.moved) settle({ ...held, at: wherePut(g, p, e) })
+      else if (g.how === 'move' && !held.own) {
         // clicked again: its parts, then what lies behind, then round to the front
         const l = layers.find((x) => x.id === held.layer) || ground, here = l ? thingsAt(l, p) : []
         const partOf = (t: Thing) => t.kind === 'part', i = here.findIndex((t) => t.name === held.name), parts = here.filter((t) => partOf(t) && t.name !== held.name)
@@ -793,7 +793,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
 
         {held && heldMoved && gap?.name === held.name && <Cut cut={gap} from={held.from} at={held.from} W={W} H={H} z={z} ox={ox} oy={oy} plain />}
         {held && heldMoved && cut?.name === held.name && <Cut cut={cut} from={held.from} at={held.at} W={W} H={H} z={z} ox={ox} oy={oy} />}
-        {held && !held.hand && !space3 && <div className={`pe-sel photo${held.lines ? ' slim' : ''}`} style={{ ...on(held.at), transform: turnedCss(held.at.angle) }} data-how="move">{!held.at.angle && <span className="pe-nametag at photo"><b>{held.label}</b>{held.own ? 'selected' : 'in the photo'}</span>}{handles(false)}</div>}
+        {held && !space3 && <div className={`pe-sel photo${held.lines ? ' slim' : ''}${held.hand && tool === 'brush' ? ' brushing' : ''}`} style={{ ...on(held.at), transform: turnedCss(held.at.angle) }} data-how="move">{!held.at.angle && <span className="pe-nametag at photo"><b>{held.label}</b>{held.own ? 'selected' : 'in the photo'}</span>}{handles(false)}</div>}
         {tool === 'select' && selBox && !selGround && !before && !space3 && <div className={`pe-sel slim layer${handLock ? ' locked' : ''}`} style={{ ...on(selBox), transform: turnedCss(selBox.angle) }}>{one && !selBox.angle && <span className="pe-nametag at layer"><b>{one.name}</b>{handLock ? 'locked' : one.kind === 'group' ? 'group' : 'layer'}</span>}{!handLock && handles(true)}</div>}
         {tool === 'frame' && frame && <div className="pe-sel pe-frame" style={on(frame)} data-how="move">{['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}</div>}
         {tool === 'light' && W > 0 && <><div className="pe-glow" style={{ ...on({ left: 0, top: 0, width: W, height: H }), background: `radial-gradient(circle at ${light.x}% ${light.y}%, ${kelvin(light.kelvin)}${Math.round(light.power * 1.4).toString(16).padStart(2, '0')} 0%, transparent 45%), rgba(0,0,0,${(light.contrast / 100) * 0.35})` }} /><div className="pe-sun" style={{ left: ox + (light.x / 100) * W * z, top: oy + (light.y / 100) * H * z, background: kelvin(light.kelvin) }} /></>}

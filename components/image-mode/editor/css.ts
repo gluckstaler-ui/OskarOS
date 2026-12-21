@@ -137,7 +137,7 @@ export const EDITOR_CSS = grown(`
 
 /* in the picture: green is a layer, teal and dashed is still in the photo */
 .pe-lines .photo .ink { stroke: var(--brand-teal-bright); stroke-dasharray: calc(var(--pe-u, 1) * 6px) calc(var(--pe-u, 1) * 4px); } .pe-lines .layer .ink { stroke: var(--brand-green-bright); } .pe-lines .photo .halo, .pe-lines .layer .halo { stroke: rgba(255,255,255,.85); }
-.pe-sel.photo { border: 1.5px dashed var(--brand-teal-bright); } .pe-sel.layer { border-color: var(--brand-green-bright); }
+.pe-sel.photo { border: 1.5px dashed var(--brand-teal-bright); } .pe-sel.brushing { pointer-events: none; background: none; } .pe-sel.brushing .h, .pe-sel.brushing .turn { pointer-events: auto; } .pe-sel.layer { border-color: var(--brand-green-bright); }
 .pe-nametag { display: inline-flex; gap: 6px; } .pe-nametag b { font-weight: 700; } .pe-nametag.photo { background: var(--brand-teal-bright); color: var(--bg-card); font-weight: 400; } .pe-nametag.layer { background: var(--brand-green-bright); color: var(--text-on-brand); font-weight: 400; } .pe-nametag.at { left: -1.5px; top: -5px; transform: translateY(-100%); }
 .pe-do button.lit { color: var(--brand-green-bright); box-shadow: inset 0 0 0 1px var(--brand-green-bright); } .pe-do button.photo { color: var(--brand-teal-bright); } .pe-do button.photo:hover { background: var(--brand-teal-bright); color: var(--bg-card); }
 
