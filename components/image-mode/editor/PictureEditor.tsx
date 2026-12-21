@@ -294,25 +294,13 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const heldOf = (t: Thing, l: LayerState | null): Held => ({ name: t.name, label: t.label, kind: t.kind, flat: t.kind === 'graphic', layer: isLayered ? l?.id : undefined, from: px(t.box), at: px(t.box), lines: t.lines })
   const targetOf = (h: Held): Target => ({ ...(h.own ? {} : { label: h.label }), box: box01(h.from), outline: h.lines, layer: h.layer, name: h.hand ? 'hand' : h.lines ? h.name : undefined })
   const cutStep = (h: Held) => ({ action: 'cut' as const, subject: h.own ? 'object' : h.label, box: box01(h.from), ...(h.layer ? { layer: h.layer } : {}) })
-  /** Things onto layers at once, with their own pixels along their outlines. What is behind them is painted in the background
-   *  (`heal`, below); until then a fill of this browser stands there. Null: an outline is missing. */
-  const lift = async (hs: Held[]): Promise<LayerState[] | null> => {
-    const from = layers.find((x) => x.id === hs[0].layer) || ground, key = (h: Held) => (h.hand ? 'hand' : h.lines && h.name) || ''
-    if (!from || hs.some((h) => !key(h))) return null
-    const got = await Promise.all(hs.map(async (h) => ({ mask: await selector.current?.mask(...sourceOf(key(h), from)).catch(() => null), gap: gap?.name === key(h) ? gap : await gapOf(key(h), from) })))
-    if (got.some((g) => !g.mask)) return null
-    const r = await pic.run(hs.length > 1 ? `Lifting out ${hs.length} things` : `Lifting out ${the(hs[0])}`, { action: 'lift', layer: isLayered ? from.id! : '1', at: hs.map((h) => box01(h.from)), things: hs.map((h, i) => ({ label: h.own ? 'Selection' : h.label, box: got[i].mask!.box, bytes: got[i].mask!.png.size, ...(h.flat ? { graphic: true } : {}) })), pixels: {} as never }, { at: box01(around(hs.map((h) => h.from))), pixels: new Blob(got.map((g) => g.mask!.png)) })
-    if (!r?.touched) return []
-    setGaps((m) => { const n = new Map(m); r.touched!.forEach((id, i) => { const g = got[i].gap; if (g) n.set(id, g) }); return n })
-    return r.touched.map((id) => r.layers.find((x) => x.id === id)!)
-  }
   /** As a layer of its own; then `then`. */
   const asLayer = async (h: Held | null, then?: (l: LayerState) => void): Promise<LayerState | null> => {
     if (!h) { if (one) then?.(one); return one }
     setHeld(null); setSay(''); setHover(null)
-    let l = (await lift([h]))?.[0]
-    // its outline is not there yet: Nano Banana finds it, which takes longer
-    if (l === undefined) { const r = await pic.run(`Lifting out ${the(h)}`, cutStep(h), { at: box01(h.from) }); l = r?.layers.find((x) => x.id === r.touched?.[0]) }
+    // Nano Banana makes the layer (Ralph, 21 Dec 2026): it cuts the thing out, draws what is hidden of it and paints what is
+    // behind it. The outlines this browser finds are for pointing at things, never for cutting.
+    const r = await pic.run(`Lifting out ${the(h)}`, cutStep(h), { at: box01(h.from) }), l = r?.layers.find((x) => x.id === r.touched?.[0])
     if (l) { setPicks([l.id!]); then?.(l) }
     return l || null
   }
@@ -327,10 +315,9 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     if (!t.length) return
     setMarks([]); setHover(null); setHeld(null); setSay('')
     if (t.length === 1) { void asLayer(heldOf(t[0], l)); return }
-    const ready = t.filter((x) => x.lines), rest = t.filter((x) => !x.lines)
     setPicks([])
-    if (ready.length) void lift(ready.map((x) => heldOf(x, l)))
-    if (rest.length) void pic.run(`Lifting out ${rest.length > 1 ? `${rest.length} things` : `the ${rest[0].label.toLowerCase()}`}`, { action: 'split', layer: isLayered ? l.id! : '1', things: rest.slice(0, 12).map((x) => ({ label: x.label, box: x.box })) }, { at: box01(around(rest.map((x) => px(x.box)))) })
+    // all in one step of Nano Banana's: each cut out, which stands before which read from the photo, what is behind painted
+    void pic.run(`Lifting out ${t.length} things`, { action: 'split', layer: isLayered ? l.id! : '1', things: t.slice(0, 12).map((x) => ({ label: x.label, box: x.box })) }, { at: box01(around(t.map((x) => px(x.box)))) })
   }
   // ── behind what was lifted: painted in the background, once ──
   const [gaps, setGaps] = useState(new Map<string, Cutout>()), [unpainted, setUnpainted] = useState(new Set<string>()), asked = useRef(new Set<string>())
