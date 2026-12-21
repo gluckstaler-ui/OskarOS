@@ -171,6 +171,31 @@ request, then `runLayersAction` directly. And always compare the flat result wit
 
 ---
 
+## 2026-12-21 — The picture desk: everything in its place, changes wait and run together (Opus 5.5)
+
+Ralph: "I asked you to have a look at two other mockups and take up the best parts, which you only partially did … you still don't
+understand how to properly integrate the different components … make layer should only run after the user has selected all layers …
+instead of using the button "export" for this action you have an export button which serves no purpose."
+
+- **The two mockups** are both versions of the picture desk prototype (artifact VxcUZKhcTKCTR3UvdQBjZt; v2's source in
+  docs/picture-desk-prototype/). Take from them, don't invent: one desk where every part has a fixed place, no floating menus.
+- **The layout (commit 2fa6df0):** picture card = header (file › picked, undo/redo, Original, zoom, Fit, 100 %, Flat/Depth, Download,
+  Only the picture) + strip (the tool in the hand and its options) + rail (Pick V, Area B, Erase E, Frame C, Light L, Camera S, Style Y)
+  + picture + bar (picked chip, its verbs, ONE words field, the waiting chips, "Apply N changes"). Band under it: Library | Layers |
+  History | Recipes (AdvancedMode `roomy` = window ≥ 1500 × 1040; lower = left column with tabs). Right column: Picked and develop | CD.
+- **Nano Banana changes wait** (`wait()` in PictureEditor) as chips and as tags at their place, with ghosts; "Apply" groups edits of one
+  layer whose places touch into one step, the rest run side by side. By hand = at once. Test it: drag the man, colour the camel, ⌫ the
+  cat → three chips → Apply → "2 changes" + "Remove the black cat".
+- **Make a layer only ticks; the layers card's foot button** (where Export was) makes all ticked in one go: 3 layers in 5.4 s.
+  Export is Download in the header, with "the picked layer alone".
+- **Camera Raw inside the desk** (`into` prop of CameraRawOverlay): its stage over the picture, its sliders in the right column. Develop
+  on a thing in the photo lifts it first.
+- **Steps on different layers never wait for each other** (`writesOf`/`waitsFor` in lib/layer-places.ts, in the server and the browser):
+  Camera Raw on a freshly lifted layer saved while the painting behind it was still at Google; `develop` writes via `onNow`.
+- **Check a low window without touching his:** put the page in an iframe of 1440 × 880 in your own tab. The header there lost Download
+  off its right edge → container query on `.pe-head`.
+- `ssh` to the hub refused after a reboot: `ssh-add --apple-load-keychain`, then push.
+
 ## 2026-12-18 (night) — The picture editor, third version: seen at Ralph's size, layers after his prototype (Opus 5.5)
 
 Ralph: "unusable in terms of ux. nobody can use it … you never stepped back and looked at what and how you could use it."
