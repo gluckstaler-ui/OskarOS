@@ -212,6 +212,16 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-21 — Nightly audit on the MacBook (01:11–01:58)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **The Mac was restarted by a person on 20 Dec at 15:30** (a video in Chrome before, VLC after; `shutdown_stall` report). The server came back by cron at 15:32, still cron's child. What waited for a server start is live: the `[stall]` line, the reaction filed as `🤩 [Reaktion]`, the HD copy dropped. **The SSH keys are locked again:** the hub cannot be read or pushed to from here until Ralph unlocks them; GitHub works.
+- **A quiet day in the log:** two 500s, both the cold model probe in the first seconds after the server start (known, the cron child's slowness). 19 WhatsApp `timedOut`, each within 26 s of a sleep or wake in `pmset -g log`; 33 `[stall]` lines, each with a sleep inside its length (checked by script). WhatsApp said `installed-not-paired` at 01:12 (between a timeout and the 5-minute retry); connected after the wake call.
+- **FigCraft f533b99 → 8b08843** (69 commits, 4b633aa): the first start stopped after ten seconds, the catalog patch and FigCraft both add keys at the top of `[ui]` in `locales/en.toml`. Both blocks stay; the other five patches fit. FigCraft now builds on craft-libs d4d1ef7 with a new egui and winit and a `craft-agent` crate; nothing of ours needed a change. Editor 19 min, design module 9, 18/18. **PhotoCraft → 2481bfc, craft-libs e90dded** (f4cc345): three modules rebuilt, GPU numbers 1/19/16/1 and the selection masks as before.
+- **Flight Deck:** unchanged, proven again: Feyer, Bettoni; queue 8. All 40 new rows are WhatsApp In on P001.
+- **Still open, Ralph's:** unlock the SSH keys (`ssh-add`); the server as cron's child (`ops/launchd/ch.oskar.server.plist`, not installed); the uncommitted canvas files and `update-check.cjs` of 11 Dec; `OSKAR_ALERT_EMAIL` not set on the MacBook.
+
 ## 2026-12-20 — Nightly audit on the MacBook (01:00–01:42)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
