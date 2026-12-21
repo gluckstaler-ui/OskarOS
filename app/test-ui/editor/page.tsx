@@ -22,7 +22,8 @@ export default function EditorHarness() {
     setAt({ session, file: p.get('file') || 'falcamel.jpg' })
     setPictures((p.get('pictures') || 'falcamel.jpg,logo.png').split(','))
   }, [])
-  const changed = useCallback(() => {}, [])
+  // as the Studio: the desk follows the file a step wrote (a flat picture becomes its -edit.png with the first step)
+  const changed = useCallback((now: string) => setAt((a) => (a && a.file !== now ? { ...a, file: now } : a)), [])
   if (!at) return null
   const card = { minWidth: 0, minHeight: 0, overflow: 'hidden', display: 'flex' } as const
   return (

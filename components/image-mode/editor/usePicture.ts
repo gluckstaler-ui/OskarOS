@@ -115,6 +115,9 @@ export function usePicture(sessionId: string, filename: string, changed: (pictur
   }, [])
 
   useEffect(() => {
+    // the page follows the file a step of ours wrote (a flat picture's first step makes its -edit.png): nothing to open, and the
+    // steps waiting behind it go on
+    if (filename === picture.current && docRef.current) return
     const turn = ++opened.current
     picture.current = filename
     base.current = []; pending.current = []; dropped.current = []
