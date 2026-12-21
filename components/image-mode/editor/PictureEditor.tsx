@@ -981,7 +981,7 @@ function Working({ job, at, stage, u, seconds, stop }: { job: Job; at: React.CSS
       {on ? <span className="pe-spin" /> : <Feather name="clock" size={13} />}
       <b>{job.label}</b>
       <span className="pe-mono">{on ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'next'}</span>
-      {on && job.tries > 2 && <em>Google is full, still asking</em>}
+      {on && job.tries > 2 && <em>Vertex: this project's pictures per minute are used up, asking again</em>}
       <button onClick={stop} title="Stop it: the picture stays as it was" aria-label={`Stop: ${job.label}`}><Feather name="x" size={13} /></button>
     </div>
   </>

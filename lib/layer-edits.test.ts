@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lightInWords, settle, shadowOf, cleanAgainst, type Lifted } from './layer-edits'
+import { lightInWords, settle, shadowOf, cleanAgainst, toPhoto, type Lifted } from './layer-edits'
 
 describe('what stands in front of a thing that gets a layer (settle)', () => {
   it('a thing lying on it goes along; one that reaches beyond it stays in the picture', async () => {
@@ -61,4 +61,24 @@ it('FIT IN gives a pot in front of the thing back to the scene, to the pixel, th
   const at = (x: number, y: number) => alpha[y * W + x]
   expect([at(200, 150), at(200, 124), at(176, 150)].map((v) => v < 20)).toEqual([true, true, true])
   expect([at(232, 118), at(168, 182), at(100, 100), at(200, 112)].map((v) => v > 235)).toEqual([true, true, true, true])
+})
+
+describe('a layer keeps the photo\'s colours (toPhoto)', () => {
+  it('a robe drawn pale lilac is purple again; what something before it hides and the drawn hidden part do not count', () => {
+    const W = 300, H = 200, w = 200, h = 160, at = { left: 50, top: 20, width: w, height: h }, photo = Buffer.alloc(W * H * 4, 255), rgba = Buffer.alloc(w * h * 4, 0), alpha = Buffer.alloc(w * h, 255), cover = Buffer.alloc(W * H)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = ((y + at.top) * W + x + at.left) * 4, shade = 0.6 + 0.4 * (x / w), behindSofa = y >= 130
+      const purple = [82 * shade, 28 * shade, 184 * shade]
+      // the photo: the robe, and where the sofa stands before it, the sofa; the model: the robe paler, and whole
+      for (let c = 0; c < 3; c++) { photo[o + c] = Math.round(behindSofa ? [170, 30, 40][c] : purple[c]); rgba[i * 4 + c] = Math.round(purple[c] * 0.55 + 110) }
+      rgba[i * 4 + 3] = 255
+      if (x < 40) cover[(y + at.top) * W + x + at.left] = 255 // a thing in front of it: there the photo shows that thing
+      if (x < 40) for (let c = 0; c < 3; c++) photo[o + c] = [20, 20, 20][c]
+    }
+    const g = { thing: { label: 'Man', box: [0, 0, 1, 1] }, at, alpha, rgba, tuned: rgba } as unknown as Lifted
+    toPhoto(g, photo, W, cover)
+    const px = (x: number, y: number) => [0, 1, 2].map((c) => rgba[(y * w + x) * 4 + c])
+    const want = (x: number) => [82, 28, 184].map((v) => v * (0.6 + 0.4 * (x / w)))
+    for (const x of [60, 120, 190]) px(x, 60).forEach((v, c) => expect(Math.abs(v - want(x)[c])).toBeLessThan(4))
+  })
 })

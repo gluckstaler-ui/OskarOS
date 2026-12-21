@@ -171,6 +171,27 @@ request, then `runLayersAction` directly. And always compare the flat result wit
 
 ---
 
+## 2026-12-21 (evening) — Make layers = ONE request to Nano Banana; Vertex measured again (Opus 5.5)
+
+Ralph: "If I select 6 layers I expected you to send one request with those 6 layers you moron. also you still use the lasso algo to
+[make] objects in a layer, the best example is the camel in edit-hero-cr-2-edit-2.psd or the red cat … Further we have a fucking
+vertex account you idiot." All three were right:
+- **takeOut sent one call per thing (findAlpha on its crop) plus fill calls, then `settle`/`snap` cut the result with difference
+  cells**: his camel's legs came out chewed, the cat's edge a blob. Now `takeApart` (lib/layer-edits.ts): ONE Nano Banana 3 call,
+  prompt = numbered list (1 = plate without them, 2… = each thing on transparent, in place, its box), the photo sent at FULL size
+  (5440 × 3008 came back 5440 × 3008, plate + 6 things, ~4–5 min). Nano's alpha is the layer's outline, registered with
+  lib/craft/register.ts. The plate goes in only where the things were (their alphas grown). `toPhoto`: each thing's colours fitted
+  to the photo (run 1 drew his purple robe pale lilac). What stays and overlaps a thing is NAMED in its line (objectsIn boxes): unnamed,
+  run 1 drew the camel's legs whole over the sofa; named, run 2 ended them behind it. Run 2 vs original RMSE 0.024 (run 1 0.055).
+  Left: where a thing's ground shadow was the plate is a little lighter (the shadow goes with the thing). takeOut/snap deleted.
+- **My "Vertex gives one picture a minute" was WRONG** (probes ran while Oskar's own retries hammered the project). Clean probes: one
+  at a time → a picture every 8–9 s for a while, then a few a minute; three at once → one through, two refused 45 s. lib/gemini.ts:
+  IMAGE_CALLS_AT_ONCE = 1, undici Agent with 15-min timeouts on every Vertex call (Node's fetch dies after 5 min; the 6-thing answer
+  took 4). Editor wording: "Vertex: this project's pictures per minute are used up, asking again" (was "Google is full").
+  NEVER again suggest AI Studio / a Gemini API key: Vertex is the account; the fix is fewer, bigger calls.
+- Tested in /test-ui/editor on copies public/layers-e2e/falcamel-split.png and falcamel-split2.png (his original 1-1.png), six things
+  ticked by click, Make 6 layers. tsc clean, 896 tests.
+
 ## 2026-12-21 — The picture desk: everything in its place, changes wait and run together (Opus 5.5)
 
 **REJECTED, TAKEN BACK THE SAME DAY (ed95a33).** Ralph: "you basically [took] every bad idea you could find and made everything almost

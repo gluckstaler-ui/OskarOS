@@ -219,7 +219,7 @@ export function LayerPanel(p: LayerPanelProps) {
         )}
       </div>
       <footer className="pe-foot pe-make">
-        <button className="pe-btn photo" disabled={!photo || !wanted.length} data-testid="pe-make" onClick={() => { if (photo) p.makeLayers(photo.of) }} title={wanted.length ? 'All that are ticked, in one go: Nano Banana cuts each out and paints what is behind' : 'Tick what should become a layer above, then make them all here in one go'}><Feather name="layers" size={14} />{wanted.length ? `Make ${wanted.length} ${wanted.length === 1 ? 'layer' : 'layers'}` : 'Make layers'}</button>
+        <button className="pe-btn photo" disabled={!photo || !wanted.length} data-testid="pe-make" onClick={() => { if (photo) p.makeLayers(photo.of) }} title={wanted.length ? 'All that are ticked, in one request to Nano Banana: each on a layer of its own, what was behind painted' : 'Tick what should become a layer above, then make them all here in one go'}><Feather name="layers" size={14} />{wanted.length ? `Make ${wanted.length} ${wanted.length === 1 ? 'layer' : 'layers'}` : 'Make layers'}</button>
         <button className="pe-btn" disabled={!free.length} onClick={() => p.mark(free, wanted.length < free.length)}>{wanted.length && wanted.length === free.length ? 'None' : 'All'}</button>
       </footer>
     </section>

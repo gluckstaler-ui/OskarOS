@@ -1,3 +1,4 @@
+import { Agent } from 'undici'
 import { VERTEX_KEY_FILE, vertexAccount, vertexHeaders } from '@/lib/vertex'
 
 // Gemini model endpoint - Nano Banana 3 (2026-12-08): native RGBA transparency, prompt-driven
@@ -18,12 +19,11 @@ const TEXT_MODEL = process.env.OSKAR_TEXT_MODEL || 'gemini-3.8-flash';
  * Setup and the tested request rules: docs/ops/vertex-setup.md.
  */
 const VERTEX_LOCATION = 'global'
-// A 429 on Vertex means Google's shared capacity for the model is busy, not a project quota
-// (all quotas at 0 % on 2026-10-22); it comes in bursts. In Nano Banana 3's launch week it came 52 times around
-// 21 answers, and more than 2 image calls at once always drew it (study, 10 Dec 2026). So: at most 2 image calls
-// in flight. Room comes back in short windows (18 Dec: asked every 5 s for a minute, 1 of 11 got through; a refusal
-// takes 0.2 s and costs nothing), so a busy answer is asked again every 3–6 s for up to 3 minutes: waits of 15–30 s
-// between tries slept through the windows.
+// A 429 on Vertex here means this project asked for more Nano Banana 3 pictures than it gets: measured 21 Dec 2026, one
+// at a time it got a picture every 8–9 s for a while (4 in 35 s), then a few a minute (4 in 3 min); three at once, one
+// got through and the other two were refused for 45 s. So ONE image call at a time, and a step asks for all it needs
+// in one call (takeApart: six things and their ground in one answer). A refusal takes 0.1 s and costs nothing; it is
+// asked again every 3–6 s for up to 3 minutes.
 const VERTEX_BUSY_BUDGET_MS = 180_000
 /** Nano Banana 3 refused for this long: the same picture is asked for on Google's priority lane (Priority PayGo), at
  *  1.8 times the price ($0.09 instead of $0.05 for 2K, $0.20 instead of $0.11 for 4K). Ralph, 18 Dec 2026: yes, after
@@ -31,7 +31,9 @@ const VERTEX_BUSY_BUDGET_MS = 180_000
  *  and the fallback model stay on the normal lane. A refusal costs nothing on either lane. */
 const PRIORITY_AFTER_MS = 30_000
 const PRIORITY_LANE = { 'X-Vertex-AI-LLM-Shared-Request-Type': 'priority' }
-const IMAGE_CALLS_AT_ONCE = 2
+const IMAGE_CALLS_AT_ONCE = 1
+/** Six layers in one answer took 4 min (21 Dec 2026): Node's fetch gives up on an answer after 5. */
+const LONG_ANSWERS = new Agent({ headersTimeout: 900_000, bodyTimeout: 900_000 })
 /** The model a plain picture is made with when Nano Banana 3 stays busy: the one Oskar used before (A, 17 Dec 2026).
  *  What only Nano Banana 3 does (clear background, layers, vector, upscale, a mask, 8K) never falls back. */
 export const FALLBACK_IMAGE_MODEL = process.env.OSKAR_IMAGE_FALLBACK_MODEL || 'gemini-nano-banana-2.1'
@@ -173,7 +175,8 @@ async function postGenerateContent(body: any, model: string = IMAGE_MODEL): Prom
           method: 'POST',
           headers: { ...(await vertexHeaders()), ...(priority ? PRIORITY_LANE : {}) },
           body: payload,
-        })
+          dispatcher: LONG_ANSWERS,
+        } as RequestInit)
       } catch (e) {
         // the connection broke: asked again, twice at most, and not after a wait that was as long as a whole answer
         if (++lost > 2 || Date.now() - began > 200_000) throw new Error(`The connection to Google broke (${(e as Error).message}). Nothing was made. Try again.`)

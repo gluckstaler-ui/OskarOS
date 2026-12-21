@@ -5,17 +5,18 @@
  * The photo keeps its own pixels. The model is asked about a part of it (around what changes), and only what it
  * changed inside the places asked about is laid back in, at the photo's full size; everything else stays as it was, bit
  * for bit. So a picture does not wear out from version to version, as it does in Flow, which draws all of it again.
- * Splitting and cutting out take only WHERE a thing is from the model: the pixels are the photo's own, the model's
- * only where something in front hid them.
+ * Splitting and cutting out are Nano Banana's: one request gives back the layer without the things and each thing on a
+ * layer of its own, its outline the model's (takeApart).
  */
 import { createHash } from 'crypto'
 import { existsSync } from 'fs'
 import { mkdir, readFile, stat, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import sharp from 'sharp'
-import { callGemini } from './gemini'
+import { callGemini, generateContentRaw } from './gemini'
 import { editInPlace, findAlpha, membraneCorrection, nearestRatio } from './nb3-actions'
 import { defringeImage } from './craft/psd-pack'
+import { placeAnswer, register } from './craft/register'
 import { askJson, flat, isOpaque, onNow, pixelsOf, save, store, within, type Doc, type Pixels } from './layers'
 import { resolveInside } from './session-paths'
 import { alike, clampBox, places, type Box, type EditStep } from './layer-places'
@@ -599,20 +600,6 @@ async function stand(photo: Buffer, W: number, H: number, all: Lifted[]): Promis
   return order
 }
 
-/** The outline against what was behind: a pixel next to it that is another one now than in the photo belonged to the thing. */
-async function snap(g: Lifted, plate: Buffer, W: number): Promise<void> {
-  const { width: w, height: h } = g.at, N = w * h, now = crop(plate, W, g.at), r = Math.max(1.2, Math.min(w, h) * 0.0022)
-  const mask = Buffer.alloc(N)
-  for (let i = 0; i < N; i++) mask[i] = g.visible[i] > 128 ? 255 : 0
-  const near = await sharp(mask, { raw: { width: w, height: h, channels: 1 } }).blur(r).extractChannel(0).raw().toBuffer()
-  for (let i = 0; i < N; i++) {
-    if (g.alpha[i] > 250 || near[i] < 14) continue
-    const o = i * 4, d = Math.max(Math.abs(g.own[o] - now[o]), Math.abs(g.own[o + 1] - now[o + 1]), Math.abs(g.own[o + 2] - now[o + 2]))
-    const a = Math.max(0, Math.min(255, Math.round(((d - 26) / 44) * 255)))
-    if (a > g.alpha[i]) { g.alpha[i] = a; g.hid[i] = 0 }
-  }
-}
-
 /** Fills the places things were taken from, with what is behind them; things near each other together. */
 async function fill(rgba: Buffer, W: number, H: number, taken: Lifted[], ground = ''): Promise<void> {
   const groups: (typeof taken)[] = []
@@ -647,9 +634,7 @@ async function fill(rgba: Buffer, W: number, H: number, taken: Lifted[], ground 
  * would, and stays clear elsewhere. The model sees it on a flat colour that is nowhere in it, and that colour is clear again.
  */
 async function fillClear(rgba: Buffer, W: number, H: number, taken: Lifted[], name: string): Promise<void> {
-  const grounds: [string, number[]][] = [['green', [0, 190, 60]], ['blue', [30, 60, 230]], ['magenta', [230, 0, 200]], ['grey', [128, 128, 128]]]
-  const near = grounds.map(([, g]) => { let n = 0; for (let o = 0; o < rgba.length; o += 4 * 37) if (rgba[o + 3] > 128 && Math.hypot(rgba[o] - g[0], rgba[o + 1] - g[1], rgba[o + 2] - g[2]) < 90) n++; return n })
-  const [word, key] = grounds[near.indexOf(Math.min(...near))], on = Buffer.allocUnsafe(rgba.length), out = new Uint8Array(W * H)
+  const [word, key] = groundFor(rgba), on = Buffer.allocUnsafe(rgba.length), out = new Uint8Array(W * H)
   for (let o = 0; o < rgba.length; o += 4) { const a = rgba[o + 3] / 255; for (let c = 0; c < 3; c++) on[o + c] = Math.round(rgba[o + c] * a + key[c] * (1 - a)); on[o + 3] = 255 }
   const before = Buffer.from(on)
   await fill(on, W, H, taken, ` The flat ${word} is empty ground: the ${name.toLowerCase()} goes on behind what is removed, with its own outline; where nothing of it would be, the ground is the same flat ${word}.`)
@@ -663,41 +648,113 @@ async function fillClear(rgba: Buffer, W: number, H: number, taken: Lifted[], na
   }
 }
 
-/** Takes things out of a layer, each onto its own; what was behind them is filled in (a clear layer stays clear there). */
-async function takeOut(doc: Doc, l: LayerState, p: Pixels, things: Thing[], note: string): Promise<string[]> {
-  const { width: W, height: H } = p, solid = isOpaque(p.rgba), rest = Buffer.from(p.rgba), was = await lookInto(doc, l)
-  const done = new Map<Thing, Lifted>()
-  // what is mostly hidden can't be told from the photo: it waits until what stands before it is gone
-  let left = things
-  for (let round = 0; round < 3 && left.length; round++) {
-    let busy: unknown
-    const got = (await sideBySide(left, 2, (t) => lift(rest, W, H, t).catch((e) => { busy = e; return null }))).flatMap((g) => (g ? [g] : []))
-    if (!got.length && !done.size && busy) throw busy
-    const good = got.filter((g) => g.match >= (round ? 0.6 : 0.75))
-    if (!good.length) break
-    for (const g of good) done.set(g.thing, g)
-    await stand(p.rgba, W, H, things.flatMap((t) => done.get(t) || []))
-    left = left.filter((t) => !done.has(t))
-    if (solid) { await fill(rest, W, H, good); for (const g of good) await snap(g, rest, W) }
-    else await fillClear(rest, W, H, good, l.name)
+/**
+ * A thing's colours as the photo has them: per channel the straight line from the model's values to the photo's, fitted
+ * where the thing is solid and nothing before it (`cover`) hides it; the worst third of the fit is left out and it is
+ * fitted again (there the model drew what the photo hides: the camel's legs behind the sofa).
+ */
+export function toPhoto(g: Lifted, photo: Buffer, W: number, cover: Buffer): void {
+  const { width: w, height: h } = g.at, at: number[] = []
+  for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) { const i = y * w + x; if (g.alpha[i] >= 250 && cover[(y + g.at.top) * W + x + g.at.left] < 8) at.push(i) }
+  if (at.length < 200) return
+  const ph = (i: number, c: number) => photo[(((i / w) | 0) + g.at.top) * W * 4 + ((i % w) + g.at.left) * 4 + c]
+  const line = (c: number, use: number[]) => {
+    let n = 0, a = 0, b = 0, aa = 0, ab = 0
+    for (const i of use) { const u = g.rgba[i * 4 + c], v = ph(i, c); n++; a += u; b += v; aa += u * u; ab += u * v }
+    const va = aa - (a * a) / n, k = va > 1 ? Math.max(0.5, Math.min(2, (ab - (a * b) / n) / va)) : 1
+    return { k, d: (b - k * a) / n }
   }
-  // all are out: which stands before which, and then each from the front to the back, under what stands before it
-  const order = await stand(p.rgba, W, H, things.flatMap((t) => done.get(t) || []))
-  if (!done.size) throw new Error(`Nano Banana 3 could not cut out ${things.map((t) => t.label).join(', ') || 'anything'} cleanly. Name one thing, or try again.`)
-  const id = newIds(doc.layers), gid = id(), made: LayerState[] = []
-  for (const g of [...order].reverse()) {
-    const t = g.thing
-    const m = await store(doc, { id: id(), name: t.label, ...(t.graphic ? { graphic: true } : {}) }, { rgba: g.rgba, left: p.left + g.at.left, top: p.top + g.at.top, width: g.at.width, height: g.at.height })
-    // an edge pixel still carries what was behind it: lifted out
-    await defringeImage(join(doc.dir, m.file), join(doc.dir, m.file), { mode: 'decontaminate', radius: 3, amount: 0.85 }).catch(() => {})
-    made.push(m)
+  let fit = [0, 1, 2].map((c) => line(c, at))
+  const off = (i: number) => Math.max(...[0, 1, 2].map((c) => Math.abs(g.rgba[i * 4 + c] * fit[c].k + fit[c].d - ph(i, c))))
+  const kept = at.map((i) => [off(i), i]).sort((p, q) => p[0] - q[0]).slice(0, Math.ceil(at.length * 0.66)).map((p) => p[1])
+  fit = [0, 1, 2].map((c) => line(c, kept))
+  for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) g.rgba[i * 4 + c] = Math.max(0, Math.min(255, Math.round(g.rgba[i * 4 + c] * fit[c].k + fit[c].d)))
+}
+
+/** A flat colour that is nowhere in a clear layer: its empty ground while the model sees it. */
+function groundFor(rgba: Buffer): [string, number[]] {
+  const grounds: [string, number[]][] = [['green', [0, 190, 60]], ['blue', [30, 60, 230]], ['magenta', [230, 0, 200]], ['grey', [128, 128, 128]]]
+  const near = grounds.map(([, g]) => { let n = 0; for (let o = 0; o < rgba.length; o += 4 * 37) if (rgba[o + 3] > 128 && Math.hypot(rgba[o] - g[0], rgba[o + 1] - g[1], rgba[o + 2] - g[2]) < 90) n++; return n })
+  return grounds[near.indexOf(Math.min(...near))]
+}
+
+/**
+ * Things out of a layer, each onto a layer of its own, in ONE request to Nano Banana 3. Ralph, 21 Dec 2026: "If I select
+ * 6 layers I expected you to send one request with those 6 layers", and "nano banana needs to do the layering". It gives
+ * back the layer without them (what was behind them painted) and each of them alone on a clear ground, whole, in place,
+ * at the picture's full size (his FalCamel picture: the plate and six things in one answer, 5440 × 3008, about 4 min).
+ * Its outlines are the layers' outlines: no outline of the browser's and no map of differences cuts them (the camel's
+ * legs came out chewed that way). The plate goes in only where the things were: elsewhere the layer keeps its pixels.
+ */
+async function takeApart(doc: Doc, l: LayerState, p: Pixels, things: Thing[], note: string): Promise<string[]> {
+  const { width: W, height: H } = p, N = W * H, solid = isOpaque(p.rgba), was = await lookInto(doc, l), n = things.length
+  const [word, key] = groundFor(p.rgba), shown = Buffer.from(p.rgba)
+  if (!solid) for (let o = 0; o < N * 4; o += 4) { const a = shown[o + 3] / 255; for (let c = 0; c < 3; c++) shown[o + c] = Math.round(shown[o + c] * a + key[c] * (1 - a)); shown[o + 3] = 255 }
+  const at = (b: Box) => `[${[b[1], b[0], b[3], b[2]].map((v) => Math.round(v * 1000)).join(', ')}]`
+  // what stays in the picture and lies over a thing is named with it, so Nano Banana ends the thing along it: unnamed,
+  // it drew the camel's legs whole over the sofa that stands before them (21 Dec 2026)
+  const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]), meet = (a: Box, b: Box) => area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])])
+  const inLayer = (b: Box): Box => clampBox([(b[0] * doc.W - p.left) / p.width, (b[1] * doc.H - p.top) / p.height, (b[2] * doc.W - p.left) / p.width, (b[3] * doc.H - p.top) / p.height])
+  const stays = (await objectsIn(doc, l).catch(() => [] as Found[])).filter((f) => !f.kind).map((f) => ({ label: f.label.toLowerCase(), box: inLayer(f.box) }))
+    .filter((f) => !things.some((t) => meet(t.box, f.box) > 0.5 * Math.max(area(t.box), area(f.box))))
+  const over = (t: Thing) => { const o = stays.filter((f) => meet(t.box, f.box) > 0.02 * area(t.box) && area(f.box) < 0.6).sort((a, b) => meet(t.box, b.box) - meet(t.box, a.box)).slice(0, 4).map((f) => `the ${f.label}`); return o.length ? ` What stays on the plate and overlaps it: ${o.join(', ')}; where one of these stands in front of it, it ends exactly along that edge, as in this image (what it holds or wears goes with it).` : '' }
+  const prompt = `Decompose this image into separate full-canvas raster layers, each exactly as large as this image and aligned with it pixel for pixel. Return exactly ${n + 1} images, in this order:\n` +
+    `1. The background plate: this image with the ${n === 1 ? 'thing' : `${n} things`} below removed, each with its shadow and reflection, and what was behind continued: the same surfaces, pattern, light and grain. Everything else stays exactly as it is.` +
+    (solid ? '' : ` The flat ${word} is empty ground: it stays the same flat ${word} wherever nothing of the ${l.name.toLowerCase()} would be.`) + '\n' +
+    things.map((t, i) => `${i + 2}. The ${t.label.toLowerCase()} at ${at(t.box)} alone on a fully transparent background, at exactly the place and size it has in this image, its own pixels as they are.${over(t)}`).join('\n') +
+    `\n${n > 1 ? `Each thing is whole: where another of these ${n} things stands in front of it, draw the part that is hidden. ` : ''}Where something that stays on the background plate stands in front of a thing, the thing ends along that edge, as in this image. Boxes are [ymin, xmin, ymax, xmax] in thousandths of the image.`
+  const sent = (await sharp(shown, { raw: { width: W, height: H, channels: 4 } }).removeAlpha().jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer()).toString('base64')
+  const res = await generateContentRaw({
+    contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: sent } }] }],
+    generationConfig: { responseModalities: ['IMAGE'], imageConfig: { imageSize: sizeFor(W, H) }, thinkingConfig: { includeThoughts: false, thinkingLevel: 'HIGH' } },
+  })
+  if (!res.ok) throw new Error(res.status === 429 ? 'Vertex kept refusing: this project had made as many pictures as it may per minute. Nothing was changed; try again.' : `Nano Banana 3 answered ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  const pictures: string[] = ((await res.json())?.candidates?.[0]?.content?.parts || []).filter((x: any) => !x.thought && x.inlineData?.data).map((x: any) => x.inlineData.data)
+  if (pictures.length !== n + 1) throw new Error(`Nano Banana 3 gave back ${pictures.length} pictures for the ground and ${n === 1 ? 'one thing' : `${n} things`}. Nothing was changed; try again.`)
+  const full = (b64: string) => sharp(Buffer.from(b64, 'base64')).ensureAlpha().resize(W, H, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer()
+  // drawn a few pixels off: it goes where the photo has it (lib/craft/register.ts)
+  const placed = async (rgba: Buffer) => { const a = await register(rgba, shown, 4, W, H); return a.score >= 0.6 ? placeAnswer(rgba, W, H, a) : rgba }
+  const plate = await placed(await full(pictures[0])), got: Lifted[] = []
+  for (let i = 0; i < n; i++) {
+    const rgba = await placed(await full(pictures[i + 1]))
+    let x0 = W, y0 = H, x1 = -1, y1 = -1
+    for (let y = 0, o = 3; y < H; y++) for (let x = 0; x < W; x++, o += 4) if (rgba[o] >= 16) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+    if (x1 < 0) continue // nothing came back for it: it stays where it is, in the picture
+    const r = { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, own = crop(rgba, W, r), alpha = Buffer.allocUnsafe(r.width * r.height)
+    for (let k = 0; k < alpha.length; k++) alpha[k] = own[k * 4 + 3]
+    got.push({ thing: things[i], at: r, own: crop(shown, W, r), tuned: own, hid: Buffer.alloc(alpha.length), alpha, match: 1, rgba: own, visible: alpha })
   }
+  if (!got.length) throw new Error(`Nano Banana 3 gave back nothing of ${listed(things.map((t) => t.label))}. Nothing was changed; try again.`)
+  // the plate goes where the things were and a little beyond (their shadow, the light on their edge), softly
+  const hole = Buffer.alloc(N)
+  for (const g of got) for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const v = g.alpha[y * g.at.width + x], k = (y + g.at.top) * W + x + g.at.left; if (v > hole[k]) hole[k] = v }
+  const wide = await sharp(hole, { raw: { width: W, height: H, channels: 1 } }).blur(Math.max(2, Math.max(W, H) * 0.006)).extractChannel(0).raw().toBuffer()
+  for (let k = 0; k < N; k++) wide[k] = wide[k] >= 8 ? 255 : 0
+  const m = await sharp(wide, { raw: { width: W, height: H, channels: 1 } }).blur(1.5).extractChannel(0).raw().toBuffer(), rest = Buffer.from(p.rgba)
+  for (let k = 0, o = 0; k < N; k++, o += 4) {
+    if (!m[k]) continue
+    const w = m[k] / 255
+    if (solid) { for (let c = 0; c < 3; c++) rest[o + c] = Math.round(p.rgba[o + c] * (1 - w) + plate[o + c] * w); continue }
+    // a clear layer: its flat ground is clear again
+    const d = Math.hypot(plate[o] - key[0], plate[o + 1] - key[1], plate[o + 2] - key[2]), a = Math.max(0, Math.min(1, (d - 40) / 60)), pa = p.rgba[o + 3] / 255, na = a * w + pa * (1 - w)
+    for (let c = 0; c < 3; c++) { const pc = a ? Math.max(0, Math.min(255, (plate[o + c] - key[c] * (1 - a)) / a)) : 0; rest[o + c] = na ? Math.round((pc * a * w + p.rgba[o + c] * pa * (1 - w)) / na) : 0 }
+    rest[o + 3] = Math.round(na * 255)
+  }
+  // which stands before which: where two overlap, the one in front is what the photo shows
+  const order = inDepth(shown, W, got), id = newIds(doc.layers), gid = id(), made: LayerState[] = [], cover = Buffer.alloc(N)
+  // the photo's colours: Nano Banana drew the man's purple robe pale lilac once (21 Dec 2026). Each thing's colours are
+  // matched to the photo where it is seen there, the front one first; nothing of its outline changes
+  for (const g of order) {
+    toPhoto(g, shown, W, cover)
+    for (let y = 0; y < g.at.height; y++) for (let x = 0; x < g.at.width; x++) { const v = g.alpha[y * g.at.width + x], k = (y + g.at.top) * W + x + g.at.left; if (v > cover[k]) cover[k] = v }
+  }
+  for (const g of [...order].reverse()) made.push(await store(doc, { id: id(), name: g.thing.label, ...(g.thing.graphic ? { graphic: true } : {}) }, { rgba: g.rgba, left: p.left + g.at.left, top: p.top + g.at.top, width: g.at.width, height: g.at.height }))
   let keep = solid
   if (!solid) { let had = 0, has = 0; for (let k = 3; k < rest.length; k += 4) { if (p.rgba[k] > 40) had++; if (rest[k] > 40) has++ } keep = has > had * 0.03 }
   const ground = keep ? await store(doc, { id: l.id!, name: l.name, locked: l.locked }, { ...p, rgba: rest }) : null, all = ground ? [ground, ...made] : made
   if (ground) await handOn(doc, was, ground, (t) => (order.some((g) => alike(g.thing, t)) ? null : t))
-  await save(doc, inPlace(doc, l, all, gid), clip(`${note}: ${made.map((m) => m.name).reverse().join(', ')}`, 80))
-  return made.map((m) => m.id!)
+  await save(doc, inPlace(doc, l, all, gid), clip(`${note}: ${made.map((x) => x.name).reverse().join(', ')}`, 80), { sent: prompt })
+  return made.map((x) => x.id!)
 }
 
 const listed = (names: string[]) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '))
@@ -767,11 +824,11 @@ export async function split(doc: Doc, l: LayerState, prompt?: string, wanted?: {
   if (wanted?.length) {
     // picked one by one: exactly these; which stands before which is read from the photo
     const x = (v: number) => (v * doc.W - p.left) / p.width, y = (v: number) => (v * doc.H - p.top) / p.height
-    return takeOut(doc, l, p, wanted.slice(0, 12).map((t) => ({ label: clip(t.label, 40), box: clampBox([x(t.box[0]), y(t.box[1]), x(t.box[2]), y(t.box[3])]) })), 'Split')
+    return takeApart(doc, l, p, wanted.slice(0, 12).map((t) => ({ label: clip(t.label, 40), box: clampBox([x(t.box[0]), y(t.box[1]), x(t.box[2]), y(t.box[3])]) })), 'Split')
   }
   const things = await locate(p, prompt?.trim().replace(/^layers:\s*/i, ''))
   if (!things.length) throw new Error(prompt?.trim() ? `"${prompt.trim()}" was not found in "${l.name}"` : `nothing to take out of "${l.name}"`)
-  return takeOut(doc, l, p, things.slice(0, 12), 'Split')
+  return takeApart(doc, l, p, things.slice(0, 12), 'Split')
 }
 
 /** One thing out of a layer (at `box`, 0–1 of the picture, when it was clicked). */
@@ -782,7 +839,7 @@ export async function cut(doc: Doc, l: LayerState, subject: string, box?: Box): 
   const b = box && clampBox([(box[0] * doc.W - p.left) / p.width, (box[1] * doc.H - p.top) / p.height, (box[2] * doc.W - p.left) / p.width, (box[3] * doc.H - p.top) / p.height])
   const t = b ? { label: name, box: b } : (await locate(p, name))[0]
   if (!t) throw new Error(`"${subject.trim()}" was not found in "${l.name}"`)
-  return takeOut(doc, l, p, [{ ...t, label: name, graphic: (await graphicsIn(doc, l)).some((g) => alike({ ...g, label: name }, { label: name, box: t.box })) }], 'Cut out')
+  return takeApart(doc, l, p, [{ ...t, label: name, graphic: (await graphicsIn(doc, l)).some((g) => alike({ ...g, label: name }, { label: name, box: t.box })) }], 'Cut out')
 }
 
 /**
