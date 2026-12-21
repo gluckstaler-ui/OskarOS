@@ -179,6 +179,10 @@ unusable … take everything back and redo the layers only." What stands: Friday
 versions as an OVERLAY over the picture's right edge, only when there are versions (they never were a column). Kept invisible fixes:
 writesOf/waitsFor, no reopen on the editor's own -edit file. What follows below describes the rejected desk: do not rebuild it.
 Lesson: change only the parts he names; what he already uses (versions overlay, Layers/Assets switch, chat on the right) stays.
+Then (300b8e8): **layers are Nano Banana's, never the browser's.** Ralph: "you currently use the lasso to create a mask which is then
+sent to nano banana??? nano banana needs to do the layering otherwise we get complete garbage." The browser `lift` (outline → mask →
+photo pixels) is gone from the editor; Make layers and every "make it a layer" run `split`/`cut` → `takeOut`. Not seen on screen yet:
+Node was upgraded under the running :3000 at 12:03 and it cannot compile until restarted.
 
 Ralph: "I asked you to have a look at two other mockups and take up the best parts, which you only partially did … you still don't
 understand how to properly integrate the different components … make layer should only run after the user has selected all layers …
