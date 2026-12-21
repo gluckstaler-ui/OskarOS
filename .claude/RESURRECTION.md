@@ -195,6 +195,9 @@ instead of using the button "export" for this action you have an export button w
 - **Check a low window without touching his:** put the page in an iframe of 1440 × 880 in your own tab. The header there lost Download
   off its right edge → container query on `.pe-head`.
 - `ssh` to the hub refused after a reboot: `ssh-add --apple-load-keychain`, then push.
+- **A flat picture's first step writes its -edit.png; the Studio follows that file.** That used to REOPEN the editor and silently drop
+  every step still waiting behind it (1d9221a: no reopen of a file the editor moved to itself). The test page now follows the file
+  too; before, it hid this. Check with three removals on a flat copy and one Apply.
 
 ## 2026-12-18 (night) — The picture editor, third version: seen at Ralph's size, layers after his prototype (Opus 5.5)
 
