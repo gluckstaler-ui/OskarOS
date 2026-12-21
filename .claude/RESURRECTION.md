@@ -173,6 +173,13 @@ request, then `runLayersAction` directly. And always compare the flat result wit
 
 ## 2026-12-21 — The picture desk: everything in its place, changes wait and run together (Opus 5.5)
 
+**REJECTED, TAKEN BACK THE SAME DAY (ed95a33).** Ralph: "you basically [took] every bad idea you could find and made everything almost
+unusable … take everything back and redo the layers only." What stands: Friday's editor and Studio layout, plus only the layers redo
+(card ticks, the foot button where Export was makes all ticked, no Export, narrow left card switching Layers/Assets as before) and the
+versions as an OVERLAY over the picture's right edge, only when there are versions (they never were a column). Kept invisible fixes:
+writesOf/waitsFor, no reopen on the editor's own -edit file. What follows below describes the rejected desk: do not rebuild it.
+Lesson: change only the parts he names; what he already uses (versions overlay, Layers/Assets switch, chat on the right) stays.
+
 Ralph: "I asked you to have a look at two other mockups and take up the best parts, which you only partially did … you still don't
 understand how to properly integrate the different components … make layer should only run after the user has selected all layers …
 instead of using the button "export" for this action you have an export button which serves no purpose."
