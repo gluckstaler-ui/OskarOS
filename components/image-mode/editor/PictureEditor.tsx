@@ -1,49 +1,43 @@
 'use client'
 
 /**
- * IMAGE › EDIT: the picture, as large as its card allows, its versions at the right edge, its layers in the library's card
- * (LayerPanel, put into `panel`). The third version (18 Dec 2026, evening), after two that nobody could use.
- *
- *   · What is a layer and what is still in the photo is told apart everywhere (after Ralph's picture desk prototype):
- *     green and "layer", teal, dashed and "in the photo". Every thing in the photo has a button that makes it a layer;
- *     a colour, a sentence, a move or a removal need none. What does need one (vector, eraser, Camera Raw) makes it first.
- *   · One thing is picked, in the picture or in the list. The field is where the thing is; with nothing picked it is
- *     below, for the whole picture. There are never two.
- *   · Every step runs when it is asked for: ↵, a click on a tile, letting go. What will happen shows at once (the cut-out
- *     at its new place, the hole closed, the new colour) until Nano Banana has made it real.
- *   · What is still in the photo moves in the scene (Nano Banana: contact, shadow, what stands before it). A layer moves as
- *     it is, at once; FIT IN does the same for it when it is asked for. Layers are made only when the button is pressed, all
- *     that are marked in one go (Ralph, 18 Dec 2026).
- *   · Sizes grow with the card (`--pe-u`): Ralph's window is 3887 px wide.
+ * IMAGE › EDIT: the picture desk (after the two picture desk prototypes, 18 Dec 2026, and Ralph's word on them, 21 Dec).
+ * Everything about one picture has its own place, nothing floats over it:
+ *   the picture card   its header (file, undo, Original, zoom, Flat/Depth, Download), a strip with the tool in the hand, the
+ *                      tools at its left, the picture, and THE BAR under it: what is picked and its verbs, the one field
+ *                      for words, and the changes that wait, made together with APPLY;
+ *   slots of the desk  LAYERS (layers, and what is in the photo with a tick each; MAKE LAYERS at its foot makes all that
+ *                      are ticked in one go), HISTORY, RECIPES, and PICKED with DEVELOP in the right column.
+ * By hand is at once (move, size, turn, eye, lock, opacity, erase, develop, crop). What Nano Banana does waits in the bar,
+ * shows at its place what it will look like (the hole closed, the thing at its new place, its new colour) and is made with
+ * APPLY: changes of one layer that touch each other in one step, the others side by side.
+ * Sizes grow with the card (`--pe-u`): Ralph works at 1934 and at 3887 px.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { alike } from '@/lib/layer-places'
 import { Feather, type FeatherName } from '@/components/Feather'
-import { VersionSidebar } from '@/components/advanced/CanvasPreview'
 import { EDITOR_STYLES } from '@/lib/image-presets'
 import type { EditStep, Light } from '@/lib/layer-edits'
-import type { LayerState, SourceImage } from '@/lib/types'
+import type { LayersAction } from '@/lib/layers'
+import { meet, touched } from '@/lib/layer-places'
+import type { LayerState } from '@/lib/types'
 import { CameraRawOverlay } from '../CameraRawTool'
 import { Colour } from './Colour'
 import { EDITOR_CSS } from './css'
 import { Explode, FRONT, type Turn } from './Explode'
 import { around, blockOf, carried, clamp, contour, duplicated, grouped, isIn, leaves, middle, normal, ordered, pathOf, removed, resized, roots, seen, snapped, spun, ungrouped, within, type Guide, type Placed, type Point, type Rect } from './geometry'
-import { LayerPanel, type Align } from './LayerPanel'
+import { History } from './History'
+import { LayerPanel, type Align, type LayerPanelProps } from './LayerPanel'
+import { Picked } from './Picked'
+import { Recipes } from './Recipes'
 import { Menu, type MenuAt, type MenuItem } from './Menu'
 import type { Cutout, Lines, Shape } from './select'
 import { useEraser } from './useEraser'
 import { usePicture, type Box, type Job, type Thing } from './usePicture'
 
 type Tool = 'select' | 'brush' | 'erase' | 'frame' | 'shot' | 'light' | 'style'
-const DOCK: { id: Tool; label: string; icon: FeatherName; tip: string }[] = [
-  { id: 'brush', label: 'Brush', icon: 'edit-3', tip: 'Brush over any part to pick it (W)' },
-  { id: 'frame', label: 'Crop', icon: 'crop', tip: 'Crop, or go on beyond the edges (C)' },
-  { id: 'shot', label: 'Camera', icon: 'camera', tip: 'The same moment from another camera (S)' },
-  { id: 'light', label: 'Light', icon: 'sun', tip: 'New light (L)' },
-  { id: 'style', label: 'Style', icon: 'droplet', tip: 'Another look (Y)' },
-]
-const KEYS: Record<string, Tool> = { v: 'select', w: 'brush', e: 'erase', c: 'frame', s: 'shot', l: 'light', y: 'style' }
+const KEYS: Record<string, Tool> = { v: 'select', b: 'brush', w: 'brush', e: 'erase', c: 'frame', s: 'shot', l: 'light', y: 'style' }
 const SHOTS: [string, string, FeatherName, string][] = [
   ['overhead', 'From above', 'chevrons-down', 'Looking down from above'], ['low', 'From below', 'chevrons-up', 'Seen from below'], ['side', 'From the side', 'corner-right-down', 'Seen from the side'], ['back', 'From behind', 'repeat', 'Seen from behind'],
   ['left', 'Look left', 'arrow-left', 'Looking left'], ['right', 'Look right', 'arrow-right', 'Looking right'], ['up', 'Look up', 'arrow-up', 'Looking up'], ['down', 'Look down', 'arrow-down', 'Looking down'],
@@ -61,14 +55,16 @@ const LIGHTS: ({ name: string } & Light)[] = [
 ]
 const RATIOS: [string, number | null][] = [['Free', null], ['1:1', 1], ['4:5', 4 / 5], ['3:4', 3 / 4], ['2:3', 2 / 3], ['9:16', 9 / 16], ['4:3', 4 / 3], ['3:2', 3 / 2], ['16:9', 16 / 9], ['21:9', 21 / 9]]
 const ZOOMS = [0.05, 0.1, 0.17, 0.25, 0.33, 0.5, 0.67, 1, 2, 3, 4, 8, 16]
-/** Room around the picture for what floats over its card; `u`: how much larger everything is drawn. */
-const roomIn = (w: number, h: number, u: number) => (w < 600 || h < 520 ? { left: 12, right: 12, top: 52, bottom: 112 } : { left: 20 * u, right: 20 * u, top: 56 * u, bottom: 122 * u })
+/** Room around the picture inside its stage; `u`: how much larger everything is drawn. */
+const roomIn = (w: number, h: number, u: number) => (w < 600 || h < 400 ? { left: 10, right: 10, top: 10, bottom: 10 } : { left: 18 * u, right: 18 * u, top: 30 * u, bottom: 18 * u })
 const kelvin = (k: number) => (k < 2800 ? '#ff9a3c' : k < 3800 ? '#ffc26b' : k < 5000 ? '#ffe2b0' : k < 6200 ? '#ffffff' : k < 7500 ? '#bcd8ff' : '#8fb8ff')
 
 /** Where a step happens: the thing or area, its outline, the layer it is in. */
 interface Target { label?: string; box: Box; outline?: Lines; layer?: string; /** Its name in the selection worker, when its outline is known there. */ name?: string }
 /** What a step will look like, until it is made: the hole closed, the cut-out at its new place or in its new colour. */
-interface Ghost { job: number; gap?: Cutout | null; cut?: Cutout | null; from?: Rect; at?: Placed }
+interface Ghost { key: string; gap?: Cutout | null; cut?: Cutout | null; from?: Rect; at?: Placed }
+/** A change for Nano Banana that waits for APPLY: what it does, where, and what it will look like meanwhile. */
+interface Waiting { id: number; label: string; act: LayersAction; at: Box; /** A later change of the same kind to the same thing takes its place. */ same: string }
 /** A thing in the hand: where it was, where it is. `hand`: selected with the brush. Pixels of the picture. */
 interface Held { name?: string; label: string; /** A logo, lettering: lies flat on the picture. */ flat?: boolean; own?: boolean; hand?: boolean; layer?: string; kind?: Thing['kind']; from: Rect; at: Placed; lines?: Lines }
 /** What is solid of a layer, small: for pointing at it, and its outline (0–1 of its box). */
@@ -89,17 +85,18 @@ export interface PictureEditorProps {
   filename: string
   /** The session's pictures, to add as a layer or to go by. */
   pictures: string[]
-  /** Where the layers go: the library's card. */
-  panel: HTMLElement | null
+  /** The desk's cards the editor fills: the layers, the history, the recipes, and what is picked (right column). */
+  slots: { layers: HTMLElement | null; history: HTMLElement | null; recipes: HTMLElement | null; picked: HTMLElement | null }
+  /** The right column is to show what is picked (Develop lives there). */
+  onPicked?: () => void
   /** Saved: the picture's name now (a flat picture becomes a layered one beside it). */
   onChanged: (picture: string) => void
-  onAssets?: () => void
   /** More room for the picture: the chat steps aside. */
   wide?: boolean
   onWide?: () => void
 }
 
-export function PictureEditor({ sessionId, filename, pictures, panel, onChanged, onAssets, wide, onWide }: PictureEditorProps) {
+export function PictureEditor({ sessionId, filename, pictures, slots, onPicked, onChanged, wide, onWide }: PictureEditorProps) {
   const pic = usePicture(sessionId, filename, onChanged)
   const { doc, layers, jobs, versions, current, selector } = pic
   const [tool, setTool] = useState<Tool>('select')
@@ -115,7 +112,6 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const [busyHand, setBusyHand] = useState(false)
   const [say, setSay] = useState('')
   const [colour, setColour] = useState(false)
-  const [whole, setWhole] = useState('')
   const [adding, setAdding] = useState(false)
   const [refs, setRefs] = useState<string[]>([])
   const [choose, setChoose] = useState<'reference' | 'layer' | { replace: string } | null>(null)
@@ -130,10 +126,10 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const [area, setArea] = useState<Rect | null>(null)
   const [pointer, setPointer] = useState<Point | null>(null)
   const [before, setBefore] = useState(false)
-  const [raw, setRaw] = useState<LayerState | null>(null)
+  const [raw, setRaw] = useState<LayerState | null>(null), [rawStage, setRawStage] = useState<HTMLElement | null>(null)
   const [clock, setClock] = useState(0)
   const [space, setSpace] = useState(false)
-  const [drop, setDrop] = useState(false)
+  const [dropping, setDropping] = useState(false)
   const areas = useRef(1), root = useRef<HTMLDivElement | null>(null), sayRef = useRef<HTMLTextAreaElement | null>(null), upload = useRef<HTMLInputElement | null>(null)
 
   const W = doc?.width || 0, H = doc?.height || 0, isLayered = !!doc?.layers.length
@@ -146,7 +142,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const front = jobs.filter((j) => !j.behind)
 
   // another picture: nothing of the last one stays in the hand
-  useEffect(() => { setPicks([]); setHeld(null); setInside(null); setHover(null); setDraft(null); setGhosts([]); setMarks([]); setSay(''); setWhole(''); setRefs([]); setTool('select'); setSpace3(false); setView({ zoom: null, cx: 0, cy: 0 }) }, [filename, sessionId])
+  useEffect(() => { setPicks([]); setHeld(null); setInside(null); setHover(null); setDraft(null); setGhosts([]); setMarks([]); setSay(''); setRefs([]); setWaiting([]); setTool('select'); setSpace3(false); setView({ zoom: null, cx: 0, cy: 0 }) }, [filename, sessionId])
   // what is gone can't be picked
   useEffect(() => {
     setPicks((p) => (p.every((id) => layers.some((l) => l.id === id)) ? p : p.filter((id) => layers.some((l) => l.id === id))))
@@ -156,7 +152,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   useEffect(() => { setColour(false) }, [held?.name])
   useEffect(() => { setColour(false); setSay('') }, [picks])
   // made, or failed: the real picture is there
-  useEffect(() => { setGhosts((g) => (g.every((x) => jobs.some((j) => j.id === x.job)) ? g : g.filter((x) => jobs.some((j) => j.id === x.job)))) }, [jobs])
+  useEffect(() => { setGhosts((g) => { const keep = g.filter((x) => x.key[0] === 'w' || jobs.some((j) => `j${j.id}` === x.key)); return keep.length === g.length ? g : keep }) }, [jobs])
   useEffect(() => { setFrame(tool === 'frame' && W ? { left: 0, top: 0, width: W, height: H } : null); setRatio(null); setHover(null); setStroke(null); if (tool !== 'select') setInside(null) }, [tool, W, H])
   useEffect(() => { if (!jobs.length) return; setClock(Date.now()); const t = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(t) }, [jobs.length])
 
@@ -282,11 +278,41 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const doOrder = (to: 'up' | 'down' | 'top' | 'bottom') => { if (one && isLayered) { const id = one.id!; if (ordered(layers, id, to)) pic.arrange((ls) => ordered(ls, id, to) || ls, `${one.name} ${to === 'up' ? 'forward' : to === 'down' ? 'backward' : to === 'top' ? 'to the front' : 'to the back'}`, 250) } }
   const doFlip = (k: 'flipX' | 'flipY') => { const ids = leaves(layers, free()).map((l) => l.id!); if (ids.length) pic.arrange((ls) => ls.map((l) => (ids.includes(l.id!) ? { ...l, [k]: !l[k] || undefined, ...(l.angle ? { angle: -l.angle } : {}) } : l)), `${names(tops)} mirrored`, 200) }
   const at01 = (ids: string[]): Box | undefined => { const ls = leaves(layers, ids); return ls.length ? box01(around(ls.map(placed))) : undefined }
+  // ── what Nano Banana is to do: collected, seen at its place, made together with APPLY (by hand is at once) ──
+  const [waiting, setWaiting] = useState<Waiting[]>([]), waits = useRef(1), wantApply = useRef(false)
+  // (⌘↵ with words in the field: they join first, then all are made)
+  useEffect(() => { if (wantApply.current && waiting.length) { wantApply.current = false; applyAll() } }) // eslint-disable-line react-hooks/exhaustive-deps
+  const wait = (w: Omit<Waiting, 'id'>, look?: (key: string) => void) => {
+    const id = waits.current++
+    setWaiting((q) => { const gone = q.filter((x) => x.same === w.same); if (gone.length) setGhosts((g) => g.filter((x) => !gone.some((y) => x.key === `w${y.id}`))); return [...q.filter((x) => x.same !== w.same), { ...w, id }] })
+    look?.(`w${id}`)
+  }
+  const drop = (id: number) => { setWaiting((q) => q.filter((x) => x.id !== id)); setGhosts((g) => g.filter((x) => x.key !== `w${id}`)) }
+  const dropAll = () => { setWaiting([]); setGhosts((g) => g.filter((x) => x.key[0] !== 'w')) }
+  /** All that waits, in one go: changes of one layer that touch each other are one step, the model sees them together; the
+   *  others run side by side; what concerns the whole picture comes after them. */
+  const applyAll = () => {
+    const q = waiting
+    if (!q.length) return
+    setWaiting([])
+    const edits = q.filter((w) => w.act.action === 'change' && w.act.edits?.length && !w.act.prompt), rest = q.filter((w) => !edits.includes(w)), groups: Waiting[][] = []
+    for (const w of edits) {
+      const a = w.act as Extract<LayersAction, { action: 'change' }>, near = groups.filter((g) => (g[0].act as typeof a).layer === a.layer && g.some((x) => meet(touched((x.act as typeof a).edits!), touched(a.edits!))))
+      for (const g of near) groups.splice(groups.indexOf(g), 1)
+      groups.push([...near.flat(), w])
+    }
+    const go = (members: Waiting[], label: string, act: LayersAction, at: Box) => void pic.run(label, act, { at, id: (n) => setGhosts((g) => g.map((x) => (members.some((m) => x.key === `w${m.id}`) ? { ...x, key: `j${n}` } : x))) })
+    for (const g of groups) {
+      const a = g[0].act as Extract<LayersAction, { action: 'change' }>, refsOf = [...new Set(g.flatMap((w) => (w.act as typeof a).references || []))]
+      go(g, g.length > 1 ? `${g.length} changes` : g[0].label, { action: 'change', ...(a.layer ? { layer: a.layer } : {}), edits: g.flatMap((w) => (w.act as typeof a).edits!), ...(refsOf.length ? { references: refsOf } : {}) }, [Math.min(...g.map((w) => w.at[0])), Math.min(...g.map((w) => w.at[1])), Math.max(...g.map((w) => w.at[2])), Math.max(...g.map((w) => w.at[3]))])
+    }
+    for (const w of rest) go([w], w.label, w.act, w.at)
+  }
   /** Made to belong where it is now: contact, shadow, light, and what stands in front of it. Asked for, never by itself. */
-  const doSeat = (l: LayerState) => { setMoved(null); void pic.run(`Fitting in the ${l.name.toLowerCase()}`, { action: 'fit', layer: l.id! }, { at: at01([l.id!]) }) }
+  const doSeat = (l: LayerState) => { setMoved(null); wait({ label: `Fit in the ${l.name.toLowerCase()}`, act: { action: 'fit', layer: l.id! }, at: at01([l.id!])!, same: `fit ${l.id}` }) }
   const [moved, setMoved] = useState<string | null>(null)
   const doVector = (l: LayerState) => void pic.run(`${l.name} into shapes`, { action: 'vector', layer: l.id! }, { at: at01([l.id!]) })
-  const doRaw = (l: LayerState) => { pic.flush(); setRaw(l) }
+  const doRaw = (l: LayerState) => { pic.flush(); onPicked?.(); setRaw(l) }
   const doExport = (ids: string[]) => void pic.run('Saving to the library', { action: 'extract', layers: ids })
 
   // ── one thing, whether it has been lifted out of the photo already or not ──
@@ -339,7 +365,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     if (!open.length || !isLayered || jobs.some((j) => j.behind)) return
     for (const l of open) asked.current.add(l.hole!.file)
     const boxes = open.map((l) => box01(l.hole!))
-    void pic.run(`Painting what is behind the ${open.map((l) => l.name.toLowerCase()).join(', ')}`, { action: 'heal', layers: open.map((l) => l.id!), at: boxes }, { at: box01(around(open.map((l) => l.hole!))), behind: true }).then((r) => { if (!r) setUnpainted((s) => new Set([...s, ...open.map((l) => l.hole!.file)])) })
+    void pic.run(`Painting what is behind the ${open.map((l) => l.name.toLowerCase()).join(', ')}`, { action: 'heal', layers: open.map((l) => l.id!), at: boxes, ...(open.every((l) => l.hole!.in === open[0].hole!.in) ? { ground: open[0].hole!.in } : {}) }, { at: box01(around(open.map((l) => l.hole!))), behind: true }).then((r) => { if (!r) setUnpainted((s) => new Set([...s, ...open.map((l) => l.hole!.file)])) })
   }, [layers, jobs]) // eslint-disable-line react-hooks/exhaustive-deps
   // opened again before that was done: the fill of this browser is made anew from the cut-out
   useEffect(() => {
@@ -365,29 +391,30 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     return c ? { ...inPicture(c, name === 'hand' ? null : l), name } : null
   }
   /** What a step will look like, until it is made. */
-  const foresee = async (job: number, t: Target, kind: EditStep['kind'], at?: Placed, colour?: string) => {
-    if (!job || !t.name) return
+  const foresee = async (key: string, t: Target, kind: EditStep['kind'], at?: Placed, colour?: string) => {
+    if (!t.name) return
     const l = layers.find((x) => x.id === t.layer), from = px(t.box)
     const [g, c] = await Promise.all([kind === 'color' ? null : gap?.name === t.name ? gap : gapOf(t.name, l), kind === 'remove' ? null : cut?.name === t.name ? cut : liftOf(t.name, l)])
-    setGhosts((list) => [...list, { job, gap: g, cut: c && kind === 'color' ? tinted(c, colour!) : c, from, at: at || from }])
+    setGhosts((list) => [...list.filter((x) => x.key !== key), { key, gap: g, cut: c && kind === 'color' ? tinted(c, colour!) : c, from, at: at || from }])
   }
+  /** A change of one thing for Nano Banana: it waits, and shows meanwhile what it will look like. */
   const change = (t: Target, e: { kind: EditStep['kind']; text?: string; to?: Box; angle?: number }, label: string, at?: Placed) => {
-    let job = 0
-    const done = pic.run(label, { action: 'change', ...(t.layer ? { layer: t.layer } : {}), edits: [{ ...(t.label ? { label: t.label } : {}), box: t.box, ...(t.outline ? { outline: t.outline } : {}), ...e }], references: e.kind === 'prompt' && refs.length ? refs : undefined }, { at: e.to || t.box, id: (n) => { job = n } })
-    if (e.kind !== 'prompt') void foresee(job, t, e.kind, at, e.text)
-    return done
+    const where = e.to ? [Math.min(t.box[0], e.to[0]), Math.min(t.box[1], e.to[1]), Math.max(t.box[2], e.to[2]), Math.max(t.box[3], e.to[3])] as Box : t.box
+    const words = e.kind === 'prompt', key = `${t.layer || ''} ${t.label || 'area'} ${t.box.map((v) => v.toFixed(3)).join(',')}`
+    wait({ label, at: where, same: words ? `${key} words ${waits.current}` : `${key} ${e.kind === 'remove' ? 'move' : e.kind}`, act: { action: 'change', ...(t.layer ? { layer: t.layer } : {}), edits: [{ ...(t.label ? { label: t.label } : {}), box: t.box, ...(t.outline ? { outline: t.outline } : {}), ...e }], ...(words && refs.length ? { references: refs } : {}) } }, (k) => { if (!words) void foresee(k, t, e.kind, at, e.text) })
+    if (words) setRefs([])
   }
   /** Let go at another place, size or angle: there it sits. A logo keeps its own pixels. */
   const settle = (h: Held) => {
     const b = box01(h.from), to = box01(h.at), still = to.every((v, i) => Math.abs(v - b[i]) < 0.002) && !h.at.angle
     if (still) { setHeld((x) => x && { ...x, at: x.from }); return }
     setHeld(null); setSay('')
-    if (!h.flat) { void change(targetOf(h), { kind: 'move', to, angle: h.at.angle || undefined }, `Moving ${the(h)}`, h.at); return }
+    if (!h.flat) { change(targetOf(h), { kind: 'move', to, angle: h.at.angle || undefined }, `Move ${the(h)}`, h.at); return }
     const kx = h.at.width / h.from.width, ky = h.at.height / h.from.height
     void asLayer(h, (x) => pic.arrange((ls) => ls.map((l) => (l.id === x.id ? { ...l, left: Math.round(h.at.left + (l.left! - h.from.left) * kx), top: Math.round(h.at.top + (l.top! - h.from.top) * ky), width: Math.round(l.width! * kx), height: Math.round(l.height! * ky), angle: h.at.angle || undefined } : l)), `${h.label} moved`, 0))
   }
-  const doPrompt = (l: LayerState, text: string) => { const g = isGround(l), b = at01([l.id!])!; void pic.run(`${l.name}: ${text}`, { action: 'change', layer: l.id!, ...(g ? { prompt: text } : { edits: [{ label: l.name, box: b, kind: 'prompt' as const, text }] }) }, { at: b }) }
-  const doRecolour = (l: LayerState, c: string) => { const b = at01([l.id!])!; void pic.run(`${l.name}: ${c.toUpperCase()}`, { action: 'change', layer: l.id!, edits: [{ label: l.name, box: b, kind: 'color', text: c, outline: linesOf(l) }] }, { at: b }) }
+  const doPrompt = (l: LayerState, text: string) => { const g = isGround(l), b = at01([l.id!])!; wait({ label: `${l.name}: ${text}`, at: b, same: `${l.id} words ${waits.current}`, act: { action: 'change', layer: l.id!, ...(g ? { prompt: text } : { edits: [{ label: l.name, box: b, kind: 'prompt' as const, text }] }), ...(refs.length ? { references: refs } : {}) } }); setRefs([]) }
+  const doRecolour = (l: LayerState, c: string) => { const b = at01([l.id!])!; wait({ label: `${l.name} in ${c.toUpperCase()}`, at: b, same: `${l.id} color`, act: { action: 'change', layer: l.id!, edits: [{ label: l.name, box: b, kind: 'color', text: c, outline: linesOf(l) }] } }) }
   const doUpscale = (l: LayerState) => void pic.run(`Drawing ${l.name} finer`, { action: 'upscale', layer: l.id! }, { at: at01([l.id!]) })
   /** To an edge or the middle of the picture; several: of the box around them. */
   const doAlign = (to: Align) => {
@@ -416,7 +443,7 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     { label: 'Erase by hand', icon: 'feather', keys: 'E', do: () => void asLayer(h, () => setTool('erase')) },
     null,
     { label: 'To the library, cut out', icon: 'folder-plus', do: () => void asLayer(h, (l) => doExport([l.id!])) },
-    { label: 'Remove', icon: 'trash-2', keys: '⌫', danger: true, do: () => { setHeld(null); void change(targetOf(h), { kind: 'remove' }, `Removing ${the(h)}`) } },
+    { label: 'Remove', icon: 'trash-2', keys: '⌫', danger: true, do: () => { setHeld(null); change(targetOf(h), { kind: 'remove' }, `Remove ${the(h)}`) } },
   ]
   const itemsFor = (id: string): MenuItem[] => {
     const l = layers.find((x) => x.id === id)
@@ -450,34 +477,32 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
     const m = middle(placed(l)), r = ((l.angle || 0) * Math.PI) / 180, c = Math.cos(r), n = Math.sin(r)
     return s.lines.map((ln) => ln.map(([x, y]) => { const dx = ((l.flipX ? 1 - x : x) - 0.5) * l.width!, dy = ((l.flipY ? 1 - y : y) - 0.5) * l.height!; return [(m.x + dx * c - dy * n) / W, (m.y + dx * n + dy * c) / H] as [number, number] }))
   }
+  /** The words of the bar: for the picked thing, the picked layer, or the whole picture. Enter puts them with the changes. */
   const words = () => {
     const text = say.trim(), h = held
     if (!text) return
-    if (h) { setHeld(null); setSay(''); void change(targetOf(h), { kind: 'prompt', text }, `${h.own ? 'Selection' : h.label}: ${text}`).then((r) => { if (r) setRefs([]) }) }
-    else if (one && one.kind !== 'group') { setSay(''); setPicks([]); doPrompt(one, text) }
+    setSay('')
+    if (adding) { setAdding(false); wait({ label: `Add ${text}`, at: [0, 0, 1, 1], same: `add ${waits.current}`, act: { action: 'add', prompt: text } }); return }
+    if (h) change(targetOf(h), { kind: 'prompt', text }, `${h.own ? 'Selection' : h.label}: ${text}`)
+    else if (one && one.kind !== 'group' && !isGround(one)) doPrompt(one, text)
+    else { wait({ label: text, at: [0, 0, 1, 1], same: `whole ${waits.current}`, act: { action: 'change', prompt: text, ...(refs.length ? { references: refs } : {}) } }); setRefs([]) }
   }
   const recolour = (c: string) => {
     const h = held
     setColour(false)
-    if (h) { setHeld(null); void change(targetOf(h), { kind: 'color', text: c }, `${h.own ? 'Selection' : h.label} in ${c.toUpperCase()}`) } else if (one) { setPicks([]); doRecolour(one, c) }
+    if (h) change(targetOf(h), { kind: 'color', text: c }, `${h.own ? 'Selection' : h.label} in ${c.toUpperCase()}`)
+    else if (one) doRecolour(one, c)
   }
-  const remove = () => { const h = held; if (h) { setHeld(null); setSay(''); void change(targetOf(h), { kind: 'remove' }, `Removing ${the(h)}`) } else doDelete() }
+  /** A thing goes from the photo (Nano Banana, it waits); a layer is deleted at once. */
+  const remove = () => { const h = held; if (h) { setHeld(null); change(targetOf(h), { kind: 'remove' }, `Remove ${the(h)}`) } else doDelete() }
   const lookOf = (name: string, prompt: string) => {
     const h = held
-    setTool('select')
-    if (h) { setHeld(null); void change(targetOf(h), { kind: 'prompt', text: prompt }, `${h.label}: ${name}`) }
-    else if (one && one.kind !== 'group' && !isGround(one)) { const l = one; setPicks([]); doPrompt(l, prompt) }
-    else void pic.run(name, { action: 'change', prompt }, { at: [0, 0, 1, 1] })
+    if (h) change(targetOf(h), { kind: 'prompt', text: prompt }, `${h.label}: ${name}`)
+    else if (one && one.kind !== 'group' && !isGround(one)) doPrompt(one, prompt)
+    else wait({ label: name, at: [0, 0, 1, 1], same: 'style', act: { action: 'change', prompt } })
   }
-  /** The field below: the whole picture, or something new in it. */
-  const apply = () => {
-    const text = whole.trim()
-    if (!text) return
-    setWhole('')
-    const again = (r: unknown) => { if (!r) setWhole((v) => v || text) }
-    if (adding) { setAdding(false); void pic.run(`Adding ${text}`, { action: 'add', prompt: text }, { at: [0, 0, 1, 1] }).then((r) => { if (r?.touched) setPicks(r.touched); again(r) }); return }
-    void pic.run(text, { action: 'change', prompt: text, references: refs.length ? refs : undefined }, { at: [0, 0, 1, 1] }).then((r) => { if (r) setRefs([]); again(r) })
-  }
+  const shoot = (id: string, label: string) => { setTool('select'); wait({ label: `Camera: ${label}`, at: [0, 0, 1, 1], same: 'shot', act: { action: 'shot', shot: id } }) }
+  const relight = () => { const { x, y, kelvin: kv, power, contrast } = light; setTool('select'); wait({ label: 'New light', at: [0, 0, 1, 1], same: 'light', act: { action: 'light', light: { x, y, kelvin: kv, power, contrast } } }) }
 
   // ── the eraser ──
   const eraseLayer = tool === 'erase' && one && one.kind !== 'group' && isLayered ? one : null
@@ -682,11 +707,12 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   keys.current = (e) => {
     if (raw || menu || choose || document.querySelector('.modal-backdrop')) return
     const t = e.target as HTMLElement, field = t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable || (t.tagName === 'INPUT' && !['range', 'checkbox'].includes((t as HTMLInputElement).type)))
-    if (field && !root.current?.contains(t) && !panel?.contains(t)) return
+    if (field && !root.current?.contains(t) && !Object.values(slots).some((s) => s?.contains(t))) return
     // an empty field leaves the keys to what is picked: nothing has to be clicked away first
     const writing = field && (!!(t as HTMLInputElement).value || t.tagName === 'SELECT'), cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
     const go = (f: () => void) => { e.preventDefault(); f() }
-    if (cmd && e.key === 'Enter') return go(held || one ? words : apply)
+    // ⌘↵: what is in the field joins the changes, and all are made
+    if (cmd && e.key === 'Enter') return go(() => { if (say.trim()) wantApply.current = true; if (say.trim()) words(); else applyAll() })
     if (e.key === 'Escape') return go(() => { if (adding) setAdding(false); else if (colour) setColour(false); else if (held || inside || picks.length) clear(); else if (space3) setSpace3(false); else if (tool !== 'select') setTool('select'); else t.blur?.() })
     if (writing) return
     if (cmd && k === 'z') return go(() => { if (!front.length) back(e.shiftKey ? pic.redo : pic.undo) })
@@ -736,7 +762,6 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const field = inHand && (tool === 'select' || tool === 'brush' && held?.hand) ? { box: around([inHand]), name: held ? (held.own ? 'this area' : `the ${held.label.toLowerCase()}`) : `the ${one!.name.toLowerCase()}`, group: false } : null
   const many = !held && tool === 'select' && selBox && (chosen.length > 1 || one?.kind === 'group') ? { box: around([selBox]) } : null
   const seconds = (j: Job) => Math.max(0, Math.round((clock - (j.since || clock)) / 1000))
-  const strip = useMemo(() => (versions.length ? versions.map((v) => ({ id: v.id, path: v.thumb ? url(v.thumb) : '', filename: v.note } as SourceImage)) : [{ id: 'first', path: url(filename), filename: 'Original' } as SourceImage]), [versions, url, filename])
   /** The things a step is at work on, and what their card says meanwhile. */
   const working = new Map(jobs.flatMap((j) => { const step = j.same ? JSON.parse(j.same) as { action: string; box?: Box; things?: { box: Box }[]; edits?: { box: Box }[] } : null, boxes = step ? [step.box, ...(step.things || []).map((x) => x.box), ...(step.edits || []).map((x) => x.box)].flatMap((b) => (b ? [b] : [])) : []; return [ground, insideLayer].flatMap((l) => (l ? pic.thingsOf(l).things : [])).filter((t) => boxes.some((b) => b.every((v, i) => Math.abs(v - t.box[i]) < 0.003))).map((t) => [t.name, j.since === null ? 'Next' : step!.action === 'cut' || step!.action === 'split' ? 'Lifting out' : 'Changing'] as const) }))
 
@@ -744,197 +769,207 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   const seg = (items: [string, boolean, () => void, string?][]) => <div className="pe-seg">{items.map(([l, a, f, tip]) => <button key={l} className={a ? 'on' : ''} onClick={f} title={tip}>{l}</button>)}</div>
   const lookNow = insideLayer ? pic.thingsOf(insideLayer) : ground ? pic.thingsOf(ground) : null
 
-  const exportItems: MenuItem[] = [{ label: 'Photoshop file, all layers', icon: 'layers', off: !isLayered, do: () => void pic.run('Writing the Photoshop file', { action: 'psd' }).then((r) => { if (r) fetchFile(r.files[0]) }) }, { label: 'The picture as it looks', icon: 'image', do: () => fetchFile(pic.picture()) }, ...(picks.length ? [{ label: `${names(tops)} to the library`, icon: 'folder-plus' as const, off: !isLayered, do: () => doExport(tops) }] : [])]
+  const exportItems: MenuItem[] = [{ label: 'Photoshop file, all layers', icon: 'layers', off: !isLayered, do: () => void pic.run('Writing the Photoshop file', { action: 'psd' }).then((r) => { if (r) fetchFile(r.files[0]) }) }, { label: 'The picture as it looks', icon: 'image', do: () => fetchFile(pic.picture()) }, ...(one && one.kind !== 'group' ? [{ label: `${one.name} alone, cut out`, icon: 'download' as const, do: () => fetchFile(one.svg || one.file, `${one.name}.${(one.svg || one.file).split('.').pop()}`) }] : []), ...(picks.length ? [{ label: `${names(tops)} to the library`, icon: 'folder-plus' as const, off: !isLayered, do: () => doExport(tops) }] : [])]
+  const panelProps: LayerPanelProps = {
+    layers, flat: !isLayered, W, H, picks, pick, hover: hover?.layer || null, setHover: (id) => setHover(id ? { layer: id } : null), url, arrange: pic.arrange,
+    photo: insideLayer && insideLayer.id !== ground?.id ? { of: insideLayer, look: inPhoto(insideLayer), ground: false } : ground && !ground.locked ? { of: ground, look: inPhoto(ground), ground: true } : null,
+    heldThing: held?.name || null, hoverThing: hover?.thing?.name || null, onThing: (t) => setHover(t ? { thing: t } : null), pickThing: (t, l) => { setSpace3(false); setTool('select'); hold(t, l) },
+    marked: isMarked, mark, makeLayers, colourThing: (t, l) => { setSpace3(false); setTool('select'); hold(t, l); setTimeout(() => setColour(true), 0) }, removeThing: (t, l) => { setHeld(null); change(targetOf(heldOf(t, l)), { kind: 'remove' }, `Remove the ${t.label.toLowerCase()}`) },
+    thingMenu: (t, l) => itemsForThing(heldOf(t, l)), busy: (name) => working.get(name) || null, lookAgain: () => pic.look(insideLayer || ground, true), leave: () => setInside(null), behind: (l) => (!l.hole ? null : unpainted.has(l.hole.file) ? 'failed' : 'painting'), paintBehind, natural: (l) => solidOf(l)?.own,
+    doing: { seat: () => { if (one) doSeat(one) }, open: () => { if (one) { const id = one.id!; setPicks([]); setInside(id) } }, vector: () => void asLayer(held, doVector), raw: () => void asLayer(held, doRaw), erase: () => { setSpace3(false); void asLayer(held, () => setTool('erase')) }, replace: () => void asLayer(held, (l) => setChoose({ replace: l.id! })), upscale: () => void asLayer(held, doUpscale), order: doOrder, align: doAlign, flip: doFlip, merge: doMerge, ungroup: doUngroup, group: doGroup, duplicate: () => { const h = held; if (h) void asLayer(h, (l) => { pic.arrange((ls) => duplicated(ls, [l.id!]).layers, `Duplicated: ${l.name}`, 0) }); else doDuplicate() }, remove, add: addMenu, download: (e) => setMenu({ x: e.clientX, y: e.clientY, items: exportItems }) },
+    menu: (e, items) => setMenu({ x: e.clientX, y: e.clientY, items }), itemsFor, renaming, setRenaming,
+  }
+  /** What the bar is about now, and what can be done with it there. */
+  const target = held ? { name: held.own ? 'Selection' : held.label, sub: held.own ? 'picked by hand' : 'in the photo', tone: 'photo' }
+    : chosen.length > 1 ? { name: `${chosen.length} layers`, sub: 'layers', tone: 'layer' }
+    : one && !selGround ? { name: one.name, sub: one.kind === 'group' ? 'group' : 'layer', tone: 'layer' }
+    : { name: 'Whole picture', sub: '', tone: 'whole' }
+  const verb = (icon: FeatherName, label: string, f: () => void, o: { nb?: boolean; tip?: string; on?: boolean; off?: boolean } = {}) => <button key={label} className={`pe-verb${o.nb ? ' nb' : ''}${o.on ? ' on' : ''}`} onClick={f} disabled={o.off} title={o.tip}><Feather name={icon} size={14} />{label}</button>
+  const NB = { nb: true }
+  const verbs = held ? [
+    verb('droplet', 'Colour', () => setColour(true), { ...NB, tip: 'A new colour; it waits with the changes' }),
+    verb('trash-2', 'Remove', remove, { ...NB, tip: 'Out of the picture, what was behind it painted; it waits with the changes (⌫)' }),
+    held.own ? verb('layers', 'Make it a layer', () => void asLayer(held), { tip: 'At once, with its own pixels' }) : verb(heldMarked ? 'check' : 'layers', heldMarked ? 'Will be a layer' : 'Make a layer', () => mark([{ label: held.label, box: box01(held.from) }], !heldMarked), { on: heldMarked, tip: 'Tick it: all that are ticked become layers together, with the button at the bottom of the list' }),
+    verb('more-horizontal', 'More', () => { const b = root.current?.querySelector('.pe-deskbar')?.getBoundingClientRect(); setMenu({ x: (b?.left || 0) + 40, y: (b?.top || 0) - 8, items: itemsForThing(held) }) }),
+  ] : chosen.length > 1 ? [
+    verb('folder-plus', 'Group', doGroup), verb('git-merge', 'Merge', doMerge), verb('copy', 'Duplicate', doDuplicate), verb('trash-2', 'Delete', doDelete),
+  ] : one && !selGround ? [
+    ...(one.kind !== 'group' ? [verb('droplet', 'Colour', () => setColour(true), { ...NB, tip: 'A new colour; it waits with the changes' })] : []),
+    ...(one.kind !== 'group' && one.kind !== 'vector' && !one.graphic ? [verb('target', 'Fit in', () => doSeat(one), { ...NB, on: moved === one.id, tip: 'Nano Banana seats it where it stands now: contact, shadow, light; it waits with the changes' })] : []),
+    ...(one.kind !== 'group' ? [verb('feather', 'Erase', () => setTool('erase'), { tip: 'Rub out parts of it by hand, at once (E)' }), verb('sliders', 'Develop', () => doRaw(one), { tip: 'Camera Raw on this layer alone, at once' })] : []),
+    verb('copy', 'Duplicate', doDuplicate), verb('trash-2', 'Delete', doDelete, { tip: 'At once (⌫)' }),
+    verb('more-horizontal', 'More', () => { const b = root.current?.querySelector('.pe-deskbar')?.getBoundingClientRect(); setMenu({ x: (b?.left || 0) + 40, y: (b?.top || 0) - 8, items: itemsFor(one.id!) }) }),
+  ] : [
+    verb('camera', 'Camera', () => setTool('shot'), { ...NB, on: tool === 'shot', tip: 'The same moment from another camera' }),
+    verb('sun', 'Light', () => setTool('light'), { ...NB, on: tool === 'light', tip: 'New light for the scene' }),
+    verb('plus', 'Add something', () => { setAdding(true); requestAnimationFrame(() => sayRef.current?.focus()) }, { ...NB, on: adding, tip: 'Something new in the scene, on a layer of its own' }),
+    verb('image', 'A picture as a layer', () => setChoose('layer')),
+    verb('sliders', 'Develop', () => { const l = ground || shown[0]?.l; if (l) doRaw(l) }, { tip: 'Camera Raw on the whole picture, at once' }),
+  ]
+  const hint = tool !== 'select' ? null : held ? `${held.own ? 'The selection' : `The ${held.label.toLowerCase()}`} is still part of the photo. Drag it to move it in the scene. Colour, Remove and your words wait below until Apply.`
+    : one && !selGround ? `${one.name} is a layer: drag, scale and turn it at once. Fit in lets Nano Banana seat it where it stands.`
+    : 'Point at anything: everything in the picture answers. Click picks it, a click beside it lets go. The wheel zooms, space pans.'
+  const RAIL: { id: Tool; label: string; icon: FeatherName; key: string }[] = [
+    { id: 'select', label: 'Pick', icon: 'mouse-pointer', key: 'V' }, { id: 'brush', label: 'Area', icon: 'edit-3', key: 'B' }, { id: 'erase', label: 'Erase', icon: 'feather', key: 'E' }, { id: 'frame', label: 'Frame', icon: 'crop', key: 'C' },
+    { id: 'light', label: 'Light', icon: 'sun', key: 'L' }, { id: 'shot', label: 'Camera', icon: 'camera', key: 'S' }, { id: 'style', label: 'Style', icon: 'droplet', key: 'Y' },
+  ]
+  const thingSize = held ? { width: held.from.width, height: held.from.height } : null
+
   return (
-    <div className="pe" ref={root} data-testid="picture-editor">
+    <div className={`pe${wide ? ' wide' : ''}`} ref={root} data-testid="picture-editor">
       <style>{EDITOR_CSS}</style>
-      {panel && createPortal(
-        <LayerPanel
-          layers={layers} flat={!isLayered} W={W} H={H} picks={picks} pick={pick} hover={hover?.layer || null} setHover={(id) => setHover(id ? { layer: id } : null)} url={url} arrange={pic.arrange}
-          photo={insideLayer && insideLayer.id !== ground?.id ? { of: insideLayer, look: inPhoto(insideLayer), ground: false } : ground && !ground.locked ? { of: ground, look: inPhoto(ground), ground: true } : null}
-          heldThing={held?.name || null} hoverThing={hover?.thing?.name || null} onThing={(t) => setHover(t ? { thing: t } : null)} pickThing={(t, l) => { setSpace3(false); setTool('select'); hold(t, l) }}
-          marked={isMarked} mark={mark} makeLayers={makeLayers} colourThing={(t, l) => { setSpace3(false); setTool('select'); hold(t, l); setTimeout(() => setColour(true), 0) }} removeThing={(t, l) => { setHeld(null); void change(targetOf(heldOf(t, l)), { kind: 'remove' }, `Removing the ${t.label.toLowerCase()}`) }}
-          thingMenu={(t, l) => itemsForThing(heldOf(t, l))} busy={(name) => working.get(name) || null} lookAgain={() => pic.look(insideLayer || ground, true)} leave={() => setInside(null)} behind={(l) => (!l.hole ? null : unpainted.has(l.hole.file) ? 'failed' : 'painting')} paintBehind={paintBehind} natural={(l) => solidOf(l)?.own}
-          doing={{ seat: () => { if (one) doSeat(one) }, open: () => { if (one) { const id = one.id!; setPicks([]); setInside(id) } }, vector: () => void asLayer(held, doVector), raw: () => void asLayer(held, doRaw), erase: () => { setSpace3(false); void asLayer(held, () => setTool('erase')) }, replace: () => void asLayer(held, (l) => setChoose({ replace: l.id! })), upscale: () => void asLayer(held, doUpscale), order: doOrder, align: doAlign, flip: doFlip, merge: doMerge, ungroup: doUngroup, group: doGroup, duplicate: () => { const h = held; if (h) void asLayer(h, (l) => { pic.arrange((ls) => duplicated(ls, [l.id!]).layers, `Duplicated: ${l.name}`, 0) }); else doDuplicate() }, remove, add: addMenu, download: (e) => setMenu({ x: e.clientX, y: e.clientY - 130, items: exportItems }) }}
-          menu={(e, items) => setMenu({ x: e.clientX, y: e.clientY, items })} itemsFor={itemsFor} renaming={renaming} setRenaming={setRenaming} onAssets={onAssets}
-        />, panel)}
+      {slots.layers && createPortal(<LayerPanel {...panelProps} />, slots.layers)}
+      {slots.history && createPortal(<History versions={versions} first={filename} go={(i) => { if (i !== current && !front.length) { setHeld(null); back(() => pic.goTo(i)) } }} url={url} jobs={jobs} seconds={seconds} stop={pic.stop} />, slots.history)}
+      {slots.recipes && createPortal(<Recipes target={held ? `the ${held.label.toLowerCase()}` : one && !selGround && one.kind !== 'group' ? one.name : 'the whole picture'} use={lookOf} />, slots.recipes)}
+      {slots.picked && !raw && createPortal(<Picked panel={panelProps} thing={held && thingSize ? { label: held.own ? 'Selection' : held.label, own: !!held.own, ...thingSize, marked: heldMarked, toggle: () => mark([{ label: held.label, box: box01(held.from) }], !heldMarked), layerNow: () => void asLayer(held) } : null} whole={{ file: isLayered ? pic.picture().replace(/\.[^.]+$/, '.psd') : pic.picture(), width: W, height: H, layers: layers.filter((l) => l.kind !== 'group').length, versions: Math.max(1, versions.length) }} develop={W ? { name: held ? (held.own ? 'Selection' : held.label) : one && one.kind !== 'group' && !selGround ? one.name : 'whole picture', go: () => { if (held) { void asLayer(held, doRaw); return } const l = one && one.kind !== 'group' ? one : ground || shown[0]?.l; if (l) doRaw(l) } } : null} />, slots.picked)}
 
-      <div
-        ref={stageRef} className={`pe-stage t-${tool}${space ? ' pan' : ''}${hover && tool === 'select' ? ' over' : ''}`} data-testid="pe-stage"
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { grab.current = null; setDraft(null); setArea(null); setStroke(null) }} onPointerLeave={() => { setPointer(null); if (!grab.current) setHover(null) }} onDoubleClick={twice} onContextMenu={context}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true) } }} onDragLeave={() => setDrop(false)} onDrop={(e) => { e.preventDefault(); setDrop(false); for (const f of e.dataTransfer.files) void addFile(f, 'layer') }}
-      >
-        {W > 0 && space3 && <Explode layers={shown} W={W} H={H} z={z * 0.82} mid={mid} depth={depth} turn={turn} setTurn={setTurn} url={url} picks={picks} hover={hover?.layer || null} setHover={(id) => setHover(id ? { layer: id } : null)} solid={(l, x, y) => { const o = solidOf(l); return !o || o.a[Math.min(o.h - 1, Math.floor(y * o.h)) * o.w + Math.min(o.w - 1, Math.floor(x * o.w))] > 40 }} outline={(l) => { const o = solidOf(l); return o?.lines.length ? o.lines : undefined }} pick={(id, e) => { if (!id) clear(); else if (e.shiftKey || e.metaKey) setPicks((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])); else pick([id]) }} menu={(id, e) => { if (!picks.includes(id)) pick([id]); setMenu({ x: e.clientX, y: e.clientY, items: itemsFor(id) }) }} />}
-        {W > 0 && !space3 && (
-          <>{shown.some((x) => x.l.feather) && <svg width={0} height={0} style={{ position: 'absolute' }}>{shown.filter((x) => x.l.feather).map(({ l }) => <filter key={l.id} id={`pe-feather-${l.id}`} x="0" y="0" width="1" height="1"><feGaussianBlur in="SourceAlpha" stdDeviation={Math.max(0.5, (l.feather! / 2) * z)} /><feComponentTransfer result="soft"><feFuncA type="linear" slope={2} intercept={-1} /></feComponentTransfer><feComposite in="SourceGraphic" in2="soft" operator="in" /></filter>)}</svg>}
-          <div className={`pe-paper${tool === 'frame' ? ' open' : ''}`} style={{ left: ox, top: oy, width: W * z, height: H * z, imageRendering: zoom >= 3 ? 'pixelated' : undefined }}>
-            {before && doc?.original
-              ? <img src={url(doc.original)} alt="" draggable={false} style={{ left: 0, top: 0, width: W * z, height: H * z }} />
-              : shown.map(({ l, opacity }) => {
-                const style: React.CSSProperties = { left: l.left! * z, top: l.top! * z, width: l.width! * z, height: l.height! * z, opacity, filter: l.feather ? `url(#pe-feather-${l.id})` : undefined, mixBlendMode: (l.blend as React.CSSProperties['mixBlendMode']) || undefined, transform: [turnedCss(l.angle), l.flipX || l.flipY ? `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` : ''].filter(Boolean).join(' ') || undefined }
-                const painted = eraseLayer?.id === l.id
-                const open = all.filter((x) => x.hole?.in === l.id && gaps.has(x.id!))
-                return [
-                  painted && <canvas key={`${l.id}-c`} ref={eraser.canvas} style={{ ...style, visibility: eraser.ready ? undefined : 'hidden' }} />,
-                  !(painted && eraser.ready) && <img key={l.id} src={url(l.file)} alt={l.name} draggable={false} onLoad={(e) => void learn(l, e.currentTarget)} ref={(el) => { if (el?.complete) void learn(l, el) }} style={{ ...style, ...(l.mask ? { maskImage: `url(${url(l.mask)})`, maskSize: '100% 100%' } : {}) }} />,
-                  ...open.map((x) => <Cut key={`${x.id}-gap`} cut={gaps.get(x.id!)!} from={{ left: 0, top: 0, width: W, height: H }} at={{ left: 0, top: 0, width: W, height: H }} W={W} H={H} z={z} ox={0} oy={0} plain />),
-                ]
-              })}
-          </div></>
-        )}
+      <header className="pe-head">
+        <span className="pe-name" title={`${pic.picture()} · ${W} × ${H}`}><b>{isLayered ? pic.picture().replace(/\.[^.]+$/, '.psd') : pic.picture()}</b>{(held || one) && <em> › {target.name}</em>}</span>
+        {W > 0 && <span className="pe-facts">{W} × {H} · {layers.filter((l) => l.kind !== 'group').length} {layers.filter((l) => l.kind !== 'group').length === 1 ? 'layer' : 'layers'}</span>}
+        <span className="pe-grow" />
+        <div className="pe-group"><button className="pe-ic" disabled={!!front.length || (current <= 0 && !pic.canUndo)} onClick={() => back(pic.undo)} title="Undo (⌘Z)" aria-label="Undo"><Feather name="corner-up-left" size={15} /></button><button className="pe-ic" disabled={!!front.length} onClick={() => back(pic.redo)} title="Redo (⇧⌘Z)" aria-label="Redo"><Feather name="corner-up-right" size={15} /></button></div>
+        {doc?.original && versions.length > 1 && !space3 && <button className="pe-pillbtn" onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original (O)">Original</button>}
+        <div className="pe-group"><button className="pe-ic" onClick={() => step(-1)} title="Zoom out (−)" aria-label="Zoom out"><Feather name="minus" size={15} /></button><span className="pe-zoom">{zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %</span><button className="pe-ic" onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in"><Feather name="plus" size={15} /></button></div>
+        <button className="pe-pillbtn" onClick={() => zoomTo(null)} title="All of it (0)">Fit</button>
+        <button className="pe-pillbtn" onClick={() => zoomTo(1)} title="Every pixel of the picture (1)">100 %</button>
+        {shown.length > 1 && seg([['Flat', !space3, () => setSpace3(false), 'The picture'], ['Depth', space3, () => { setTool('select'); setSpace3(true) }, 'The layers stand apart (D)']])}
+        <button className="pe-pillbtn" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY + 18, items: exportItems })} title="Download: as a Photoshop file with its layers, as it looks, or the picked layer alone" aria-label="Download"><Feather name="download" size={14} /><span className="pe-wordy">Download</span></button>
+        {onWide && <button className="pe-ic" onClick={onWide} title={wide ? 'Everything back (F)' : 'Only the picture (F)'} aria-label={wide ? 'Everything back' : 'Only the picture'}><Feather name={wide ? 'minimize-2' : 'maximize-2'} size={15} /></button>}
+      </header>
 
-        {W > 0 && !before && !space3 && (
-          <svg className="pe-lines" style={{ left: ox, top: oy }} width={1} height={1}>
-            {hoverLayer && !picks.includes(hoverLayer.id!) && leaves(all, [hoverLayer.id!]).map((l) => <Outline key={l.id} d={layerPath(l) || boxPath(placed(l))} fill tone="layer" />)}
-            {marks.length > 0 && [ground, insideLayer].flatMap((l) => (l ? inPhoto(l).things : [])).filter((t) => isMarked(t) && t.name !== held?.name).map((t) => <Outline key={t.name} d={t.lines ? pathOf(t.lines, W * z, H * z) : boxPath(px(t.box))} fill tone="photo" />)}
-            {hoverThing && <Outline d={hoverThing.lines ? pathOf(hoverThing.lines, W * z, H * z) : boxPath(px(hoverThing.box))} fill tone="photo" />}
-            {held?.lines && !heldMoved && <Outline d={pathOf(held.lines, W * z, H * z)} fill={held.hand} tone="photo" />}
-            {held && heldMoved && gap?.name !== held.name && <Outline d={held.lines ? pathOf(held.lines, W * z, H * z) : boxPath(held.from)} dashed dim />}
-            {tool === 'select' && !draft && selLeaves.map((l) => { const d = isGround(l) ? null : layerPath(l); return d && <Outline key={l.id} d={d} tone="layer" /> })}
-            {stroke && stroke.length > 0 && (brush.lasso
-              ? <Outline d={`M${stroke.map((p) => `${p.x * z} ${p.y * z}`).join('L')}`} />
-              : <path d={`M${stroke.map((p) => `${p.x * z} ${p.y * z}`).join('L')}${stroke.length === 1 ? 'h.01' : ''}`} fill="none" stroke="var(--brand-green-bright)" strokeOpacity={0.45} strokeWidth={brush.size} strokeLinecap="round" strokeLinejoin="round" />)}
-            {guides.map((g, i) => <path key={i} className="guide" d={g.x !== undefined ? `M${g.x * z} ${-oy}V${stage.h - oy}` : `M${-ox} ${g.y! * z}H${stage.w - ox}`} />)}
-          </svg>
-        )}
-
-        {(hoverLayer || hoverThing) && tool === 'select' && !handling && !space3 && (() => { const b = around([hoverLayer ? (leaves(all, [hoverLayer.id!]).length ? around(leaves(all, [hoverLayer.id!]).map(placed)) : { left: 0, top: 0, width: 0, height: 0 }) : px(hoverThing!.box)]); return <span className={`pe-nametag ${hoverLayer ? 'layer' : 'photo'}`} style={{ left: ox + (b.left + b.width / 2) * z, top: Math.max(8, oy + b.top * z - 8) }}><b>{hoverLayer ? hoverLayer.name : hoverThing!.label}</b>{hoverLayer ? 'layer' : 'in the photo'}</span> })()}
-
-        {!space3 && !before && ghosts.map((g) => <div key={g.job} className="pe-ghost">{g.gap && <Cut cut={g.gap} from={g.from!} at={g.from!} W={W} H={H} z={z} ox={ox} oy={oy} plain />}{g.cut && <Cut cut={g.cut} from={g.from!} at={g.at!} W={W} H={H} z={z} ox={ox} oy={oy} plain />}</div>)}
-        {!space3 && jobs.filter((j) => j.at && !j.behind).map((j) => <Working key={j.id} job={j} at={on(px(j.at!))} stage={stage} u={u} seconds={seconds(j)} stop={() => pic.stop(j.id)} />)}
-        {area && <div className="pe-area" style={on(area)} />}
-
-        {held && heldMoved && gap?.name === held.name && <Cut cut={gap} from={held.from} at={held.from} W={W} H={H} z={z} ox={ox} oy={oy} plain />}
-        {held && heldMoved && cut?.name === held.name && <Cut cut={cut} from={held.from} at={held.at} W={W} H={H} z={z} ox={ox} oy={oy} />}
-        {held && !held.hand && !space3 && <div className={`pe-sel photo${held.lines ? ' slim' : ''}`} style={{ ...on(held.at), transform: turnedCss(held.at.angle) }} data-how="move">{!held.at.angle && <span className="pe-nametag at photo"><b>{held.label}</b>{held.own ? 'selected' : 'in the photo'}</span>}{handles(false)}</div>}
-        {tool === 'select' && selBox && !selGround && !before && !space3 && <div className={`pe-sel slim layer${handLock ? ' locked' : ''}`} style={{ ...on(selBox), transform: turnedCss(selBox.angle) }}>{one && !selBox.angle && <span className="pe-nametag at layer"><b>{one.name}</b>{handLock ? 'locked' : one.kind === 'group' ? 'group' : 'layer'}</span>}{!handLock && handles(true)}</div>}
-        {tool === 'frame' && frame && <div className="pe-sel pe-frame" style={on(frame)} data-how="move">{['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}</div>}
-        {tool === 'light' && W > 0 && <><div className="pe-glow" style={{ ...on({ left: 0, top: 0, width: W, height: H }), background: `radial-gradient(circle at ${light.x}% ${light.y}%, ${kelvin(light.kelvin)}${Math.round(light.power * 1.4).toString(16).padStart(2, '0')} 0%, transparent 45%), rgba(0,0,0,${(light.contrast / 100) * 0.35})` }} /><div className="pe-sun" style={{ left: ox + (light.x / 100) * W * z, top: oy + (light.y / 100) * H * z, background: kelvin(light.kelvin) }} /></>}
-        {(tool === 'brush' && !brush.lasso || tool === 'erase' && eraseLayer) && pointer && <div className="pe-round" style={{ left: ox + pointer.x * z, top: oy + pointer.y * z, width: brush.size, height: brush.size }} />}
-        {/* at the thing: the one field, and what is done most */}
-        {field && !handling && !space3 && (
-          <div className="pe-float pe-field" style={spot(on(field.box), stage, 430 * u, (colour ? 250 : 92) * u, u)} data-testid="pe-field">
-            {colour ? <Colour onDone={recolour} onBack={() => setColour(false)} /> : <>
-              <div className="pe-say">
-                <textarea ref={sayRef} rows={1} value={say} onChange={(e) => setSay(e.target.value)} placeholder={`What should change about ${field.name}?`} data-testid="pe-say" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); words() } }} />
-                {refs.map((f) => <button key={f} className="pe-ref" title={`${f}: click to take it away`} onClick={() => setRefs((l) => l.filter((x) => x !== f))}><img src={url(f)} alt={f} /></button>)}
-                <button className="pe-ic" onClick={() => setChoose('reference')} title="A picture to go by" aria-label="A picture to go by"><Feather name="image" size={14} /></button>
-                <button className="pe-send" disabled={!say.trim()} onClick={words} title="Do it (↵)" aria-label="Do it"><Feather name="arrow-up" size={14} strokeWidth={2.5} /></button>
-              </div>
-              <div className="pe-do">
-                {held && (held.own ? <button className="photo" onClick={() => void asLayer(held)} title="Onto a layer of its own"><Feather name="layers" size={14} />Make layer</button> : <button className="photo" aria-pressed={heldMarked} onClick={() => mark([{ label: held.label, box: box01(held.from) }], !heldMarked)} title="Mark it: all that are marked become layers together, with the button in the list"><Feather name={heldMarked ? 'check' : 'layers'} size={14} />{heldMarked ? 'Marked' : 'Make layer'}</button>)}
-                {one && !held && one.kind !== 'vector' && !one.graphic && <button className={moved === one.id ? 'lit' : ''} onClick={() => doSeat(one)} title="Contact, shadow and light for where it stands now, and what stands in front of it"><Feather name="target" size={14} />Fit in</button>}
-                <button onClick={() => setColour(true)}><Feather name="droplet" size={14} />Colour</button>
-                <button onClick={() => void asLayer(held, (l) => setChoose({ replace: l.id! }))}><Feather name="image" size={14} />Replace</button>
-                <button onClick={() => void asLayer(held, doRaw)}><Feather name="sliders" size={14} />Raw</button>
-                <button onClick={remove}><Feather name="trash-2" size={14} />Remove</button>
-                <button aria-label="More" title="More" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items: held ? itemsForThing(held) : itemsFor(one!.id!) })}><Feather name="more-horizontal" size={14} /></button>
-              </div>
-            </>}
-          </div>
-        )}
-        {many && !handling && (
-          <div className="pe-float pe-field slim" style={spot(on(many.box), stage, 360 * u, 44 * u, u)}>
-            <div className="pe-do">{one ? <button onClick={doUngroup}>Ungroup</button> : <button onClick={doGroup}>Group</button>}<button onClick={doMerge}>Merge</button><button onClick={doDuplicate}>Duplicate</button><button onClick={doDelete}>Delete</button></div>
-          </div>
-        )}
-
-        <div className="pe-float pe-top left">
-          <div className="pe-group"><button className="pe-ic" disabled={!!front.length || (current <= 0 && !pic.canUndo)} onClick={() => back(pic.undo)} title="Undo (⌘Z)" aria-label="Undo"><Feather name="corner-up-left" size={14} /></button><button className="pe-ic" disabled={!!front.length} onClick={() => back(pic.redo)} title="Redo (⇧⌘Z)" aria-label="Redo"><Feather name="corner-up-right" size={14} /></button></div>
-          <span className="pe-file" title={`${pic.picture()} · ${W} × ${H}`}>{isLayered ? pic.picture().replace(/\.[^.]+$/, '.psd') : pic.picture()}{W > 0 && <em>{W} × {H}</em>}</span>
-        </div>
-        <div className="pe-float pe-top right">
-          {shown.length > 1 && seg([['2D', !space3, () => setSpace3(false), 'The picture'], ['3D', space3, () => { setTool('select'); setSpace3(true) }, 'The layers pulled apart (D)']])}
-          {doc?.original && versions.length > 1 && !space3 && <button className="pe-pillbtn" onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)} title="Hold to see the original">Original</button>}
-          <div className="pe-group"><button className="pe-ic" onClick={() => step(-1)} title="Zoom out (−)" aria-label="Zoom out"><Feather name="minus" size={14} /></button><button className="pe-zoom" onClick={() => zoomTo(view.zoom === null ? 1 : null)} title="All of it, or one to one (0, 1)">{zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)} %</button><button className="pe-ic" onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in"><Feather name="plus" size={14} /></button></div>
-          {onWide && <div className="pe-group">
-            {onWide && <button className="pe-ic" onClick={onWide} title={wide ? 'Bring the chat back (F)' : 'More room (F)'} aria-label={wide ? 'Bring the chat back' : 'More room'}><Feather name={wide ? 'minimize-2' : 'maximize-2'} size={14} /></button>}
-          </div>}
-        </div>
-
-        {tool === 'select' && W > 0 && !space3 && lookNow && (lookNow.blind
-          ? <div className="pe-float pe-note">What is in it could not be read just now.<button className="pe-pillbtn" onClick={() => pic.look(insideLayer || ground, true)}>Look again</button></div>
-          : insideLayer ? <div className="pe-float pe-note">Inside {insideLayer.name}{lookNow.looking && !lookNow.things.length ? ': looking…' : ''}<button className="pe-pillbtn" onClick={() => setInside(null)}>Leave</button></div>
-          : null)}
-        {!W && !pic.error && <div className="pe-empty">Opening {filename}…</div>}
-        {drop && <div className="pe-drop">Drop it: it becomes a layer</div>}
-
-        {/* below: the whole picture, or the tool in the hand */}
-        <div className="pe-float pe-dock">
-          {pic.error && <div className="pe-error" role="alert"><span>{pic.error}</span><button className="pe-ic" onClick={() => pic.setError(null)} aria-label="Close"><Feather name="x" size={12} /></button></div>}
-          {space3 ? (
-            <div className="pe-composer row">
-              <label className="pe-slider"><span>Depth</span><input type="range" min={0} max={320} value={depth} onChange={(e) => setDepth(Number(e.target.value))} /><em>{depth}</em></label>
-              <button className="pe-pillbtn" onClick={() => { setTurn(FRONT); setDepth(80) }}>Reset view</button>
-              <span className="pe-dim">Drag to turn it, click a layer to pick it</span>
-              <button className="pe-btn" onClick={() => setSpace3(false)}>Done</button>
-            </div>
-          ) : (
-            <div className="pe-composer">
-              {tool === 'select' && !field && !many && (
-                <div className="pe-ask">
-                  <textarea rows={1} value={whole} onChange={(e) => setWhole(e.target.value)} data-testid="pe-whole" placeholder={adding ? 'What should be added?' : 'What should change in the picture?'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); apply() } }} />
-                  {refs.map((f) => <button key={f} className="pe-ref" title={`${f}: click to take it away`} onClick={() => setRefs((l) => l.filter((x) => x !== f))}><img src={url(f)} alt={f} /></button>)}
-                  {adding ? <button className="pe-pillbtn" onClick={() => setAdding(false)}>Cancel</button> : <button className="pe-ic" onClick={() => setChoose('reference')} title="A picture to go by" aria-label="A picture to go by"><Feather name="image" size={15} /></button>}
-                  <button className="pe-send" disabled={!whole.trim()} onClick={apply} data-testid="pe-apply" aria-label="Do it" title="Do it (↵)"><Feather name="arrow-up" size={14} strokeWidth={2.5} /></button>
-                </div>
-              )}
-              {tool === 'brush' && (
-                <div className="pe-opts">
-                  {seg([['Finds the edge', !brush.lasso, () => setBrush((b) => ({ ...b, lasso: false })), 'Brush roughly: the selection finds the edge'], ['Free line', brush.lasso, () => setBrush((b) => ({ ...b, lasso: true })), 'Exactly the line you draw']])}
-                  {seg([['Add', !brush.less, () => setBrush((b) => ({ ...b, less: false }))], ['Take away', brush.less, () => setBrush((b) => ({ ...b, less: true })), 'Or hold ⌥']])}
-                  {!brush.lasso && <label className="pe-slider"><span>Size</span><input type="range" min={6} max={240} value={brush.size} onChange={(e) => setBrush((b) => ({ ...b, size: Number(e.target.value) }))} /></label>}
-                  {held?.hand && <button className="pe-pillbtn" onClick={() => setHeld(null)}>Start again</button>}
-                  {busyHand ? <span className="pe-spin" /> : !held?.hand && <span className="pe-dim">Brush over the part that should change</span>}
-                </div>
-              )}
-              {tool === 'erase' && (
-                <div className="pe-opts">
-                  {eraseLayer ? <>
-                    {seg([['Erase', !brush.less, () => setBrush((b) => ({ ...b, less: false }))], ['Paint back', brush.less, () => setBrush((b) => ({ ...b, less: true })), 'Or hold ⌥']])}
-                    <label className="pe-slider"><span>Size</span><input type="range" min={4} max={400} value={brush.size} onChange={(e) => setBrush((b) => ({ ...b, size: Number(e.target.value) }))} /></label>
-                    <label className="pe-slider"><span>Soft</span><input type="range" min={0} max={100} value={brush.soft} onChange={(e) => setBrush((b) => ({ ...b, soft: Number(e.target.value) }))} /></label>
-                    <span className="pe-dim">on {eraseLayer.name}</span>
-                  </> : <span className="pe-dim">Click what you want to erase from.</span>}
-                  <button className="pe-btn go" onClick={() => setTool('select')}>Done</button>
-                </div>
-              )}
-              {tool === 'frame' && frame && (
-                <div className="pe-opts">
-                  <div className="pe-seg">{RATIOS.map(([n, r]) => <button key={n} className={ratio === r ? 'on' : ''} onClick={() => { setRatio(r); if (r) setFrame(W / H > r ? { width: Math.round(H * r), height: H, left: Math.round((W - H * r) / 2), top: 0 } : { width: W, height: Math.round(W / r), left: 0, top: Math.round((H - W / r) / 2) }) }}>{n}</button>)}</div>
-                  {ratio && <button className="pe-pillbtn" title="The whole picture stays, the rest is painted" onClick={() => setFrame(W / H > ratio ? { width: W, height: Math.round(W / ratio), left: 0, top: Math.round((H - W / ratio) / 2) } : { width: Math.round(H * ratio), height: H, left: Math.round((W - H * ratio) / 2), top: 0 })}>Around all of it</button>}
-                  <span className="pe-mono">{Math.round(frame.width)} × {Math.round(frame.height)}</span>
-                  <button className="pe-btn go" disabled={frame.width === W && frame.height === H && !frame.left && !frame.top} onClick={() => { const f = { left: Math.round(frame.left), top: Math.round(frame.top), width: Math.round(frame.width), height: Math.round(frame.height) }, more = beyond(f, W, H); setTool('select'); void pic.run(more ? 'Painting the new room' : 'Cropping', { action: 'frame', ...f, fill: true }, { at: [0, 0, 1, 1] }) }}>{beyond(frame, W, H) ? 'Expand' : 'Crop'}</button>
-                </div>
-              )}
-              {tool === 'shot' && <>
-                <div className="pe-tilegrid">{SHOTS.map(([id, label, icon, doing]) => <button key={id} onClick={() => { setTool('select'); void pic.run(doing, { action: 'shot', shot: id }, { at: [0, 0, 1, 1] }) }}><Feather name={icon} size={18} /><span>{label}</span></button>)}</div>
-                <form className="pe-ask" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('shot') || '').trim(); if (v) { setTool('select'); void pic.run(`Camera: ${v}`, { action: 'shot', shot: v }, { at: [0, 0, 1, 1] }) } }}><input name="shot" className="pe-line1" placeholder="Or say where the camera stands: over the man’s shoulder" /><button className="pe-send" type="submit" aria-label="Take it" title="Take it (↵)"><Feather name="arrow-up" size={14} strokeWidth={2.5} /></button></form>
-              </>}
-              {tool === 'light' && <>
-                <div className="pe-tilegrid lights">{LIGHTS.map(({ name, ...l }) => <button key={name} className={l.x === light.x && l.y === light.y && l.kelvin === light.kelvin && l.power === light.power && l.contrast === light.contrast ? 'on' : ''} onClick={() => setLight(l)}><i style={{ background: `radial-gradient(circle at ${l.x}% ${l.y}%, ${kelvin(l.kelvin)}, rgba(20,16,24,${0.35 + l.contrast / 200}) 72%)` }} /><span>{name}</span></button>)}</div>
-                <div className="pe-opts">
-                  {([['kelvin', 'Colour', 2000, 8500, 100, 'K'], ['power', 'Strength', 10, 100, 1, '%'], ['contrast', 'Contrast', 10, 100, 1, '%']] as const).map(([k, label, min, max, st, unit]) => <label key={k} className="pe-slider"><span>{label}</span><input type="range" min={min} max={max} step={st} value={light[k]} onChange={(e) => setLight((l) => ({ ...l, [k]: Number(e.target.value) }))} /><em>{light[k]} {unit}</em></label>)}
-                  <button className="pe-btn go" onClick={() => { const { x, y, kelvin: kv, power, contrast } = light; setTool('select'); void pic.run('Lighting the scene', { action: 'light', light: { x, y, kelvin: kv, power, contrast } }, { at: [0, 0, 1, 1] }) }}>Light it</button>
-                </div>
-                <span className="pe-dim">Drag the sun in the picture to where the light should come from.</span>
-              </>}
-              {tool === 'style' && <>
-                <div className="pe-chips">{EDITOR_STYLES.map((x) => <button key={x.label} className="pe-chipbtn" onClick={() => lookOf(x.label, x.prompt)}>{x.label}</button>)}</div>
-                <span className="pe-dim">{held || (one && one.kind !== 'group' && !selGround) ? `One click, for ${held ? the(held) : one!.name}.` : 'One click, for the whole picture. Pick a thing first to change only that.'}</span>
-              </>}
-              <nav className="pe-tools" aria-label="Tools">
-                <button onClick={addMenu} title="Something new: from the library, a file, or in words"><Feather name="plus" size={15} /><span>Add</span></button>
-                <i />
-                {DOCK.map((t) => <button key={t.id} className={tool === t.id ? 'on' : ''} aria-pressed={tool === t.id} onClick={() => setTool(tool === t.id ? 'select' : t.id)} title={t.tip}><Feather name={t.icon} size={15} /><span>{t.label}</span></button>)}
-                <button onClick={() => { const l = one && one.kind !== 'group' ? one : ground || shown[0]?.l; if (l) doRaw(l) }} disabled={!W} title="Camera Raw"><Feather name="sliders" size={15} /><span>Raw</span></button>
-              </nav>
-            </div>
-          )}
-        </div>
+      <div className={`pe-strip${tool === 'shot' || tool === 'light' || tool === 'style' ? ' tall' : ''}`}>
+        <span className="pe-label">{RAIL.find((t) => t.id === tool)?.label}</span>
+        {space3 ? <>
+          <label className="pe-slider"><span>Apart</span><input type="range" min={0} max={320} value={depth} onChange={(e) => setDepth(Number(e.target.value))} /><em>{depth}</em></label>
+          <button className="pe-pillbtn" onClick={() => { setTurn(FRONT); setDepth(80) }}>Front again</button>
+          <span className="pe-dim">Drag to turn it, click a layer to pick it.</span>
+        </> : tool === 'select' ? <span className="pe-dim">{hint}</span>
+        : tool === 'brush' ? <>
+          {seg([['Finds the edge', !brush.lasso, () => setBrush((b) => ({ ...b, lasso: false })), 'Brush roughly: the selection finds the edge'], ['Free line', brush.lasso, () => setBrush((b) => ({ ...b, lasso: true })), 'Exactly the line you draw']])}
+          {seg([['Add', !brush.less, () => setBrush((b) => ({ ...b, less: false }))], ['Take away', brush.less, () => setBrush((b) => ({ ...b, less: true })), 'Or hold ⌥']])}
+          {!brush.lasso && <label className="pe-slider"><span>Size</span><input type="range" min={6} max={240} value={brush.size} onChange={(e) => setBrush((b) => ({ ...b, size: Number(e.target.value) }))} /></label>}
+          {held?.hand && <button className="pe-pillbtn" onClick={() => setHeld(null)}>Start again</button>}
+          {busyHand ? <span className="pe-spin" /> : <span className="pe-dim">Paint over a place: only that place is changed.</span>}
+        </> : tool === 'erase' ? <>
+          {eraseLayer ? <>
+            {seg([['Erase', !brush.less, () => setBrush((b) => ({ ...b, less: false }))], ['Paint back', brush.less, () => setBrush((b) => ({ ...b, less: true })), 'Or hold ⌥']])}
+            <label className="pe-slider"><span>Size</span><input type="range" min={4} max={400} value={brush.size} onChange={(e) => setBrush((b) => ({ ...b, size: Number(e.target.value) }))} /></label>
+            <label className="pe-slider"><span>Soft</span><input type="range" min={0} max={100} value={brush.soft} onChange={(e) => setBrush((b) => ({ ...b, soft: Number(e.target.value) }))} /></label>
+            <span className="pe-dim">on {eraseLayer.name}, at once</span>
+          </> : <span className="pe-dim">Pick the layer to rub out from: what lies below shows through.</span>}
+          <button className="pe-btn go" onClick={() => setTool('select')}>Done</button>
+        </> : tool === 'frame' && frame ? <>
+          <div className="pe-seg">{RATIOS.map(([n, r]) => <button key={n} className={ratio === r ? 'on' : ''} onClick={() => { setRatio(r); if (r) setFrame(W / H > r ? { width: Math.round(H * r), height: H, left: Math.round((W - H * r) / 2), top: 0 } : { width: W, height: Math.round(W / r), left: 0, top: Math.round((H - W / r) / 2) }) }}>{n}</button>)}</div>
+          {ratio && <button className="pe-pillbtn" title="The whole picture stays, the rest is painted" onClick={() => setFrame(W / H > ratio ? { width: W, height: Math.round(W / ratio), left: 0, top: Math.round((H - W / ratio) / 2) } : { width: Math.round(H * ratio), height: H, left: Math.round((W - H * ratio) / 2), top: 0 })}>Around all of it</button>}
+          <span className="pe-mono">{Math.round(frame.width)} × {Math.round(frame.height)}</span>
+          <span className="pe-grow" />
+          {beyond(frame, W, H)
+            ? <button className="pe-btn go" onClick={() => { const f = { left: Math.round(frame.left), top: Math.round(frame.top), width: Math.round(frame.width), height: Math.round(frame.height) }; setTool('select'); wait({ label: 'Go on beyond the edge', at: [0, 0, 1, 1], same: 'frame', act: { action: 'frame', ...f, fill: true } }) }} title="Nano Banana paints the new room: it waits with the changes">Go on beyond the edge</button>
+            : <button className="pe-btn go" disabled={frame.width === W && frame.height === H && !frame.left && !frame.top} onClick={() => { const f = { left: Math.round(frame.left), top: Math.round(frame.top), width: Math.round(frame.width), height: Math.round(frame.height) }; setTool('select'); void pic.run('Cropping', { action: 'frame', ...f, fill: true }, { at: [0, 0, 1, 1] }) }}>Crop</button>}
+        </> : tool === 'shot' ? <>
+          <div className="pe-tilegrid">{SHOTS.map(([id, label, icon]) => <button key={id} onClick={() => shoot(id, label)}><Feather name={icon} size={18} /><span>{label}</span></button>)}</div>
+          <form className="pe-ask slim" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('shot') || '').trim(); if (v) shoot(v, v) }}><input name="shot" className="pe-line1" placeholder="Or say where the camera stands: over the man’s shoulder" /><button className="pe-send" type="submit" aria-label="With the changes" title="With the changes (↵)"><Feather name="arrow-up" size={14} strokeWidth={2.5} /></button></form>
+          <span className="pe-dim">A new camera makes a new picture: the layers do not come along, the logo stays.</span>
+        </> : tool === 'light' ? <>
+          <div className="pe-tilegrid lights">{LIGHTS.map(({ name, ...l }) => <button key={name} className={l.x === light.x && l.y === light.y && l.kelvin === light.kelvin && l.power === light.power && l.contrast === light.contrast ? 'on' : ''} onClick={() => setLight(l)}><i style={{ background: `radial-gradient(circle at ${l.x}% ${l.y}%, ${kelvin(l.kelvin)}, rgba(20,16,24,${0.35 + l.contrast / 200}) 72%)` }} /><span>{name}</span></button>)}</div>
+          {([['kelvin', 'Colour', 2000, 8500, 100, 'K'], ['power', 'Strength', 10, 100, 1, '%'], ['contrast', 'Contrast', 10, 100, 1, '%']] as const).map(([k, label, min, max, st, unit]) => <label key={k} className="pe-slider"><span>{label}</span><input type="range" min={min} max={max} step={st} value={light[k]} onChange={(e) => setLight((l) => ({ ...l, [k]: Number(e.target.value) }))} /><em>{light[k]} {unit}</em></label>)}
+          <span className="pe-dim">Drag the lamp in the picture.</span>
+          <span className="pe-grow" />
+          <button className="pe-btn go" onClick={relight} title="It waits with the changes">Add this light</button>
+        </> : tool === 'style' ? <>
+          <div className="pe-chips">{EDITOR_STYLES.map((x) => <button key={x.label} className="pe-chipbtn" onClick={() => lookOf(x.label, x.prompt)}>{x.label}</button>)}</div>
+          <span className="pe-dim">{held || (one && one.kind !== 'group' && !selGround) ? `For ${held ? the(held) : one!.name} only.` : 'For the whole picture. Pick a thing first to change only that.'} It waits with the changes.</span>
+        </> : null}
       </div>
 
-      <div className="pe-history" style={{ zoom: u }}><VersionSidebar versions={strip} selectedId={versions[current]?.id || 'first'} onSelect={(v) => { const i = versions.findIndex((x) => x.id === v.id); if (i >= 0 && i !== current && !front.length) { setHeld(null); back(() => pic.goTo(i)) } }} captions={strip.map((v) => v.filename)} follow /></div>
+      <div className="pe-body">
+        <nav className="pe-rail" aria-label="Tools">
+          {RAIL.map((t) => <button key={t.id} className={tool === t.id ? 'on' : ''} aria-pressed={tool === t.id} onClick={() => setTool(tool === t.id && t.id !== 'select' ? 'select' : t.id)} title={`${t.label} (${t.key})`}><Feather name={t.icon} size={17} /><span>{t.label}</span><i>{t.key}</i></button>)}
+        </nav>
+        <div
+          ref={stageRef} className={`pe-stage t-${tool}${space ? ' pan' : ''}${hover && tool === 'select' ? ' over' : ''}`} data-testid="pe-stage"
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { grab.current = null; setDraft(null); setArea(null); setStroke(null) }} onPointerLeave={() => { setPointer(null); if (!grab.current) setHover(null) }} onDoubleClick={twice} onContextMenu={context}
+          onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true) } }} onDragLeave={() => setDropping(false)} onDrop={(e) => { e.preventDefault(); setDropping(false); for (const f of e.dataTransfer.files) void addFile(f, 'layer') }}
+        >
+          {W > 0 && space3 && <Explode layers={shown} W={W} H={H} z={z * 0.82} mid={mid} depth={depth} turn={turn} setTurn={setTurn} url={url} picks={picks} hover={hover?.layer || null} setHover={(id) => setHover(id ? { layer: id } : null)} solid={(l, x, y) => { const o = solidOf(l); return !o || o.a[Math.min(o.h - 1, Math.floor(y * o.h)) * o.w + Math.min(o.w - 1, Math.floor(x * o.w))] > 40 }} outline={(l) => { const o = solidOf(l); return o?.lines.length ? o.lines : undefined }} pick={(id, e) => { if (!id) clear(); else if (e.shiftKey || e.metaKey) setPicks((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])); else pick([id]) }} menu={(id, e) => { if (!picks.includes(id)) pick([id]); setMenu({ x: e.clientX, y: e.clientY, items: itemsFor(id) }) }} />}
+          {W > 0 && !space3 && (
+            <>{shown.some((x) => x.l.feather) && <svg width={0} height={0} style={{ position: 'absolute' }}>{shown.filter((x) => x.l.feather).map(({ l }) => <filter key={l.id} id={`pe-feather-${l.id}`} x="0" y="0" width="1" height="1"><feGaussianBlur in="SourceAlpha" stdDeviation={Math.max(0.5, (l.feather! / 2) * z)} /><feComponentTransfer result="soft"><feFuncA type="linear" slope={2} intercept={-1} /></feComponentTransfer><feComposite in="SourceGraphic" in2="soft" operator="in" /></filter>)}</svg>}
+            <div className={`pe-paper${tool === 'frame' ? ' open' : ''}`} style={{ left: ox, top: oy, width: W * z, height: H * z, imageRendering: zoom >= 3 ? 'pixelated' : undefined }}>
+              {before && doc?.original
+                ? <img src={url(doc.original)} alt="" draggable={false} style={{ left: 0, top: 0, width: W * z, height: H * z }} />
+                : shown.map(({ l, opacity }) => {
+                  const style: React.CSSProperties = { left: l.left! * z, top: l.top! * z, width: l.width! * z, height: l.height! * z, opacity, filter: l.feather ? `url(#pe-feather-${l.id})` : undefined, mixBlendMode: (l.blend as React.CSSProperties['mixBlendMode']) || undefined, transform: [turnedCss(l.angle), l.flipX || l.flipY ? `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` : ''].filter(Boolean).join(' ') || undefined }
+                  const painted = eraseLayer?.id === l.id
+                  const open = all.filter((x) => x.hole?.in === l.id && gaps.has(x.id!))
+                  return [
+                    painted && <canvas key={`${l.id}-c`} ref={eraser.canvas} style={{ ...style, visibility: eraser.ready ? undefined : 'hidden' }} />,
+                    !(painted && eraser.ready) && <img key={l.id} src={url(l.file)} alt={l.name} draggable={false} onLoad={(e) => void learn(l, e.currentTarget)} ref={(el) => { if (el?.complete) void learn(l, el) }} style={{ ...style, ...(l.mask ? { maskImage: `url(${url(l.mask)})`, maskSize: '100% 100%' } : {}) }} />,
+                    ...open.map((x) => <Cut key={`${x.id}-gap`} cut={gaps.get(x.id!)!} from={{ left: 0, top: 0, width: W, height: H }} at={{ left: 0, top: 0, width: W, height: H }} W={W} H={H} z={z} ox={0} oy={0} plain />),
+                  ]
+                })}
+            </div></>
+          )}
+
+          {W > 0 && !before && !space3 && (
+            <svg className="pe-lines" style={{ left: ox, top: oy }} width={1} height={1}>
+              {hoverLayer && !picks.includes(hoverLayer.id!) && leaves(all, [hoverLayer.id!]).map((l) => <Outline key={l.id} d={layerPath(l) || boxPath(placed(l))} fill tone="layer" />)}
+              {marks.length > 0 && [ground, insideLayer].flatMap((l) => (l ? inPhoto(l).things : [])).filter((t) => isMarked(t) && t.name !== held?.name).map((t) => <Outline key={t.name} d={t.lines ? pathOf(t.lines, W * z, H * z) : boxPath(px(t.box))} fill tone="photo" />)}
+              {hoverThing && <Outline d={hoverThing.lines ? pathOf(hoverThing.lines, W * z, H * z) : boxPath(px(hoverThing.box))} fill tone="photo" />}
+              {held?.lines && !heldMoved && <Outline d={pathOf(held.lines, W * z, H * z)} fill={held.hand} tone="photo" />}
+              {held && heldMoved && gap?.name !== held.name && <Outline d={held.lines ? pathOf(held.lines, W * z, H * z) : boxPath(held.from)} dashed dim />}
+              {tool === 'select' && !draft && selLeaves.map((l) => { const d = isGround(l) ? null : layerPath(l); return d && <Outline key={l.id} d={d} tone="layer" /> })}
+              {stroke && stroke.length > 0 && (brush.lasso
+                ? <Outline d={`M${stroke.map((p) => `${p.x * z} ${p.y * z}`).join('L')}`} />
+                : <path d={`M${stroke.map((p) => `${p.x * z} ${p.y * z}`).join('L')}${stroke.length === 1 ? 'h.01' : ''}`} fill="none" stroke="var(--brand-green-bright)" strokeOpacity={0.45} strokeWidth={brush.size} strokeLinecap="round" strokeLinejoin="round" />)}
+              {guides.map((g, i) => <path key={i} className="guide" d={g.x !== undefined ? `M${g.x * z} ${-oy}V${stage.h - oy}` : `M${-ox} ${g.y! * z}H${stage.w - ox}`} />)}
+            </svg>
+          )}
+
+          {(hoverLayer || hoverThing) && tool === 'select' && !handling && !space3 && (() => { const b = around([hoverLayer ? (leaves(all, [hoverLayer.id!]).length ? around(leaves(all, [hoverLayer.id!]).map(placed)) : { left: 0, top: 0, width: 0, height: 0 }) : px(hoverThing!.box)]); return <span className={`pe-nametag ${hoverLayer ? 'layer' : 'photo'}`} style={{ left: ox + (b.left + b.width / 2) * z, top: Math.max(8, oy + b.top * z - 8) }}><b>{hoverLayer ? hoverLayer.name : hoverThing!.label}</b>{hoverLayer ? 'layer' : 'in the photo'}</span> })()}
+
+          {!space3 && !before && ghosts.map((g) => <div key={g.key} className="pe-ghost">{g.gap && <Cut cut={g.gap} from={g.from!} at={g.from!} W={W} H={H} z={z} ox={ox} oy={oy} plain />}{g.cut && <Cut cut={g.cut} from={g.from!} at={g.at!} W={W} H={H} z={z} ox={ox} oy={oy} plain />}</div>)}
+          {!space3 && jobs.filter((j) => j.at && !j.behind).map((j) => <Working key={j.id} job={j} at={on(px(j.at!))} stage={stage} u={u} seconds={seconds(j)} stop={() => pic.stop(j.id)} />)}
+          {area && <div className="pe-area" style={on(area)} />}
+
+          {held && heldMoved && gap?.name === held.name && <Cut cut={gap} from={held.from} at={held.from} W={W} H={H} z={z} ox={ox} oy={oy} plain />}
+          {held && heldMoved && cut?.name === held.name && <Cut cut={cut} from={held.from} at={held.at} W={W} H={H} z={z} ox={ox} oy={oy} />}
+          {held && !held.hand && !space3 && <div className={`pe-sel photo${held.lines ? ' slim' : ''}`} style={{ ...on(held.at), transform: turnedCss(held.at.angle) }} data-how="move">{!held.at.angle && <span className="pe-nametag at photo"><b>{held.label}</b>{held.own ? 'selected' : 'in the photo'}</span>}{handles(false)}</div>}
+          {tool === 'select' && selBox && !selGround && !before && !space3 && <div className={`pe-sel slim layer${handLock ? ' locked' : ''}`} style={{ ...on(selBox), transform: turnedCss(selBox.angle) }}>{one && !selBox.angle && <span className="pe-nametag at layer"><b>{one.name}</b>{handLock ? 'locked' : one.kind === 'group' ? 'group' : 'layer'}</span>}{!handLock && handles(true)}</div>}
+          {tool === 'frame' && frame && <div className="pe-sel pe-frame" style={on(frame)} data-how="move">{['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((h) => <i key={h} className={`h ${h}`} data-how={h} />)}</div>}
+          {tool === 'light' && W > 0 && <><div className="pe-glow" style={{ ...on({ left: 0, top: 0, width: W, height: H }), background: `radial-gradient(circle at ${light.x}% ${light.y}%, ${kelvin(light.kelvin)}${Math.round(light.power * 1.4).toString(16).padStart(2, '0')} 0%, transparent 45%), rgba(0,0,0,${(light.contrast / 100) * 0.35})` }} /><div className="pe-sun" style={{ left: ox + (light.x / 100) * W * z, top: oy + (light.y / 100) * H * z, background: kelvin(light.kelvin) }} /></>}
+          {(tool === 'brush' && !brush.lasso || tool === 'erase' && eraseLayer) && pointer && <div className="pe-round" style={{ left: ox + pointer.x * z, top: oy + pointer.y * z, width: brush.size, height: brush.size }} />}
+          {!space3 && !before && waiting.filter((w) => w.at.join() !== '0,0,1,1').map((w) => { const r = on(px(w.at)); return <span key={w.id} className="pe-float pe-wtag" style={{ left: r.left + r.width / 2, top: Math.max(10, r.top - 6) }}><Feather name="clock" size={11} />{w.label}<button onClick={() => drop(w.id)} aria-label={`Drop: ${w.label}`} title="Drop this change"><Feather name="x" size={11} /></button></span> })}
+          {!W && !pic.error && <div className="pe-empty">Opening {filename}…</div>}
+          {dropping && <div className="pe-drop">Drop it: it becomes a layer</div>}
+        </div>
+        {raw && slots.picked && <div className="pe-rawstage" ref={setRawStage} />}
+      </div>
+
+      <section className="pe-deskbar" aria-label="The picked thing and the changes">
+        {pic.error && <div className="pe-error" role="alert"><span>{pic.error}</span><button className="pe-ic" onClick={() => pic.setError(null)} aria-label="Close"><Feather name="x" size={12} /></button></div>}
+        <div className="pe-barrow">
+          <span className={`pe-target ${target.tone}`}><b>{target.name}</b>{target.sub && <em>{target.sub}</em>}{(held || picks.length > 0) && <button onClick={clear} aria-label="Let go" title="Let go (Esc)"><Feather name="x" size={12} /></button>}</span>
+          {verbs}
+        </div>
+        {colour ? <div className="pe-colourrow"><Colour onDone={recolour} onBack={() => setColour(false)} /></div> : (
+          <div className="pe-ask">
+            <textarea ref={sayRef} rows={1} value={say} onChange={(e) => setSay(e.target.value)} data-testid="pe-say" placeholder={adding ? 'What should be added to the scene?' : held ? `What should change about the ${held.own ? 'selection' : held.label.toLowerCase()}?` : one && !selGround ? `What should change about ${one.name}?` : 'What should change in the whole picture?'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); words() } }} />
+            {refs.map((f) => <button key={f} className="pe-ref" title={`${f}: click to take it away`} onClick={() => setRefs((l) => l.filter((x) => x !== f))}><img src={url(f)} alt={f} /></button>)}
+            {adding && <button className="pe-pillbtn" onClick={() => setAdding(false)}>Cancel</button>}
+            <button className="pe-ic" onClick={() => setChoose('reference')} title="A picture to go by" aria-label="A picture to go by"><Feather name="image" size={16} /></button>
+            <button className="pe-btn" disabled={!say.trim()} onClick={words} title="With the changes below (↵)">Add <kbd>↵</kbd></button>
+          </div>
+        )}
+        <div className="pe-queue">
+          {waiting.length ? <>
+            <span className="pe-label">Waiting</span>
+            {waiting.map((w) => <span key={w.id} className="pe-qchip"><Feather name="clock" size={11} /><b title={w.label}>{w.label}</b><button onClick={() => drop(w.id)} aria-label={`Drop: ${w.label}`} title="Drop this change"><Feather name="x" size={11} /></button></span>)}
+            <span className="pe-grow" />
+            <button className="pe-btn" onClick={dropAll}>Drop all</button>
+            <button className="pe-btn go big" onClick={applyAll} data-testid="pe-apply" title="Nano Banana makes them, together (⌘↵)">Apply {waiting.length} {waiting.length === 1 ? 'change' : 'changes'}</button>
+          </> : <span className="pe-dim">Changes for Nano Banana wait here and are made together with Apply. What you do by hand happens at once.</span>}
+        </div>
+      </section>
 
       {choose && (
         <div className="pe-choose" onClick={() => setChoose(null)}>
@@ -946,11 +981,10 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
       )}
       {menu && createPortal(<Menu at={menu} onClose={() => setMenu(null)} />, document.body)}
       <input ref={upload} type="file" accept="image/*" multiple hidden onChange={(e) => { for (const f of e.target.files || []) void addFile(f, uploadFor.current); e.target.value = '' }} />
-      {raw && createPortal(<CameraRawOverlay sessionId={sessionId} filename={pic.picture()} layer={{ layers, id: raw.id!, width: W, height: H }} onClose={() => { setRaw(null); void pic.reopen(pic.picture()) }} onSaved={(f) => { setRaw(null); void pic.reopen(f) }} />, document.body)}
+      {raw && (!slots.picked || rawStage) && <CameraRawOverlay sessionId={sessionId} filename={pic.picture()} layer={{ layers, id: raw.id!, width: W, height: H }} into={slots.picked && rawStage ? { stage: rawStage, panel: slots.picked } : undefined} onClose={() => { setRaw(null); void pic.reopen(pic.picture()) }} onSaved={(f) => { setRaw(null); void pic.reopen(f) }} />}
     </div>
   )
 }
-
 /** A line over the picture that shows on any ground. */
 function Outline({ d, dashed, fill, dim, tone }: { d: string; dashed?: boolean; fill?: boolean; dim?: boolean; /** What it goes round: a layer, or something still in the photo. */ tone?: 'layer' | 'photo' }) {
   return <g className={`line${dashed ? ' dashed' : ''}${tone ? ` ${tone}` : ''}`}><path d={d} className="halo" fill={dim ? 'rgba(0,0,0,.42)' : fill ? 'rgba(255,255,255,.16)' : 'none'} fillRule="evenodd" /><path d={d} className="ink" fill="none" /></g>
@@ -993,9 +1027,4 @@ const beyond = (f: Rect, W: number, H: number) => f.left < 0 || f.top < 0 || f.l
 function keepRatio(from: Rect, r: Rect, how: string, ratio: number): Rect {
   const w = how === 'n' || how === 's' ? r.height * ratio : r.width, h = w / ratio
   return { width: w, height: h, left: how.includes('w') ? from.left + from.width - w : how === 'n' || how === 's' ? from.left + (from.width - w) / 2 : from.left, top: how.includes('n') ? from.top + from.height - h : how === 'e' || how === 'w' ? from.top + (from.height - h) / 2 : from.top }
-}
-/** Where the field at the thing goes: above it, below when there is no room, always in sight. */
-function spot(s: Rect, stage: { w: number; h: number }, wide: number, h: number, u: number): React.CSSProperties {
-  const w = Math.min(wide, stage.w - 24), left = clamp(s.left + s.width / 2 - w / 2, 12, Math.max(12, stage.w - w - 12)), above = s.top - h - 34 * u, below = s.top + s.height + 34 * u, floor = stage.h - 78 * u
-  return { width: w, left, top: above > 52 * u ? above : below + h < floor ? below : clamp(s.top + 14 * u, 52 * u, Math.max(52 * u, floor - h)) }
 }

@@ -486,7 +486,11 @@ export function AdvancedMode({
   const [editing, setEditing] = useState<string | null>(initialTab === 'edit' && initialImage ? initialImage.filename : null)
   // EDIT in its cards (Ralph, 18 Dec 2026): the layers stand in the library's card, the picture in the middle one over
   // the tab bar; the library comes back with one click, and the chat can step aside for a larger picture.
-  const [layersSlot, setLayersSlot] = useState<HTMLElement | null>(null)
+  // the picture desk's cards, filled by the editor (PictureEditor `slots`)
+  const [layersSlot, setLayersSlot] = useState<HTMLElement | null>(null), [historySlot, setHistorySlot] = useState<HTMLElement | null>(null)
+  const [recipesSlot, setRecipesSlot] = useState<HTMLElement | null>(null), [pickedSlot, setPickedSlot] = useState<HTMLElement | null>(null)
+  /** Low or narrow window: the band under the picture becomes a column at its left, one card at a time. */
+  const [deskTab, setDeskTab] = useState<'layers' | 'library' | 'history' | 'recipes'>('layers'), [rightTab, setRightTab] = useState<'picked' | 'cd'>('picked')
   const [editList, setEditList] = useState<'layers' | 'assets'>('layers')
   const [editWide, setEditWide] = useState(false)
   // a picture that stays picked for a moment is looked into, so that EDIT opens with everything in it already listed
@@ -497,8 +501,9 @@ export function AdvancedMode({
     return () => clearTimeout(t)
   }, [sessionId, pickedFile])
   // a wide window (Ralph's is 3,887 px): the list of layers takes two of the twelve columns, the picture the rest
+  // a window tall enough has the desk's band under the picture (Ralph's: 1934 × 1694 and 3887 × 2518)
   const [roomy, setRoomy] = useState(false)
-  useEffect(() => { const q = window.matchMedia('(min-width: 2300px)'), on = () => setRoomy(q.matches); on(); q.addEventListener('change', on); return () => q.removeEventListener('change', on) }, [])
+  useEffect(() => { const q = window.matchMedia('(min-height: 1040px) and (min-width: 1500px)'), on = () => setRoomy(q.matches); on(); q.addEventListener('change', on); return () => q.removeEventListener('change', on) }, [])
   useEffect(() => { setEditWide(localStorage.getItem('oskar.edit.wide') === '1') }, [])
   const [editTurn, setEditTurn] = useState(0)
   const openInEditor = useCallback((f: string) => { setEditing(f); setEditTurn((n) => n + 1); setEditList('layers') }, [])
@@ -1723,26 +1728,27 @@ export function AdvancedMode({
         display: 'grid',
         // Match BRIEF mode's 12-col grid + gap between bento cards
         gridTemplateColumns: 'repeat(12, 1fr)',
-        gridTemplateRows: fillsCanvas ? '1fr' : '3fr 2fr',
+        gridTemplateRows: inEditor && roomy && !editorWide ? 'minmax(0, 1.75fr) minmax(0, 1fr)' : fillsCanvas ? '1fr' : '3fr 2fr',
         gap: 'var(--gap-app)',
         overflow: 'hidden',
         minHeight: 0,
       }}
     >
       {/* LEFT BENTO CARD: Asset library — spans all content rows.
-          Width: 4 cols (collapsed) / 2 cols (expanded chat). */}
+          Width: 4 cols (collapsed) / 2 cols (expanded chat). In EDIT the picture desk takes its place (below). */}
+      {!inEditor && (
       <div
         className="bento-card"
         style={{
-          gridColumn: `span ${inEditor && roomy ? 2 : editorWide ? 3 : effectiveExpanded ? 2 : inEditor ? 3 : 4}`,
+          gridColumn: `span ${effectiveExpanded ? 2 : 4}`,
           gridRow: fillsCanvas ? '1' : '1 / 3',
           overflow: 'hidden',
           display: 'flex',
           minHeight: 0,
         }}
       >
-        {inEditor && editList === 'layers' ? <div ref={setLayersSlot} style={{ flex: 1, display: 'flex', minWidth: 0, minHeight: 0 }} /> : <AssetGrid
-          headerRight={inEditor ? <button onClick={() => setEditList('layers')} title="The layers of the picture" style={{ height: 28, padding: '0 10px', borderRadius: 6, border: '1px solid var(--border-card)', background: 'var(--bg-card)', color: 'var(--text-muted)', fontFamily: 'inherit', fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', cursor: 'pointer' }}>Layers</button> : undefined}
+        <AssetGrid
+          headerRight={false ? <button onClick={() => setEditList('layers')} title="The layers of the picture" style={{ height: 28, padding: '0 10px', borderRadius: 6, border: '1px solid var(--border-card)', background: 'var(--bg-card)', color: 'var(--text-muted)', fontFamily: 'inherit', fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', cursor: 'pointer' }}>Layers</button> : undefined}
           sourceImages={sourceImages}
           selectedImageId={currentState.selectedImage?.id ?? null}
           onSelect={handleSelectImage}
@@ -1750,8 +1756,46 @@ export function AdvancedMode({
           onDelete={handleDeleteImage}
           onReplaceAll={handleReplaceAll}
           onUpload={onUpload}
-        />}
+        />
       </div>
+      )}
+
+      {/* THE PICTURE DESK (EDIT, 21 Dec 2026): under the picture a band of library, layers, history and recipes; in a low
+          window they are the tabs of a column at its left. The editor fills the cards (PictureEditor `slots`). */}
+      {inEditor && !editorWide && (roomy ? (
+        <div style={{ gridColumn: '1 / span 9', gridRow: 2, display: 'flex', gap: 'var(--gap-app)', minHeight: 0, minWidth: 0 }}>
+          <div className="bento-card" style={{ flex: '3 1 0', minWidth: 0, overflow: 'hidden', display: 'flex' }}><AssetGrid key="desk"
+          headerRight={false ? <button onClick={() => setEditList('layers')} title="The layers of the picture" style={{ height: 28, padding: '0 10px', borderRadius: 6, border: '1px solid var(--border-card)', background: 'var(--bg-card)', color: 'var(--text-muted)', fontFamily: 'inherit', fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', cursor: 'pointer' }}>Layers</button> : undefined}
+          sourceImages={sourceImages}
+          selectedImageId={currentState.selectedImage?.id ?? null}
+          onSelect={handleSelectImage}
+          roleBadgeMap={roleBadgeMap}
+          onDelete={handleDeleteImage}
+          onReplaceAll={handleReplaceAll}
+          onUpload={onUpload}
+        /></div>
+          <div className="bento-card" ref={setLayersSlot} style={{ flex: '3 1 0', minWidth: 0, overflow: 'hidden', display: 'flex' }} />
+          <div className="bento-card" ref={setHistorySlot} style={{ flex: '1.7 1 0', minWidth: 0, overflow: 'hidden', display: 'flex' }} />
+          <div className="bento-card" ref={setRecipesSlot} style={{ flex: '2.6 1 0', minWidth: 0, overflow: 'hidden', display: 'flex' }} />
+        </div>
+      ) : (
+        <div className="bento-card" style={{ gridColumn: '1 / span 3', gridRow: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <div className="desk-tabs" role="tablist">{(['layers', 'library', 'history', 'recipes'] as const).map((k) => <button key={k} role="tab" aria-selected={deskTab === k} className={deskTab === k ? 'on' : ''} onClick={() => setDeskTab(k)}>{k}</button>)}</div>
+          <div ref={setLayersSlot} style={{ flex: 1, minHeight: 0, display: deskTab === 'layers' ? 'flex' : 'none' }} />
+          <div style={{ flex: 1, minHeight: 0, display: deskTab === 'library' ? 'flex' : 'none' }}><AssetGrid key="desk"
+          headerRight={false ? <button onClick={() => setEditList('layers')} title="The layers of the picture" style={{ height: 28, padding: '0 10px', borderRadius: 6, border: '1px solid var(--border-card)', background: 'var(--bg-card)', color: 'var(--text-muted)', fontFamily: 'inherit', fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', cursor: 'pointer' }}>Layers</button> : undefined}
+          sourceImages={sourceImages}
+          selectedImageId={currentState.selectedImage?.id ?? null}
+          onSelect={handleSelectImage}
+          roleBadgeMap={roleBadgeMap}
+          onDelete={handleDeleteImage}
+          onReplaceAll={handleReplaceAll}
+          onUpload={onUpload}
+        /></div>
+          <div ref={setHistorySlot} style={{ flex: 1, minHeight: 0, display: deskTab === 'history' ? 'flex' : 'none' }} />
+          <div ref={setRecipesSlot} style={{ flex: 1, minHeight: 0, display: deskTab === 'recipes' ? 'flex' : 'none' }} />
+        </div>
+      ))}
 
       {/* ZONE 2 BENTO CARD: Canvas preview + tab bar (bar at BOTTOM per Ralph 2026-04-18).
           Zone 2 spans the same cols as Zone 3 + Zone 4 combined.
@@ -1763,7 +1807,7 @@ export function AdvancedMode({
       <div
         className="bento-card"
         style={{
-          gridColumn: editorWide ? (roomy ? '3 / span 10' : '4 / span 9') : effectiveExpanded ? '3 / span 4' : inEditor ? (roomy ? '3 / span 8' : '4 / span 7') : '5 / span 6',
+          gridColumn: editorWide ? '1 / span 12' : inEditor ? (roomy ? '1 / span 9' : '4 / span 6') : effectiveExpanded ? '3 / span 4' : '5 / span 6',
           gridRow: '1',
           overflow: 'hidden',
           display: 'grid',
@@ -2048,9 +2092,9 @@ export function AdvancedMode({
                     sessionId={sessionId!}
                     filename={editing!}
                     pictures={sourceImages.filter((x) => /\.(jpe?g|png|webp|avif|gif|svg)$/i.test(x.filename)).map((x) => x.filename)}
-                    panel={editList === 'layers' ? layersSlot : null}
+                    slots={{ layers: layersSlot, history: historySlot, recipes: recipesSlot, picked: pickedSlot }}
+                    onPicked={() => setRightTab('picked')}
                     onChanged={editorChanged}
-                    onAssets={() => setEditList('assets')}
                     wide={editWide}
                     onWide={toggleEditWide}
                   />
@@ -2269,13 +2313,18 @@ export function AdvancedMode({
       <div
         className="bento-card"
         style={{
-          gridColumn: effectiveExpanded ? '7 / span 6' : '11 / span 2',
-          gridRow: fillsCanvas ? '1' : '1 / 3',
+          gridColumn: inEditor ? '10 / span 3' : effectiveExpanded ? '7 / span 6' : '11 / span 2',
+          gridRow: inEditor && roomy ? '1 / 3' : fillsCanvas ? '1' : '1 / 3',
           overflow: 'hidden',
           display: editorWide ? 'none' : 'flex',
+          flexDirection: 'column',
           minHeight: 0,
         }}
       >
+        {/* in the desk the right column holds what is picked and CD's chat, one at a time */}
+        {inEditor && <div className="desk-tabs" role="tablist"><button role="tab" aria-selected={rightTab === 'picked'} className={rightTab === 'picked' ? 'on' : ''} onClick={() => setRightTab('picked')}>Picked and develop</button><button role="tab" aria-selected={rightTab === 'cd'} className={rightTab === 'cd' ? 'on' : ''} onClick={() => setRightTab('cd')}>CD</button></div>}
+        {inEditor && <div ref={setPickedSlot} style={{ flex: 1, minHeight: 0, display: rightTab === 'picked' ? 'flex' : 'none' }} />}
+        <div style={{ flex: 1, minHeight: 0, display: !inEditor || rightTab === 'cd' ? 'flex' : 'none' }}>
         <ImageChatPanel
           sessionId={sessionId}
           messages={chatMessages}
@@ -2313,6 +2362,7 @@ export function AdvancedMode({
           // entry point parents have already wired to `setSourceImages`.
           onImageGenerated={onImageGenerated}
         />
+        </div>
       </div>
 
       {/* WP-11A: Delete guard dialog */}

@@ -16,7 +16,7 @@
  * are named by `id` (or by name, or by place from the bottom). What the model does to layers: lib/layer-edits.ts.
  */
 import { AsyncLocalStorage } from 'async_hooks'
-import { meet, placesOf, type Box } from './layer-places'
+import { placesOf, waitsFor, writesOf, type Box } from './layer-places'
 import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { basename, dirname, join } from 'path'
@@ -70,7 +70,7 @@ export type LayersAction =
    *  is behind them is painted by `heal`. */
   | { action: 'lift'; layer: LayerRef; at?: [number, number, number, number][]; things: { label: string; box: [number, number, number, number]; place?: [number, number, number, number]; bytes: number; graphic?: boolean }[]; pixels?: { rgba: Buffer } }
   /** Paints what is behind things that were lifted; `at`: their places, so that steps elsewhere go on. No version of its own. */
-  | { action: 'heal'; layers: LayerRef[]; at?: [number, number, number, number][] }
+  | { action: 'heal'; layers: LayerRef[]; at?: [number, number, number, number][]; /** The layer it paints: the one the things came from. */ ground?: string }
   /** One thing out of a layer as its own, what was behind it filled in. */
   | { action: 'cut'; subject: string; layer?: LayerRef; box?: [number, number, number, number] }
   /** A new thing as a layer. */
@@ -559,7 +559,7 @@ const CHANGES = new Set(['merge', 'duplicate', 'group', 'image', 'replace', 'ups
 
 /** The steps at work on each picture, whoever asks (the editor, another tab, CD). One that changes only some places (`at`)
  *  waits for those before it that touch them; every other one waits for all. */
-const steps: Map<string, { done: Promise<unknown>; at?: Box[] }[]> = ((globalThis as any).__oskarStepsAt ??= new Map())
+const steps: Map<string, { done: Promise<unknown>; at?: Box[]; writes?: string[] }[]> = ((globalThis as any).__oskarStepsAt ??= new Map())
 /** The step this call belongs to: one that was stopped meanwhile saves nothing any more. */
 export const stepNow = new AsyncLocalStorage<{ stopped?: boolean }>()
 const saving: Map<string, Promise<unknown>> = ((globalThis as any).__oskarSaving ??= new Map())
@@ -577,8 +577,8 @@ export async function onNow<T>(doc: Doc, f: (now: Doc) => Promise<T>): Promise<T
 
 export async function runLayersAction(dir: string, picture: string, a: LayersAction, entry: ImagesMdEntry): Promise<LayersResult> {
   if (['state', 'objects', 'outlines', 'psd', 'extract', 'flatten'].includes(a.action)) return step(dir, picture, a, entry)
-  const key = join(dir, picture), list = steps.get(key) || [], at = placesOf(a)
-  const me = { at, done: Promise.allSettled(list.filter((s) => !at || !s.at || meet(s.at, at)).map((s) => s.done)).then(() => step(dir, picture, a, entry)) }
+  const key = join(dir, picture), list = steps.get(key) || [], at = placesOf(a), writes = writesOf(a as Parameters<typeof writesOf>[0])
+  const me = { at, writes, done: Promise.allSettled(list.filter((s) => waitsFor(s, { at, writes })).map((s) => s.done)).then(() => step(dir, picture, a, entry)) }
   steps.set(key, [...list, me])
   try { return await me.done } finally { const left = (steps.get(key) || []).filter((s) => s !== me); if (left.length) steps.set(key, left); else steps.delete(key) }
 }
@@ -749,8 +749,12 @@ async function step(dir: string, picture: string, a: LayersAction, entry: Images
       const l = find(doc, a.layer)
       if (l.kind === 'group') throw new Error('Camera Raw works on one layer: pick a layer of the group, or merge it')
       if (!a.pixels?.rgba || a.pixels.rgba.length !== a.pixels.w * a.pixels.h * 4) throw new Error('the developed pixels are missing')
-      const made = await store(doc, { ...l }, { rgba: a.pixels.rgba, left: a.pixels.left ?? l.left!, top: a.pixels.top ?? l.top!, width: a.pixels.w, height: a.pixels.h })
-      await save(doc, doc.layers.map((x) => (x.id === l.id ? made : x)), `Camera Raw: ${l.name}`, { sent: JSON.stringify(a.settings || {}) })
+      const px = a.pixels
+      // laid on the picture as it is now: the painting behind a lifted thing may have ended meanwhile
+      await onNow(doc, async (now) => {
+        const l1 = now.layers.find((x) => x.id === l.id) || l, made = await store(now, { ...l1 }, { rgba: px.rgba, left: px.left ?? l1.left!, top: px.top ?? l1.top!, width: px.w, height: px.h })
+        await save(now, now.layers.map((x) => (x.id === l.id ? made : x)), `Camera Raw: ${l.name}`, { sent: JSON.stringify(a.settings || {}) })
+      })
       touched = [l.id!]
       return done()
     }

@@ -30,6 +30,13 @@ export function places(e: EditStep): Box[] {
 
 /** The places as a step is asked for with them; none: it may touch everything. */
 export const placesOf = (a: { action: string; edits?: EditStep[]; prompt?: string; at?: Box[] }): Box[] | undefined => (a.action === 'change' && a.edits?.length && !a.prompt ? touched(a.edits) : a.action === 'heal' || a.action === 'lift' ? a.at : undefined)
+/** The layers a step writes, when it writes only some: steps that write different layers never wait for each other (the
+ *  painting behind a lifted thing writes the ground, Camera Raw the layer it develops). None: it may write any. */
+export const writesOf = (a: { action: string; layer?: string; ground?: string; edits?: EditStep[]; prompt?: string }): string[] | undefined =>
+  a.action === 'heal' && a.ground ? [a.ground] : a.action === 'develop' && a.layer ? [a.layer] : a.action === 'change' && a.layer && a.edits?.length && !a.prompt ? [a.layer] : undefined
+/** Must the later step wait for the earlier one? */
+export const waitsFor = (a: { at?: Box[]; writes?: string[] }, b: { at?: Box[]; writes?: string[] }): boolean =>
+  a.writes && b.writes && !a.writes.some((x) => b.writes!.includes(x)) ? false : !a.at || !b.at || meet(a.at, b.at)
 /** Everything these changes may touch. */
 export const touched = (edits: EditStep[]): Box[] => edits.flatMap(places)
 

@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LayerState } from '@/lib/types'
 import type { LayersAction, LayersResult } from '@/lib/layers'
-import { meet, placesOf } from '@/lib/layer-places'
+import { placesOf, waitsFor, writesOf } from '@/lib/layer-places'
 import { around, type Rect } from './geometry'
 import { Selector, type Lines } from './select'
 
@@ -105,10 +105,10 @@ export function usePicture(sessionId: string, filename: string, changed: (pictur
   }, [show])
 
   /** One after the other: a save never overtakes the step before it. */
-  const going = useRef<{ done: Promise<unknown>; at?: Box[] }[]>([])
+  const going = useRef<{ done: Promise<unknown>; at?: Box[]; writes?: string[] }[]>([])
   /** `at`: the step changes only these places. It waits for those before it that touch them; every other one for all. */
-  const inTurn = useCallback(<T,>(job: () => Promise<T>, at?: Box[]): Promise<T> => {
-    const p = Promise.all(going.current.filter((g) => !at || !g.at || meet(g.at, at)).map((g) => g.done)).then(job), me = { at, done: p.then(() => {}, () => {}) }
+  const inTurn = useCallback(<T,>(job: () => Promise<T>, at?: Box[], writes?: string[]): Promise<T> => {
+    const p = Promise.all(going.current.filter((g) => waitsFor(g, { at, writes })).map((g) => g.done)).then(job), me = { at, writes, done: p.then(() => {}, () => {}) }
     going.current = [...going.current, me]
     void me.done.then(() => { going.current = going.current.filter((g) => g !== me) })
     return p
@@ -184,7 +184,7 @@ export function usePicture(sessionId: string, filename: string, changed: (pictur
         return r
       } catch (e) { if (turn === opened.current && !stopped.current.has(id)) setError((e as Error).message); return null } finally { setJobs((l) => l.filter((j) => j.id !== id)); onServer.current.delete(id) }
     // (a flat picture gets its layers with the first step, alone)
-    }, docRef.current?.layers.length ? placesOf(a) : undefined)
+    }, docRef.current?.layers.length ? placesOf(a) : undefined, docRef.current?.layers.length ? writesOf(a as Parameters<typeof writesOf>[0]) : undefined)
   }, [sessionId, take, flush, inTurn, now])
   /** Never mind this step: it goes from the screen now, and the server saves nothing of it. */
   const stop = useCallback((id: number) => { stopped.current.add(id); setJobs((l) => l.filter((j) => j.id !== id)); const job = onServer.current.get(id); if (job) halt(job) }, [])

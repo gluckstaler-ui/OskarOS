@@ -150,7 +150,7 @@ export function LayerPanel(p: LayerPanelProps) {
           <button title="More" aria-label={`More for ${t.label}`} onClick={(e) => { e.stopPropagation(); p.menu(e, p.thingMenu(t, of)) }}><Feather name="more-horizontal" size={13} /></button>
         </span>
         <span className="pe-cardfoot"><b title={t.label}>{t.label}</b>{(t.kind === 'area' || t.kind === 'part') && <em>{t.kind}</em>}</span>
-        <button className="pe-lift" disabled={!!at} aria-pressed={p.marked(t)} title={p.marked(t) ? 'Not this one after all' : 'Mark it: all that are marked become layers together'} onClick={small(() => p.mark([t], !p.marked(t)))}>{at ? <><span className="pe-spin" /><span>{at}</span></> : p.marked(t) ? <><Feather name="check" size={12} strokeWidth={3} /><span>Marked</span></> : <><Feather name="layers" size={12} /><span>Make layer</span></>}</button>
+        <button className="pe-lift" disabled={!!at} aria-pressed={p.marked(t)} title={p.marked(t) ? 'Not this one after all' : 'Tick it: all that are ticked become layers together, with the button at the bottom'} onClick={small(() => p.mark([t], !p.marked(t)))}>{at ? <><span className="pe-spin" /><span>{at}</span></> : <><i className="pe-box">{p.marked(t) && <Feather name="check" size={11} strokeWidth={3} />}</i><span>{p.marked(t) ? 'Will be a layer' : 'Make a layer'}</span></>}</button>
       </div>
     )
   }
@@ -206,30 +206,29 @@ export function LayerPanel(p: LayerPanelProps) {
           {drag && <div className="pe-dragged" style={{ top: drag.y }}>{drag.ids.length > 1 ? `${blockOf(layers, drag.ids).filter((l) => l.kind !== 'group').length} layers` : layers.find((l) => l.id === drag.ids[0])?.name}</div>}
         </div>
 
-        {chosen.length > 0 && !p.flat && <Inspector key={chosen.map((l) => l.id).join()} {...p} chosen={chosen} one={one} set={set} />}
-
         {photo && (
           <section className="pe-photo" onPointerLeave={() => p.onThing(null)} aria-label="In the photo">
             <header><span>{photo.ground ? 'In the photo' : `In ${photo.of.name}`} <i>· not on a layer yet</i></span>{photo.look.looking && <span className="pe-spin" />}{!photo.ground && <button className="pe-link" onClick={p.leave}>Close</button>}</header>
-            {things.length > 0 && (
-              <div className="pe-make">
-                <button className="pe-btn photo" disabled={!wanted.length} data-testid="pe-make" onClick={() => p.makeLayers(photo.of)}><Feather name="layers" size={14} />{wanted.length ? `Make ${wanted.length} ${wanted.length === 1 ? 'layer' : 'layers'}` : 'Mark what becomes a layer'}</button>
-                <button className="pe-btn" disabled={!free.length} onClick={() => p.mark(free, wanted.length < free.length)}>{wanted.length && wanted.length === free.length ? 'None' : 'All'}</button>
-              </div>
-            )}
             {things.length > 0 && <div className="pe-cards">{things.map((t) => card(t, photo.of))}</div>}
             {!things.length && photo.look.looking && <div className="pe-cards">{[0, 1, 2, 3].map((i) => <div key={i} className="pe-card wait"><span className="pe-thumb" /></div>)}</div>}
             {!things.length && !photo.look.looking && <p className="pe-hint">{photo.look.blind ? <>What is in it could not be read just now. <button className="pe-link" onClick={p.lookAgain}>Try again</button></> : 'Everything in it is on a layer.'}</p>}
           </section>
         )}
       </div>
-      <footer className="pe-foot"><button className="pe-btn ink" onClick={doing.download}><Feather name="download" size={13} />Export</button></footer>
+      {photo && things.length > 0 && (
+        <footer className="pe-foot pe-make">
+          <button className="pe-btn photo" disabled={!wanted.length} data-testid="pe-make" onClick={() => p.makeLayers(photo.of)} title={wanted.length ? 'All that are ticked, in one go, with their own pixels' : 'Tick what should become a layer in the list above, then make them all here in one go'}>
+            <Feather name="layers" size={14} />{wanted.length ? `Make ${wanted.length} ${wanted.length === 1 ? 'layer' : 'layers'}` : 'Make layers'}
+          </button>
+          <button className="pe-btn" disabled={!free.length} onClick={() => p.mark(free, wanted.length < free.length)} title={wanted.length && wanted.length === free.length ? 'Untick all' : 'Tick all'}>{wanted.length && wanted.length === free.length ? 'None' : 'All'}</button>
+        </footer>
+      )}
     </section>
   )
 }
 
 /** What can be done with the picked layer. */
-function Tiles({ doing, vector, ground, graphic }: { doing: LayerPanelProps['doing']; vector: boolean; ground: boolean; graphic: boolean }) {
+export function Tiles({ doing, vector, ground, graphic }: { doing: LayerPanelProps['doing']; vector: boolean; ground: boolean; graphic: boolean }) {
   const all: [FeatherName, string, () => void, boolean, string][] = [
     ['copy', 'Duplicate', doing.duplicate, false, 'Once more, above it (⌘J)'], ['scissors', 'Split', doing.open, vector || ground, 'Find what is in it, to make layers of its parts'], ['target', 'Fit in', doing.seat, vector || ground || graphic, 'Contact, shadow and light for where it stands now'], ['feather', 'Erase', doing.erase, vector, 'Erase parts by hand, or paint them back (E)'],
     ['sliders', 'Raw', doing.raw, false, 'Camera Raw on this layer alone'], ['pen-tool', 'Vector', doing.vector, vector, 'Into shapes (SVG); the others stay pixels'], ['zoom-in', 'Finer', doing.upscale, vector, 'More pixels in the same place'], ['image', 'Replace', doing.replace, false, 'Another picture in its place'],
@@ -237,7 +236,7 @@ function Tiles({ doing, vector, ground, graphic }: { doing: LayerPanelProps['doi
   return <div className="pe-tiles">{all.map(([icon, label, f, off, tip]) => <button key={label} onClick={f} disabled={off} title={tip}><Feather name={icon} size={17} /><span>{label}</span></button>)}</div>
 }
 /** The picked layer, or what several have in common. */
-function Inspector({ chosen, one, set, W, H, layers, natural, doing, arrange }: LayerPanelProps & { chosen: LayerState[]; one: LayerState | null; set: (ids: string[], patch: Partial<LayerState>, note: string, wait?: number) => void }) {
+export function Inspector({ chosen, one, set, W, H, layers, natural, doing, arrange }: LayerPanelProps & { chosen: LayerState[]; one: LayerState | null; set: (ids: string[], patch: Partial<LayerState>, note: string, wait?: number) => void }) {
   const ids = chosen.map((l) => l.id!), pixels = one && one.kind !== 'group' ? one : null, name = one?.name || `${ids.length} layers`, locked = chosen.some((l) => seen(layers, l).locked)
   const opacity = Math.round((chosen[0].opacity ?? 1) * 100), own = pixels ? natural(pixels) : undefined, scale = pixels && own ? Math.round((pixels.width! / own.w) * 100) : null
   const group = !one ? null : one.kind === 'group' ? leaves(layers, [one.id!]) : null, size = pixels ? `${pixels.width} × ${pixels.height}` : group?.length ? (() => { const r = around(group.map((l) => ({ left: l.left!, top: l.top!, width: l.width!, height: l.height!, angle: l.angle }))); return `${Math.round(r.width)} × ${Math.round(r.height)}` })() : ''

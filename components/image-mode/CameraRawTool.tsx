@@ -51,6 +51,8 @@ export interface CameraRawOverlayProps {
   onSaved: (filename: string, layered?: boolean) => void
   /** One layer of a picture (`filename`): it alone is developed, the others stand around it as they are. */
   layer?: { layers: LayerState[]; id: string; width: number; height: number }
+  /** In the picture desk: its stage over the picture, its column in the desk's right column (no window over everything). */
+  into?: { stage: HTMLElement; panel: HTMLElement }
 }
 
 type Update = (fn: (s: CameraRawSettings) => CameraRawSettings) => void
@@ -107,7 +109,7 @@ export function CameraRawOverlay(props: CameraRawOverlayProps) {
     onGo={(id, kept) => { if (kept) void read(id); else if (stack) setStack({ ...stack, id: id ?? '' }) }} />
 }
 
-function CameraRawStage({ sessionId, filename, onClose, onSaved, layer, stack, onGo }: CameraRawOverlayProps & {
+function CameraRawStage({ sessionId, filename, onClose, onSaved, layer, stack, onGo, into }: CameraRawOverlayProps & {
   stack?: CameraRawOverlayProps['layer']
   /** To another layer, or (null) the whole picture; `kept`: this one was saved first. */
   onGo: (id: string | null, kept: boolean) => void
@@ -355,10 +357,7 @@ function CameraRawStage({ sessionId, filename, onClose, onSaved, layer, stack, o
   const ext = (src?.file ?? filename).split('.').pop()?.toLowerCase() ?? 'png'
   const target = src?.replace ?? `${stem}-cr.${['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? ext : 'png'}`
 
-  return createPortal(
-    <div className={`cr-overlay${listed ? ' with-layers' : ''}`}>
-      <style>{CSS}</style>
-      {/* ── header ── */}
+  const headEl = (
       <div className="cr-head">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, minWidth: 0 }}>
           <span className="cr-title">Camera Raw</span>
@@ -370,18 +369,8 @@ function CameraRawStage({ sessionId, filename, onClose, onSaved, layer, stack, o
           <button className="cr-x" onClick={onClose} title="Cancel (Esc)" aria-label="Close">×</button>
         </div>
       </div>
-
-      {/* ── the layers, when the picture has some ── */}
-      {listed && (
-        <div className="cr-layers">
-          <button className={!layer ? 'on' : ''} onClick={() => go(null)} disabled={phase !== 'ready'}><span><img src={`/${sessionId}/${filename}`} alt="" /></span>The whole picture</button>
-          {[...listed].reverse().map((l) => (
-            <button key={l.id} className={layer?.id === l.id ? 'on' : ''} onClick={() => go(l.id!)} disabled={phase !== 'ready'} title={l.name} style={{ opacity: l.hidden ? 0.5 : 1 }}><span><img src={`/${sessionId}/${l.file}`} alt="" /></span>{l.name}</button>
-          ))}
-        </div>
-      )}
-
-      {/* ── the stage ── */}
+  )
+  const stageEl = (
       <div className="cr-stagebox">
         <div ref={stageRef} className={`cr-stage ${view.zoom === null ? 'fit' : 'in'}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} data-testid="cr-stage" data-ms={ms ?? ''} />
         {phase === 'loading' && <div className="cr-center cr-dim">Opening {filename}…</div>}
@@ -406,8 +395,8 @@ function CameraRawStage({ sessionId, filename, onClose, onSaved, layer, stack, o
           </div>
         </div>
       </div>
-
-      {/* ── the column ── */}
+  )
+  const panelEl = (
       <div className="cr-panel">
         <Histogram stats={stats} clip={clip} onClip={(k) => setClip((c) => ({ ...c, [k]: !c[k] }))} />
         <div className="cr-tools">
@@ -456,6 +445,26 @@ function CameraRawStage({ sessionId, filename, onClose, onSaved, layer, stack, o
           </div>
         </div>
       </div>
+  )
+  // in the picture desk: no window over everything; the layer is picked in the desk's own list
+  if (into) return <>
+    {createPortal(<div className="cr-embed"><style>{CSS}</style>{headEl}{stageEl}</div>, into.stage)}
+    {createPortal(<div className="cr-embedpanel">{panelEl}</div>, into.panel)}
+  </>
+  return createPortal(
+    <div className={`cr-overlay${listed ? ' with-layers' : ''}`}>
+      <style>{CSS}</style>
+      {headEl}
+      {listed && (
+        <div className="cr-layers">
+          <button className={!layer ? 'on' : ''} onClick={() => go(null)} disabled={phase !== 'ready'}><span><img src={`/${sessionId}/${filename}`} alt="" /></span>The whole picture</button>
+          {[...listed].reverse().map((l) => (
+            <button key={l.id} className={layer?.id === l.id ? 'on' : ''} onClick={() => go(l.id!)} disabled={phase !== 'ready'} title={l.name} style={{ opacity: l.hidden ? 0.5 : 1 }}><span><img src={`/${sessionId}/${l.file}`} alt="" /></span>{l.name}</button>
+          ))}
+        </div>
+      )}
+      {stageEl}
+      {panelEl}
     </div>,
     document.body,
   )
@@ -767,6 +776,8 @@ const CSS = `
 .cr-overlay { position: fixed; inset: 0; z-index: 10000; display: grid; grid-template-rows: 48px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 340px;
   background: var(--bg-app); color: var(--text-main); font-family: var(--font-sans); font-size: 11px; }
 .cr-overlay.with-layers { grid-template-columns: 190px minmax(0, 1fr) 340px; }
+.cr-embed { position: absolute; inset: 0; z-index: 6; display: grid; grid-template-rows: 48px minmax(0, 1fr); background: var(--bg-app); color: var(--text-main); font-family: var(--font-sans); }
+.cr-embedpanel { flex: 1; min-height: 0; display: flex; } .cr-embedpanel .cr-panel { flex: 1; border-left: 0; }
 .cr-layers { min-height: 0; overflow-y: auto; padding: 8px 6px; border-right: 1px solid var(--border-card); background: var(--bg-card); }
 .cr-layers button { display: flex; align-items: center; gap: 9px; width: 100%; height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-main); font: inherit; font-size: 12px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .cr-layers button:hover { background: var(--hover-overlay); } .cr-layers button.on { background: var(--accent-dim, rgba(59,130,246,.16)); font-weight: 600; }

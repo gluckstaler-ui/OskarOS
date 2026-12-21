@@ -112,3 +112,21 @@ it('several things become layers in one go, with their own pixels, before anythi
   r = await run(h.picture, { action: 'restore', version: h.versions![1].id })
   expect(r.layers[0].file).toBe(h.layers[0].file)
 })
+
+it('Camera Raw on a lifted layer does not wait for the painting behind it, and neither undoes the other', async () => {
+  await sharp({ create: { width: W, height: H, channels: 3, background: { r: 40, g: 80, b: 120 } } }).jpeg({ quality: 100 }).toFile(join(DIR, 'f.jpg'))
+  await run('f.jpg', { action: 'objects' })
+  const mask = await sharp({ create: { width: 200, height: 160, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } }).png().toBuffer()
+  const r = await run('f.jpg', { action: 'lift', layer: '1', at: [cat.box], things: [{ ...cat, bytes: mask.length }], pixels: { rgba: mask } }), lifted = r.layers.find((l) => l.hole)!
+  asked.length = 0; hold = true
+  const behind = run(r.picture, { action: 'heal', layers: [lifted.id!], at: [cat.box], ground: '1' })
+  await until(() => asked.length > 0)
+  // the painting is still at Nano Banana's: Camera Raw's save goes through meanwhile
+  const px = { w: lifted.width!, h: lifted.height!, left: lifted.left!, top: lifted.top!, rgba: Buffer.alloc(lifted.width! * lifted.height! * 4, 255) }
+  const developed = await run(r.picture, { action: 'develop', layer: lifted.id!, pixels: px })
+  expect(asked.length).toBe(1)
+  asked[0].go()
+  const healed = await behind
+  expect(healed.layers.find((l) => l.id === lifted.id)!.file).toBe(developed.layers.find((l) => l.id === lifted.id)!.file)
+  expect(healed.layers[0].file).not.toBe(r.layers[0].file)
+})
