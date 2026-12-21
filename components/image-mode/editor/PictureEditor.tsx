@@ -293,7 +293,19 @@ export function PictureEditor({ sessionId, filename, pictures, panel, onChanged,
   // ── one thing, whether it has been lifted out of the photo already or not ──
   const the = (h: { label: string; own?: boolean }) => `the ${h.own ? 'selection' : h.label.toLowerCase()}`
   const heldOf = (t: Thing, l: LayerState | null): Held => ({ name: t.name, label: t.label, kind: t.kind, flat: t.kind === 'graphic', layer: isLayered ? l?.id : undefined, from: px(t.box), at: px(t.box), lines: t.lines })
-  const targetOf = (h: Held): Target => ({ ...(h.own ? {} : { label: h.label }), box: box01(h.from), outline: h.lines, layer: h.layer, name: h.hand ? 'hand' : h.lines ? h.name : undefined })
+  /** What a brushed or drawn selection holds: the found thing that fills most of it. Nano Banana is told its name ("move the
+   *  falcon"); "move the area" made it take the thing away and put nothing down (21 Dec 2026). */
+  const filling = (h: Held): string | undefined => {
+    const b = box01(h.from), a = (x: Box) => Math.max(0, x[2] - x[0]) * Math.max(0, x[3] - x[1])
+    let best: string | undefined, score = 0
+    for (const t of pic.thingsOf(layers.find((l) => l.id === h.layer) || ground).things) {
+      if (t.kind === 'area') continue
+      const i = a([Math.max(b[0], t.box[0]), Math.max(b[1], t.box[1]), Math.min(b[2], t.box[2]), Math.min(b[3], t.box[3])]), s = i / Math.max(a(b), a(t.box), 1e-9)
+      if (s > score) { score = s; best = t.label }
+    }
+    return score >= 0.3 ? best : undefined
+  }
+  const targetOf = (h: Held): Target => { const label = h.own ? filling(h) : h.label; return { ...(label ? { label } : {}), box: box01(h.from), outline: h.lines, layer: h.layer, name: h.hand ? 'hand' : h.lines ? h.name : undefined } }
   const cutStep = (h: Held) => ({ action: 'cut' as const, subject: h.own ? 'object' : h.label, box: box01(h.from), ...(h.layer ? { layer: h.layer } : {}) })
   /** As a layer of its own; then `then`. */
   const asLayer = async (h: Held | null, then?: (l: LayerState) => void): Promise<LayerState | null> => {
