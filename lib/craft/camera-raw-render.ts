@@ -18,6 +18,7 @@ import { tmpdir } from 'os'
 import { extname, join } from 'path'
 import { promisify } from 'util'
 import type { CameraRawLineage } from './camera-raw'
+import { nodeBin } from '@/lib/cli-paths'
 
 const run = promisify(execFile)
 const NATIVE = join(process.cwd(), 'craft/image/target/release/craft-image')
@@ -61,7 +62,7 @@ export async function renderCameraRaw(srcPath: string, outPath: string, settings
     const args = ['develop', inRaw, String(width), String(height), json, outRaw, String(seed)]
     const { stdout } = native
       ? await run(NATIVE, args, { maxBuffer: 1 << 20 })
-      : await run(process.execPath, [WASM_CLI, ...args], { maxBuffer: 1 << 20 })
+      : await run(nodeBin(), [WASM_CLI, ...args], { maxBuffer: 1 << 20 })
     const module = JSON.parse(stdout.trim().split('\n').pop() || '{}')
     await encode(sharp(await readFile(outRaw), { raw: { width, height, channels: 4 } }), !!meta.hasAlpha, outPath).toFile(outPath)
     return { width, height, renderer: native ? 'native' : 'wasm', module, ms: Date.now() - t0 }

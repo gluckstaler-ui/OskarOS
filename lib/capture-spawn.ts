@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { ScoutCaptureCtx, CaptureResult } from './screenshot'
 import { withChromeLock } from './chrome-lock'
+import { nodeBin } from '@/lib/cli-paths'
 
 // re-export the types so callers import everything from here (NOT from screenshot,
 // which would pull puppeteer back into the bundle). Type-only → erased at build.
@@ -52,7 +53,7 @@ function runNow<T>(job: object, timeout: number): Promise<T> {
       // doesn't carry LD_LIBRARY_PATH, so set it for the worker. Harmless on macOS.
       LD_LIBRARY_PATH: [join(process.env.HOME || '', 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
     }
-    execFile(process.execPath, [WORKER, JSON.stringify({ ...job, resultPath })],
+    execFile(nodeBin(), [WORKER, JSON.stringify({ ...job, resultPath })],
       { cwd: process.cwd(), env, timeout, maxBuffer: 16 * 1024 * 1024 },
       (err, _stdout, stderr) => {
         try {

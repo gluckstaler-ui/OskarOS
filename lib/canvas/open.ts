@@ -18,6 +18,7 @@ import { readSessionConfig } from '@/lib/session-config'
 import { measurePages, servedUrl, type MeasureOutcome } from './measure-jobs'
 import type { MeasureRequest } from './measure-types'
 import { ownUrl } from '@/lib/own-url'
+import { nodeBin } from '@/lib/cli-paths'
 
 export type { CanvasResult, CanvasFont } from '../../scripts/canvas-worker-entry'
 
@@ -143,7 +144,7 @@ export function runWorker<T>(job: object, timeout = 180_000): Promise<T> {
   return new Promise((resolve, reject) => {
     const resultPath = join(tmpdir(), `canvas-walk-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
     const env = { ...process.env, LD_LIBRARY_PATH: [join(process.env.HOME || '', 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') }
-    execFile(process.execPath, [WORKER, JSON.stringify({ ...job, resultPath })],
+    execFile(nodeBin(), [WORKER, JSON.stringify({ ...job, resultPath })],
       { cwd: process.cwd(), env, timeout, maxBuffer: 16 * 1024 * 1024 },
       (err, _stdout, stderr) => {
         try {

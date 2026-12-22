@@ -11,6 +11,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
+import { nodeBin } from '@/lib/cli-paths'
 
 const run = promisify(execFile)
 const NATIVE = join(process.cwd(), 'craft/image/target/release/craft-image')
@@ -44,7 +45,7 @@ export async function readPsd(path: string): Promise<PsdRead> {
   const dir = await mkdtemp(join(tmpdir(), 'oskar-psd-read-'))
   try {
     const out = join(dir, 'out.bin')
-    await run(native ? NATIVE : process.execPath, [...(native ? [] : [WASM_CLI]), 'read-psd', path, out], { maxBuffer: 4 << 20 })
+    await run(native ? NATIVE : nodeBin(), [...(native ? [] : [WASM_CLI]), 'read-psd', path, out], { maxBuffer: 4 << 20 })
       .catch((e) => { throw new Error(String(e.stderr || e.message).replace(/^craft-image: /, '').trim().slice(0, 300)) })
     const b = await readFile(out), n = b.readUInt32LE(0)
     const meta = JSON.parse(b.subarray(4, 4 + n).toString('utf8'))

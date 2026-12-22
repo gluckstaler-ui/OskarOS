@@ -87,3 +87,11 @@ export function safePath(extra?: string): string {
   const common = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/snap/bin'
   return [extra, common, process.env.PATH].filter(Boolean).join(':')
 }
+
+/** The node that runs our workers (canvas, capture, design system, the wasm Camera Raw): the server's
+ *  own program, and when that file is gone, the `node` on the PATH. Homebrew replaced Node under
+ *  the running server on 21 Dec 2026 (26.13.1_2 → 26.15.1_1): `process.execPath` then names a file
+ *  that no longer exists, and every worker answered «spawn …/bin/node ENOENT» until a restart. */
+export function nodeBin(): string {
+  return existsSync(process.execPath) ? process.execPath : 'node'
+}

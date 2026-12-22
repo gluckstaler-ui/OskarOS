@@ -12,6 +12,7 @@ import { mkdtemp, readFile, rename, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, extname, join } from 'path'
 import { promisify } from 'util'
+import { nodeBin } from '@/lib/cli-paths'
 
 const run = promisify(execFile)
 const NATIVE = join(process.cwd(), 'craft/image/target/release/craft-image')
@@ -29,7 +30,7 @@ async function execCraft(args: string[]): Promise<{ stdout: string; renderer: 'n
   const native = existsSync(NATIVE)
   const { stdout } = native
     ? await run(NATIVE, args, { maxBuffer: 4 << 20 })
-    : await run(process.execPath, [WASM_CLI, ...args], { maxBuffer: 4 << 20 })
+    : await run(nodeBin(), [WASM_CLI, ...args], { maxBuffer: 4 << 20 })
   return { stdout, renderer: native ? 'native' : 'wasm' }
 }
 

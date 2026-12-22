@@ -11,6 +11,7 @@ import type { CanvasSyncDiff, DesignSystemMeta } from './m3-types'
 import { measurePages } from './measure-jobs'
 import type { MeasureRequest } from './measure-types'
 import { ownUrl } from '@/lib/own-url'
+import { nodeBin } from '@/lib/cli-paths'
 
 const WORKER = join(process.cwd(), 'scripts', 'ds-worker.cjs')
 const inFlightGen = new Map<string, Promise<{ ok: boolean; ms: number; bytes: number; meta: DesignSystemMeta }>>()
@@ -34,7 +35,7 @@ function runWorker<T>(payload: Record<string, unknown>, timeout = 180_000): Prom
       LD_LIBRARY_PATH: [join(process.env.HOME || '', 'lib'), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
     }
     execFile(
-      process.execPath,
+      nodeBin(),
       [WORKER, JSON.stringify({ ...payload, resultPath })],
       { cwd: process.cwd(), env, timeout, maxBuffer: 16 * 1024 * 1024 },
       (err, _stdout, stderr) => {
