@@ -272,6 +272,20 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-22 — Nightly audit on the MacBook (01:00–02:50)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **The server ran on a Node that Homebrew had deleted** (started 21 Dec 11:55 on 26.13.1_2, `brew` put 26.15.1_1 in its place at 12:03). Everything that starts `process.execPath` answered `spawn … ENOENT`: the agents' screenshot tool, the canvas worker, the design-system worker, the wasm Camera Raw, and Next's own workers, so a page not compiled since the start hung for 60 s. Nobody had run into our tools yet; the FigCraft update did (25 minutes of build, then its check timed out on the canvas page). **Fixed twice:** our workers start `nodeBin()` (a9282b1, `lib/cli-paths.ts`), and the server was restarted at 01:31 through `ops/oskar.sh` (still cron's child, now on 26.15.1_1; nothing was running on it, WhatsApp came back by itself).
+- **The Mac was restarted twice on 21 Dec, at 11:47 and 11:52**, with someone at it (the Claude app and audio active minutes before); why is theirs to say. Whoever opens a session after a `brew upgrade`: restart the server.
+- **The day's 43 answers with 500:** 41 between 11:12 and 11:16 Zurich while `PictureEditor.tsx` had `drop` defined twice (a file caught half-edited by the day's session; `/` and four API routes answered 500 beside it), 2 model probes at 14:48 Zurich beside the first ENOENT. The page compiles and answers 200.
+- **FigCraft 8b08843 → 36a8bf2** (117 commits, 4f717bf), third start. First: the catalog patch did not fit `assets_panel.rs` (FigCraft's folders that fold key the folded set by `Id`); written again, both stay. Second: the dead Node above. Editor 24 min and design module 16 with a game running beside it; 18/18. **PhotoCraft → fab15bf, craft-libs 38719a0** (a5dfb4a): three modules rebuilt, GPU numbers 1/19/16/1 and the selection masks as before.
+- **Nano Banana 3 on 21 Dec:** 35 calls, all `gemini-nano-banana-3`, one on the priority lane (after more than 30 s of refusals), 130 «busy» lines, no fallback. The day's 77 lineage records (layers, Camera Raw) carry no `nb3.model`: for layer steps the log is the only record of the model.
+- **The lens picture of the layers test page is a «peek» that opens and closes by itself** (0.7 to 2.5 s after the page rests): its file size says nothing (32 KB tonight, 71 to 77 KB before). The playbook says so now.
+- **WhatsApp:** 14 `timedOut`, each at the second of a wake; 2 `connectionClosed` and 1 `unavailableService` (WhatsApp's own 503) with the Mac awake, back within 2 to 5 minutes. Mail healthy. Database ok, backup written. Flight Deck unchanged: Feyer, Bettoni; queue 8.
+- **The SSH keys are unlocked again:** the hub's night was read (quiet; it blocked one scanner) and this night is pushed to both.
+- **Still open, Ralph's:** the server as cron's child (`ops/launchd/ch.oskar.server.plist`, not installed); the uncommitted canvas files and `update-check.cjs` of 11 Dec (my one line in `lib/canvas/open.ts` is committed, his changes in that file are not); `OSKAR_ALERT_EMAIL` not set on the MacBook.
+
 ## 2026-12-21 — Nightly audit on the MacBook (01:11–01:58)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
