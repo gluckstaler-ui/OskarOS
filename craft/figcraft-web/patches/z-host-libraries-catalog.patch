@@ -114,10 +114,10 @@ index 7b1bcccf5..1e01777a7 100644
          figcraft_ui_egui::egui_copy_text(&self.ctx, s);
      }
 diff --git a/crates/engine/src/assets/library.rs b/crates/engine/src/assets/library.rs
-index c7dd5bdd0..5602d33da 100644
+index f3917048b..40e778071 100644
 --- a/crates/engine/src/assets/library.rs
 +++ b/crates/engine/src/assets/library.rs
-@@ -630,9 +630,29 @@ struct Entry {
+@@ -635,9 +635,29 @@ struct Entry {
      /// When the file was read: a stamp only proves the file unchanged once its modification time
      /// is safely older than that, since file systems keep the time in coarse ticks.
      read_at: Option<std::time::SystemTime>,
@@ -147,7 +147,7 @@ index c7dd5bdd0..5602d33da 100644
  /// How far a file's modification time must lie before its read for the stamp to be trusted.
  const RACY_STAMP: std::time::Duration = std::time::Duration::from_secs(2);
  
-@@ -666,6 +686,14 @@ impl Cache {
+@@ -671,6 +691,14 @@ impl Cache {
          if crate::library_builtin::is_builtin_link(path) {
              return crate::library_builtin::load(path);
          }
@@ -162,7 +162,7 @@ index c7dd5bdd0..5602d33da 100644
          if crate::library_server::is_server_link(path) {
              return match self.cached(path) {
                  Some(r) => r.cloned().map_err(|e| EngineError::Other(e.to_string())),
-@@ -697,7 +725,7 @@ impl Cache {
+@@ -702,7 +730,7 @@ impl Cache {
          if self.entries.len() >= MAX_CACHED && !self.entries.contains_key(path) {
              self.entries.clear();
          }
@@ -171,7 +171,7 @@ index c7dd5bdd0..5602d33da 100644
          result.map_err(EngineError::Other)
      }
  
-@@ -709,12 +737,27 @@ impl Cache {
+@@ -714,12 +742,27 @@ impl Cache {
          self.entries.get(path).map(|e| e.result.as_ref().map_err(String::as_str))
      }
  
@@ -200,7 +200,7 @@ index c7dd5bdd0..5602d33da 100644
      }
  }
  
-@@ -815,7 +858,8 @@ fn relative_to(doc_path: &str, lib: &str) -> Option<String> {
+@@ -820,7 +863,8 @@ fn relative_to(doc_path: &str, lib: &str) -> Option<String> {
  
  /// Whether a library's path is no file's: a server link or a built-in library.
  fn elsewhere(path: &str) -> bool {
@@ -244,7 +244,7 @@ index 6c6bedbef..0f198a8db 100644
              // A library link is stored in the document, so opening someone else's file would
              // otherwise reach whatever path it names. Only a path on this computer is followed: a
 diff --git a/crates/engine/src/cmd/library.rs b/crates/engine/src/cmd/library.rs
-index 66738b690..e5229755a 100644
+index 001599231..32fceb05f 100644
 --- a/crates/engine/src/cmd/library.rs
 +++ b/crates/engine/src/cmd/library.rs
 @@ -62,10 +62,17 @@ pub fn specs() -> Vec<CommandSpec> {
@@ -321,7 +321,7 @@ index 66738b690..e5229755a 100644
          // Added by you: its server may be checked for updates from now on (#1097).
          s.allow_library(&path);
 diff --git a/crates/ui-egui/locales/en.toml b/crates/ui-egui/locales/en.toml
-index 65aa85e41..77efeabce 100644
+index 1951deb8b..bb1163135 100644
 --- a/crates/ui-egui/locales/en.toml
 +++ b/crates/ui-egui/locales/en.toml
 @@ -12,6 +12,23 @@ name = "English"
@@ -944,10 +944,10 @@ index b09b37efc..77a3e6984 100644
 +    chosen
 +}
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index b9e70b2d4..1e35ad916 100644
+index 1701e97d5..a59e173ae 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -1010,8 +1010,13 @@ pub struct UiState {
+@@ -1018,8 +1018,13 @@ pub struct UiState {
      /// Save was answered: the files save next frame, once a panel field the click took the
      /// keyboard from has committed what was typed (as [`UiState::after_field`]).
      pub save_on_close: bool,
@@ -961,7 +961,7 @@ index b9e70b2d4..1e35ad916 100644
  impl Default for UiState {
      /// Seed the default UI state (panel widths, tabs, pages, Home, presenters, pickers and
      /// dialogs off, and the rest of the transient UI fields); `FigApp::new` overrides panel
-@@ -1175,6 +1180,7 @@ impl Default for UiState {
+@@ -1184,6 +1189,7 @@ impl Default for UiState {
              close_tab: None,
              close_after_save_as: None,
              save_on_close: false,
@@ -970,12 +970,12 @@ index b9e70b2d4..1e35ad916 100644
      }
  }
 diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
-index 792b40dc8..d20f521a8 100644
+index 0e11c461c..f371badbb 100644
 --- a/crates/ui-egui/src/panels/assets_panel.rs
 +++ b/crates/ui-egui/src/panels/assets_panel.rs
-@@ -856,8 +856,45 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+@@ -1097,8 +1097,46 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
      let collapsed_id = Id::unique("asset_collapsed_libraries");
-     let collapsed: HashSet<String> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
+     let collapsed: HashSet<Id> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
      let mut act = None;
 +    let libs_first = listing.local.is_empty() && listing.local_styles.is_empty() && !listing.libraries.is_empty();
      egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -993,9 +993,11 @@ index 792b40dc8..d20f521a8 100644
 +                    builtin_titled = true;
 +                    title(ui, w, tr("Built-in libraries"));
 +                }
-+                let open = !q.is_empty() || !collapsed.contains(&sec.id);
-+                if fold_title(ui, w, &sec.name, open, false) {
-+                    *act = Some(Act::Toggle(sec.id.clone()));
++                let src = Source::Library(sec.id.clone());
++                let key = Id::unique(&src);
++                let open = !q.is_empty() || !collapsed.contains(&key);
++                if fold_title(ui, w, &sec.name, open, None) {
++                    *act = Some(Act::Toggle(key));
 +                }
 +                if !open {
 +                    continue;
@@ -1011,7 +1013,6 @@ index 792b40dc8..d20f521a8 100644
 +                if !q.is_empty() && sec.tiles.is_empty() && sec.styles.is_empty() {
 +                    hint(ui, tr("No matching assets"));
 +                }
-+                let src = Source::Library(sec.id.clone());
 +                folders(ui, w, &src, &sec.tiles, !q.is_empty(), &collapsed, &thumbs, wanted, act);
 +                style_rows(ui, w, &src, &sec.styles, act);
 +            }
@@ -1020,7 +1021,7 @@ index 792b40dc8..d20f521a8 100644
              title(ui, w, tr("Local components"));
              if listing.local.is_empty() {
                  if q.is_empty() {
-@@ -867,46 +904,27 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
+@@ -1108,47 +1146,27 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
                      hint(ui, tr("No matching components"));
                  }
              }
@@ -1053,9 +1054,11 @@ index 792b40dc8..d20f521a8 100644
 -                builtin_titled = true;
 -                title(ui, w, tr("Built-in libraries"));
 -            }
--            let open = !q.is_empty() || !collapsed.contains(&sec.id);
--            if fold_title(ui, w, &sec.name, open, false) {
--                act = Some(Act::Toggle(sec.id.clone()));
+-            let src = Source::Library(sec.id.clone());
+-            let key = Id::unique(&src);
+-            let open = !q.is_empty() || !collapsed.contains(&key);
+-            if fold_title(ui, w, &sec.name, open, None) {
+-                act = Some(Act::Toggle(key));
 -            }
 -            if !open {
 -                continue;
@@ -1071,7 +1074,6 @@ index 792b40dc8..d20f521a8 100644
 -            if !q.is_empty() && sec.tiles.is_empty() && sec.styles.is_empty() {
 -                hint(ui, tr("No matching assets"));
 -            }
--            let src = Source::Library(sec.id.clone());
 -            folders(ui, w, &src, &sec.tiles, !q.is_empty(), &collapsed, &thumbs, &mut wanted, &mut act);
 -            style_rows(ui, w, &src, &sec.styles, &mut act);
 +            draw_local(ui, &mut wanted, &mut act);
@@ -1081,7 +1083,7 @@ index 792b40dc8..d20f521a8 100644
          }
      });
      render_thumbs(ui, w, &mut thumbs, &wanted);
-@@ -1273,7 +1291,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -1527,7 +1545,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
          form = PublishForm::default();
          // Other files read the saved file.
          app.save();
@@ -1091,7 +1093,7 @@ index 792b40dc8..d20f521a8 100644
          let v = r["version"].as_u64().unwrap_or(0);
          app.toast(if saved {
              trf("Published version {v}", &[("v", &v)])
-@@ -1600,6 +1619,54 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -2036,6 +2055,54 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
              }
          });
      }
@@ -1146,7 +1148,7 @@ index 792b40dc8..d20f521a8 100644
      ui.add_space(4.0);
      let mut add = false;
      start_row(ui, |ui| {
-@@ -1640,8 +1707,8 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -2076,8 +2143,8 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
          });
      }
      if add && !crate::menus::dev_mode_refuses(app, ADD) {
@@ -1158,7 +1160,7 @@ index 792b40dc8..d20f521a8 100644
              }
          });
 diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
-index dfba34ce8..4d5bd0147 100644
+index 1f35da124..45108bd2f 100644
 --- a/crates/ui-egui/src/services.rs
 +++ b/crates/ui-egui/src/services.rs
 @@ -3,6 +3,60 @@ use figcraft_engine::cmd::file::FileSnapshot;
