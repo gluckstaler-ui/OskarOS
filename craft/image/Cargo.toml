@@ -13,9 +13,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # PhotoCraft's pin (UPSTREAM.md): photos are always rendered by PhotoCraft's craft-libs.
-craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "38719a0d79162411776ddf5944e1c278b57c1863" }
-craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "38719a0d79162411776ddf5944e1c278b57c1863" }
-craft-trace = { git = "https://github.com/storytold/craft-libs", rev = "38719a0d79162411776ddf5944e1c278b57c1863" }
+craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "37f169afbad8a3521ac26481d952ac9c2d0ab686" }
+craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "37f169afbad8a3521ac26481d952ac9c2d0ab686" }
+craft-trace = { git = "https://github.com/storytold/craft-libs", rev = "37f169afbad8a3521ac26481d952ac9c2d0ab686" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasm-bindgen = "=0.2.130"
