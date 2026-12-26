@@ -1,5 +1,5 @@
 diff --git a/crates/format/src/rest.rs b/crates/format/src/rest.rs
-index 1baf3ea71..0de438f45 100644
+index 141ce1047..5f88d1233 100644
 --- a/crates/format/src/rest.rs
 +++ b/crates/format/src/rest.rs
 @@ -187,6 +187,12 @@ pub fn import_with(v: &Value, variables: Option<&Value>, images: ImageResolver)
@@ -44,10 +44,10 @@ index 36066b854..0b9e24c4b 100644
          38 => "ArrowUp".into(),
          39 => "ArrowRight".into(),
 diff --git a/crates/ui-egui/Cargo.toml b/crates/ui-egui/Cargo.toml
-index f56568c04..49bf599b3 100644
+index 86892349a..5092fdd1f 100644
 --- a/crates/ui-egui/Cargo.toml
 +++ b/crates/ui-egui/Cargo.toml
-@@ -68,3 +68,7 @@ craft-automation = { workspace = true, features = ["agents", "ui"] }
+@@ -72,3 +72,7 @@ craft-automation = { workspace = true, features = ["agents", "ui"] }
  craft-control = { workspace = true }
  # Colour emoji (COLR, sbix, CBDT) in the UI from the system's emoji face; the web build has none.
  craft-ui = { workspace = true, features = ["color_fonts"] }
@@ -56,10 +56,10 @@ index f56568c04..49bf599b3 100644
 +[target.'cfg(target_arch = "wasm32")'.dependencies]
 +web-sys = { version = "0.3", features = ["HtmlAudioElement", "HtmlMediaElement"] }
 diff --git a/crates/ui-egui/src/present.rs b/crates/ui-egui/src/present.rs
-index 591f181d9..238d4b8d7 100644
+index d9e5eb524..17d803d45 100644
 --- a/crates/ui-egui/src/present.rs
 +++ b/crates/ui-egui/src/present.rs
-@@ -42,6 +42,7 @@ use crate::widgets;
+@@ -44,6 +44,7 @@ use crate::widgets;
  
  mod actions;
  mod chrome;
@@ -67,7 +67,7 @@ index 591f181d9..238d4b8d7 100644
  mod detail;
  mod device;
  mod draw;
-@@ -158,6 +159,34 @@ struct FrameTex {
+@@ -163,6 +164,34 @@ struct FrameTex {
      used: u64,
  }
  
@@ -102,7 +102,7 @@ index 591f181d9..238d4b8d7 100644
  /// A transition in progress from a captured state to the current one.
  struct Anim {
      from_doc: Document,
-@@ -353,6 +382,13 @@ pub struct Presenter {
+@@ -358,6 +387,13 @@ pub struct Presenter {
      /// screen's texture.
      #[cfg(test)]
      uploaded: Vec<(Option<NodeId>, egui::ColorImage)>,
@@ -116,7 +116,7 @@ index 591f181d9..238d4b8d7 100644
      temp: Option<Temp>,
      textures: HashMap<NodeId, FrameTex>,
      /// Counts the whole-frame textures drawn or kept, for the least recently used to be let go.
-@@ -373,6 +409,9 @@ pub struct Presenter {
+@@ -378,6 +414,9 @@ pub struct Presenter {
      /// Small current-screen preview in the full-window bar, cached until its content changes.
      bar_thumb: Option<(NodeId, usize, egui::TextureHandle)>,
      arrived: f64,
@@ -124,9 +124,9 @@ index 591f181d9..238d4b8d7 100644
 +    /// from the frame that noticed).
 +    settled: f64,
      delays_fired: HashSet<(NodeId, usize)>,
-     /// Video layers whose playback an action changed (videos start over when a screen shows).
-     media: HashMap<NodeId, media::Media>,
-@@ -534,6 +573,10 @@ impl Presenter {
+     /// When the screen's Motion timeline started: when it showed, also when a temporary change put
+     /// it back.
+@@ -549,6 +588,10 @@ impl Presenter {
              anim_cost: None,
              #[cfg(test)]
              uploaded: Vec::new(),
@@ -137,16 +137,16 @@ index 591f181d9..238d4b8d7 100644
              temp: None,
              textures: HashMap::new(),
              texture_tick: 0,
-@@ -544,6 +587,7 @@ impl Presenter {
+@@ -559,6 +602,7 @@ impl Presenter {
              pointers: Vec::new(),
              bar_thumb: None,
              arrived: -1.0,
 +            settled: 0.0,
              delays_fired: HashSet::new(),
-             media: HashMap::new(),
-             media_seen: HashMap::new(),
+             timeline_since: -1.0,
+             timeline_frames: Vec::new(),
 diff --git a/crates/ui-egui/src/present/actions.rs b/crates/ui-egui/src/present/actions.rs
-index 464ddd2cf..47444fdfc 100644
+index 0f76bfc3b..a7a9a7adc 100644
 --- a/crates/ui-egui/src/present/actions.rs
 +++ b/crates/ui-egui/src/present/actions.rs
 @@ -3,8 +3,8 @@ use std::sync::Arc;
@@ -985,7 +985,7 @@ index 000000000..80876f4aa
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/draw.rs b/crates/ui-egui/src/present/draw.rs
-index f46dfe6c7..ab7b16fd5 100644
+index 0bcc757dc..e144fca02 100644
 --- a/crates/ui-egui/src/present/draw.rs
 +++ b/crates/ui-egui/src/present/draw.rs
 @@ -21,6 +21,7 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
@@ -996,7 +996,7 @@ index f46dfe6c7..ab7b16fd5 100644
              p.anim = None;
          } else {
              ctx.request_repaint();
-@@ -101,6 +102,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -103,6 +104,10 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
              on_clip.image(d.tex.id(), r, uv, Color32::WHITE);
          }
      }
@@ -1007,7 +1007,7 @@ index f46dfe6c7..ab7b16fd5 100644
      // Overlays (each with its background and opening transition); closing ones run it backwards.
      let mut ovs: Vec<(f64, OverlayState)> =
          p.overlays.iter().map(|o| (if o.dur > 0.0 { ((now - o.opened) / o.dur).clamp(0.0, 1.0) } else { 1.0 }, o.clone())).collect();
-@@ -136,6 +141,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
+@@ -138,6 +143,8 @@ pub(super) fn draw(p: &mut Presenter, painter: &egui::Painter, ctx: &egui::Conte
      }
      // Finished closing animations go (after drawing, so they stayed paired with the layout).
      p.closing.retain(|(at, o)| now - at < o.dur);
@@ -1016,7 +1016,7 @@ index f46dfe6c7..ab7b16fd5 100644
      // Hotspot flash after a click on nothing.
      if now < p.flash_until {
          let (root, place, clip) = l.active(p.current);
-@@ -288,3 +295,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
+@@ -290,3 +297,56 @@ fn same_view(a: figcraft_geom::Rect, b: figcraft_geom::Rect) -> bool {
      const EPS: f64 = 1e-3;
      (a.x0 - b.x0).abs() < EPS && (a.y0 - b.y0).abs() < EPS && (a.x1 - b.x1).abs() < EPS && (a.y1 - b.y1).abs() < EPS
  }
@@ -1074,7 +1074,7 @@ index f46dfe6c7..ab7b16fd5 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/present/input.rs b/crates/ui-egui/src/present/input.rs
-index ec07a78fd..d53d85650 100644
+index 3f13a0290..031b6123b 100644
 --- a/crates/ui-egui/src/present/input.rs
 +++ b/crates/ui-egui/src/present/input.rs
 @@ -94,13 +94,17 @@ fn hover(p: &mut Presenter, doc: &Document, root: NodeId, hits: &[(NodeId, Rect)
@@ -1191,10 +1191,10 @@ index ec07a78fd..d53d85650 100644
      }
      // Video triggers (as their videos come round; not while animating), on the screen and every
 diff --git a/crates/ui-egui/src/present/navigate.rs b/crates/ui-egui/src/present/navigate.rs
-index e70b91356..5795147c3 100644
+index 68435be6c..f38159093 100644
 --- a/crates/ui-egui/src/present/navigate.rs
 +++ b/crates/ui-egui/src/present/navigate.rs
-@@ -65,6 +65,10 @@ impl Presenter {
+@@ -66,6 +66,10 @@ impl Presenter {
          self.closing.retain(|(_, o)| doc.contains(o.id));
          // These hold states of the document before the edit.
          self.temp = None;
@@ -1205,7 +1205,7 @@ index e70b91356..5795147c3 100644
          // The edit's variants replace the runtime ones: their swap times no longer apply.
          self.swapped.clear();
          self.anim = None;
-@@ -86,6 +90,12 @@ impl Presenter {
+@@ -87,6 +91,12 @@ impl Presenter {
      pub(super) fn relayout(&mut self) {
          let mut d = self.design.clone();
          if let Some(d) = d.as_mut() {
@@ -1218,10 +1218,10 @@ index e70b91356..5795147c3 100644
              if let Some(size) = self.fit {
                  figcraft_engine::cmd::proto::respond(d, self.current, size);
              }
-@@ -201,6 +211,10 @@ impl Presenter {
-             figcraft_engine::proto_run::remember_sections(doc, self.current, &mut self.sections);
+@@ -214,6 +224,10 @@ impl Presenter {
          }
          self.arrived = now;
+         self.timeline_since = now;
 +        // Oskar's patch: a frame with a soundtrack starts it
 +        if let Some(src) = self.doc.as_ref().and_then(|d| d.node(self.current)).and_then(|n| n.plugin_data.get("oskar.sound")) {
 +            super::data::sound::play(src);
@@ -1229,7 +1229,7 @@ index e70b91356..5795147c3 100644
          self.delays_fired.clear();
          self.media.clear();
          self.media_seen.clear();
-@@ -224,6 +238,9 @@ impl Presenter {
+@@ -237,6 +251,9 @@ impl Presenter {
          self.stop_scrolling();
          self.pan = None;
          self.temp = None;
@@ -1237,9 +1237,9 @@ index e70b91356..5795147c3 100644
 +        self.locals.clear();
 +        self.local_temps.clear();
          self.current = frame;
-         self.relayout();
-         if let Some(s) = kept
-@@ -254,6 +271,10 @@ impl Presenter {
+         // The destination's timeline starts now, so the kept offset fits its opening pose.
+         self.timeline_since = now;
+@@ -271,6 +288,10 @@ impl Presenter {
          // the copy it is about to drop, go with it.
          self.field_edit = None;
          self.widget_events.clear();

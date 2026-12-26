@@ -1319,6 +1319,8 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "thiserror",
+ "unicode-properties",
+ "unicode-script",
  "ureq",
  "web-time",
 ]
