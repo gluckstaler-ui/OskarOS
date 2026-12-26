@@ -33,6 +33,23 @@ problems=()
 # The MacBook goes to idle sleep a minute after the last input (pmset sleep 1) and then wakes for a minute every
 # quarter of an hour: on 15 Dec 2026 the audit and its FigCraft build ran only in those minutes, a 30-minute build
 # took two hours. caffeinate holds the Mac awake until this script ends (-w: until that process exits).
+#
+# Before that, the agent needs the network. On 23, 24 and 25 Dec 2026 the Mac was away from home, lid closed, and had
+# no network from the evening until a person opened it in the morning: Claude Code answered «Can't reach the API
+# server (ENOTFOUND)» ten times and gave up, three nights without an audit. So the MacBook's agent waits here until
+# its API answers, up to 12 hours, WITHOUT holding the Mac awake (a closed Mac sleeps through the wait and the audit
+# runs when it is opened with a network; an open Mac on battery is not kept up all night for nothing). The message
+# then carries the real time, and the agent weighs battery and the person at the Mac (CONSULAR-NIGHTLY-AUDIT.md § 0).
+waited=0
+if [ "${OSKAR_NIGHTLY_AGENT:-consular}" = claude ] && [ "$DRY" = 0 ]; then
+  began=$(date +%s)
+  until curl -s -o /dev/null -m 10 https://api.anthropic.com; do
+    [ $(( $(date +%s) - began )) -ge 43200 ] && break
+    sleep 60
+  done
+  waited=$(( $(date +%s) - began ))
+  [ "$waited" -ge 60 ] && echo "$(stamp) waited $(( waited / 60 )) min for the network" >> "$LOG"
+fi
 command -v caffeinate >/dev/null 2>&1 && caffeinate -ims -w $$ &
 
 # 1. (the backup is the Consular's since 10 Dec 2026: it compares the database with the newest copy in ~/backups/crm
@@ -46,7 +63,9 @@ token="$("$NODE" -e '
 lines() { [ -f db/nightly-audit.jsonl ] && wc -l < db/nightly-audit.jsonl || echo 0; }
 before="$(lines)"
 last="$(tail -n 1 db/nightly-audit.jsonl 2>/dev/null)"
-msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is 01:00 in Zurich. Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT, the details in agents/CONSULAR-NIGHTLY-AUDIT.md) and write its line to db/nightly-audit.jsonl. The upstream duty is part of it: \$OSKAR = ${BASE}, header X-Oskar-Internal: ${token:-nightly-audit}."
+now_zh="$(TZ=Europe/Zurich date +%H:%M)"; late=""
+[ "$waited" -ge 600 ] && late=" The audit was due at 01:00 and waited $(( waited / 60 )) minutes for the network."
+msg="[OSKAR-SYSTEM NIGHTLY-AUDIT] It is ${now_zh} in Zurich.${late} Your last audit line: ${last:-none (first audit)}. Run your nightly audit (agents/CONSULAR-agent.md § THE NIGHTLY AUDIT, the details in agents/CONSULAR-NIGHTLY-AUDIT.md) and write its line to db/nightly-audit.jsonl. The upstream duty is part of it: \$OSKAR = ${BASE}, header X-Oskar-Internal: ${token:-nightly-audit}."
 # The header ALWAYS goes: the edge gate in ~/public_html/.htaccess (Consular, 28 Nov) answers 403 to
 # /api/admin/* without Authorization or X-Oskar-Internal, whether or not Oskar's own gate is on — the
 # audits of 29 Nov, 30 Nov and 1 Dec got 403 because OSKAR_AUTH_SECRET is unset on the hub and no
