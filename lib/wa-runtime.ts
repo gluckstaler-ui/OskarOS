@@ -29,6 +29,7 @@ import {
   lidBase,
   mediaInfoFromMessage,
   skipReason,
+  textFromMessage,
 } from './wa-routing.mjs'
 // The two CRM handlers are imported on each call, not at the top (Step 1.4,
 // 2026-11-22): the socket's listeners are closures made once at boot, so a
@@ -794,11 +795,22 @@ class WaRuntime {
 
     this.sock.ev.on('messages.update', async (updates: Array<{
       key?: { id?: string }
-      update?: { status?: number }
+      update?: { status?: number; message?: { editedMessage?: { message?: unknown } } }
     }>) => {
       for (const u of updates) {
         const wa_message_id = u.key?.id
         if (!wa_message_id) continue
+        // The sender edited a message: Baileys hands the new content over under the id of the message it replaces.
+        const edited = u.update?.message?.editedMessage?.message
+        if (edited) {
+          try {
+            const text = textFromMessage({ message: edited })
+            const where = await (await import('./wa-inbound-dispatch')).applyMessageEdit(wa_message_id, text)
+            this.pushLog('info', `edit of ${wa_message_id} → ${where ?? (text ? 'no row and no unmatched line with that id' : 'no text in it')}`)
+          } catch (err) {
+            this.pushLog('warn', `edit of ${wa_message_id} could not be stored: ${String((err as Error)?.message ?? err)}`)
+          }
+        }
         const statusInt = u.update?.status
         if (statusInt === undefined || statusInt === null) continue
         // Status enum: 0 ERROR | 1 PENDING | 2 SERVER_ACK | 3 DELIVERY_ACK | 4 READ | 5 PLAYED

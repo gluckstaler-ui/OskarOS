@@ -323,6 +323,30 @@ describe('a WhatsApp message that could not be decrypted at first (nightly audit
   })
 })
 
+describe('a WhatsApp message the sender edited (nightly audit, 26 Dec 2026)', () => {
+  beforeEach(wipe)
+  const env = (id: string, phone: string, message: unknown) => ({ key: { id, remoteJid: `${phone}@s.whatsapp.net`, fromMe: false }, message, messageTimestamp: 1798142462 })
+
+  it('the encrypted envelope of the edit makes no row; the decrypted text replaces the message, on a lead and in the unmatched buffer', async () => {
+    const routing = await import('./wa-routing.mjs')
+    const wa = await import('./wa-inbound-dispatch')
+    const { readFileSync } = await import('fs')
+    boot.getDb().prepare(`INSERT INTO prospects (id, company, phone, created_at) VALUES ('P001', 'Praxis', '0791234567', '2026')`).run()
+    const send = (m: unknown) => routing.dispatchInboundMessage(m, { dedup: new Set<string>(), dispatcher: wa.dispatchInboundToCrm })
+
+    expect((await send(env('MSG-1', '41791234567', { conversation: 'Dienstag um 14' }))).outcome).toBe('matched')
+    expect((await send(env('EDIT-1', '41791234567', { messageContextInfo: {}, secretEncryptedMessage: { targetMessageKey: { id: 'MSG-1' }, secretEncType: 'MESSAGE_EDIT' } }))).outcome).toBe('skipped')
+    expect(await wa.applyMessageEdit('MSG-1', routing.textFromMessage({ message: { extendedTextMessage: { text: 'Dienstag um 15' } } }))).toBe('row')
+    expect(store.readActivities('P001').map(a => a.notes)).toEqual(['Dienstag um 15'])
+
+    expect((await send(env('MSG-2', '41790000000', { conversation: 'Guten Tag' }))).outcome).toBe('unmatched')
+    expect(await wa.applyMessageEdit('MSG-2', 'Guten Abend')).toBe('unmatched')
+    const lines = readFileSync(join(ROOT, 'public', '_whatsapp', 'unmatched.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+    expect(lines.filter(l => l.wa_message_id === 'MSG-2').map(l => l.body)).toEqual(['Guten Abend'])
+    expect(await wa.applyMessageEdit('NOT-THERE', 'x')).toBe(null)
+  })
+})
+
 describe('WhatsApp envelopes that are not a message of their own (nightly audit, 18 Dec 2026)', () => {
   beforeEach(wipe)
   const env = (id: string, message: unknown) => ({ key: { id, remoteJid: '41791234567@s.whatsapp.net', fromMe: false }, message, messageTimestamp: 1797526583 })

@@ -71,6 +71,29 @@ export function rewriteUnmatched(keep: (entry: Record<string, unknown>) => boole
   return lines.length - kept.length
 }
 
+/** The sender edited a message: the row with that id, or its line in unmatched.jsonl, takes the new text. */
+export async function applyMessageEdit(wa_message_id: string, text: string): Promise<'row' | 'unmatched' | null> {
+  if (!wa_message_id || !text) return null
+  const row = await updateMediaByMessageId(wa_message_id, '', '')   // no media given: it only finds the row
+  if (row) {
+    if (row.notes !== text) await updateActivity(row.id, { notes: text })
+    return 'row'
+  }
+  if (!existsSync(UNMATCHED_PATH)) return null
+  let found = false
+  const lines = readFileSync(UNMATCHED_PATH, 'utf8').split('\n').filter(l => l.trim()).map(line => {
+    try {
+      const e = JSON.parse(line) as Record<string, unknown>
+      if (e.wa_message_id !== wa_message_id) return line
+      found = true
+      return JSON.stringify({ ...e, body: text })
+    } catch { return line }
+  })
+  if (!found) return null
+  writeUnmatchedAtomically(lines.join('\n') + '\n')
+  return 'unmatched'
+}
+
 function isoFromTs(ts: string | number | undefined): string {
   if (!ts) return new Date().toISOString()
   if (typeof ts === 'number') return new Date(ts * 1000).toISOString()
