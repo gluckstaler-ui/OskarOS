@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -76,8 +77,21 @@ function patchedFiles(dir: string): string[] {
   return [...out]
 }
 
+/** The pin as GitHub can find it. Seven hex digits name one commit in our checkout, but GitHub also holds the
+ *  commits of every fork and pull request: on 26 Dec 2026 it answered «No commit found for SHA: fab15bf» for
+ *  PhotoCraft's pin (5106 commits behind main, found at once by ten digits). Our checkout knows the whole sha. */
+function fullSha(name: string, sha: string): string {
+  try {
+    const dir = join(process.cwd(), 'craft', '.upstream', name.toLowerCase())
+    return execFileSync('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', `${sha}^{commit}`], { encoding: 'utf8', timeout: 5000 }).trim() || sha
+  } catch {
+    return sha
+  }
+}
+
 async function check(r: (typeof REPOS)[number], pin: string) {
-  const cmp = await gh<GhCompare>(`/repos/${r.repo}/compare/${pin}...main`)
+  const at = fullSha(r.name, pin)
+  const cmp = await gh<GhCompare>(`/repos/${r.repo}/compare/${at}...main`)
   if (!cmp) return { name: r.name, repo: r.repo, error: `GitHub doesn't know the pin ${pin}` }
   // GitHub lists at most 250 commits: the newest, ending at main's head. Merge commits are
   // left out of the list: they only repeat the commits they bring in.
@@ -92,7 +106,7 @@ async function check(r: (typeof REPOS)[number], pin: string) {
   let release: { tag: string; date: string | null; url: string; taken: boolean; newCommits: number } | null = null
   const rel = await gh<{ tag_name: string; published_at: string | null; html_url: string }>(`/repos/${r.repo}/releases/latest`)
   if (rel) {
-    const toTag = await gh<GhCompare>(`/repos/${r.repo}/compare/${pin}...${encodeURIComponent(rel.tag_name)}`)
+    const toTag = await gh<GhCompare>(`/repos/${r.repo}/compare/${at}...${encodeURIComponent(rel.tag_name)}`)
     if (toTag) release = { tag: rel.tag_name, date: rel.published_at, url: rel.html_url, taken: toTag.ahead_by === 0, newCommits: toTag.ahead_by }
   }
 
