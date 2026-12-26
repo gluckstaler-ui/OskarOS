@@ -12,6 +12,8 @@ PORT="${PORT:-3000}"
 mkdir -p logs
 LOG=logs/server.log
 stop_server() { kill -9 $(lsof -nP -t -iTCP:"$PORT" -sTCP:LISTEN) "$1" 2>/dev/null; }
+# Seconds since the Mac last woke from sleep (dark wakes too); nothing where the kernel keeps no such number (the hub).
+since_wake() { local w; w=$(sysctl -n kern.waketime 2>/dev/null | sed -n 's/.*sec = \([0-9]*\),.*/\1/p'); [ -n "$w" ] && echo $(( $(date +%s) - w )); }
 while true; do
   stop_server
   echo "$(date '+%F %T') [oskar.sh] starting npm run dev (port $PORT)" >> "$LOG"
@@ -26,8 +28,13 @@ while true; do
   while kill -0 "$pid" 2>/dev/null; do
     fails=0
     for try in 1 2 3; do
+      began=$(date +%s)
       curl -s -o /dev/null -m 30 "http://localhost:$PORT/api/dream" && curl -s -o /dev/null -m 20 "http://localhost:$PORT/" && break
-      fails=$((fails+1)); sleep 10
+      # An ask the Mac slept through, or made in the first minute after a wake, says nothing about the server: on
+      # 25 Dec 2026, lid closed, the mouse woke the Mac for 10 to 40 s again and again, three asks ran out across
+      # those sleeps and a healthy server was restarted. Such an ask is not counted; the next round asks again.
+      w=$(since_wake); { [ -n "$w" ] && [ "$w" -lt $(( $(date +%s) - began + 60 )) ]; } || fails=$((fails+1))
+      sleep 10
     done
     if [ "$fails" -ge 3 ]; then
       echo "$(date '+%F %T') [oskar.sh] no answer (or the start page slower than 20 s) 3x — restarting" >> "$LOG"
