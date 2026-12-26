@@ -272,6 +272,21 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-26 — Nightly audit on the MacBook (01:00–01:50 Zurich; the Mac's clock says +03)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. The first audit since 22 Dec.
+
+- **Three nights had no audit (23, 24, 25 Dec): no network.** The Mac is abroad (time zone Asia/Baghdad since 23 Dec), lid closed at night, offline from the evening until someone opened it. Claude Code gave up with `ENOTFOUND` each time. **Fixed (74c2c37):** `ops/nightly-audit.sh` waits up to 12 hours for the API before it wakes the agent, without holding the Mac awake, and tells the agent the real time. So an audit may now run by day: it looks at the battery and the person first and leaves the builds for the night when the Mac is on battery.
+- **Homebrew replaced Node under the server a second time** (25 Dec, 43 minutes after a start). **Fixed at the root (7ac4f68):** `server.js` points `process.execPath` at `/opt/homebrew/bin/node`, the link the upgrade moves, so Next's workers and ours start a Node that exists. Seen after the restart: both `jest-worker` and `capture-worker` run `/opt/homebrew/bin/node`.
+- **Never edit `ops/nightly-audit.sh` in place during an audit**: it is the running script, and bash reads it as it goes. I did, put the old bytes back within a minute, and swapped the new file in with `mv`. Nothing ran wrong; the playbook has the rule.
+- **`ops/oskar.sh` no longer counts an ask the Mac slept through** (7bbf2e1; it had restarted a healthy server on 25 Dec at 08:53). Live at the next boot.
+- **The battery, again.** 30 of 33 unexplained `[stall]` lines stand in four blocks at 2 to 5 % charge (23, 24, 25 Dec; loads of 200 to 617 with no build running). The check is a script now: `python3 ops/stall-check.py <offset>`.
+- **WhatsApp: Baileys 7.2.0 → 7.3.1** (953bdb3), a security release (a message could be resent to someone who was not its recipient). Connected by itself, send test went out. The old login files are in `~/backups/whatsapp-auth/`. Receiving from another person is proven by the first message of the day; if none arrives, `npm install baileys@7.2.0`, put the folder back, restart.
+- **An edited WhatsApp message** was filed as `[empty message]` (A2760). Baileys hands the decrypted edit over as `messages.update`; we now put its text into the row (f9905fa). Not seen live yet.
+- **FigCraft 36a8bf2 → c728e39** (408 commits, fef5763): two patches written again (web.rs, navigate.rs), 18/18, 30 minutes. **PhotoCraft fab15bf → a32853c, craft-libs 37f169a** (b4ebcbc): the upstream list had said «GitHub doesn't know the pin fab15bf», because seven digits were ambiguous on GitHub; the route asks with the whole sha now (3334f59). GPU numbers 1/19/16/1 and the selection masks as before.
+- Mail healthy, database ok (31 new rows, all WhatsApp In), backup written. Flight Deck unchanged: Feyer, Bettoni; queue 8. The hub's four nights were quiet (it blocked four scanners).
+- **Still open, Ralph's:** the server as cron's child (`ops/launchd/ch.oskar.server.plist`, not installed); the uncommitted canvas files and `update-check.cjs` of 11 Dec; `OSKAR_ALERT_EMAIL` not set on the MacBook; the charger (60 W) against days at 2 %.
+
 ## 2026-12-22 — Nightly audit on the MacBook (01:00–02:50)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
