@@ -35,6 +35,21 @@
 // place, the cause is another one. Must be set before the pool's first use, so it sits at the top.
 process.env.UV_THREADPOOL_SIZE ||= '16'
 
+// Workers start the `node` on the PATH, not the versioned file behind it (nightly audit, 2026-12-26).
+// `process.execPath` is the resolved file, /opt/homebrew/Cellar/node/<version>/bin/node. Homebrew replaces
+// that folder at every Node upgrade (21 Dec and 25 Dec 2026, the second 43 minutes after a server start),
+// and from then on everything forked from this process answers «spawn … ENOENT»: Next's own compile
+// workers (a page not compiled since the start hangs for 60 s) and, before a9282b1, ours. The link on the
+// PATH (/opt/homebrew/bin/node) is moved to the new version by the same upgrade, so naming the link
+// instead keeps forks alive across it. Only when the link is this very program today.
+{
+  const fs = require('fs'), path = require('path')
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    const link = path.join(dir, 'node')
+    try { if (link !== process.execPath && fs.realpathSync(link) === process.execPath) { process.execPath = link; break } } catch {}
+  }
+}
+
 // Dev-mode heap leak (Step 1.2, 2026-11-22). React 19's Flight server, in
 // DEV builds only, installs an async_hooks hook that records every promise in
 // a `pendingOperations` map and chains them (.awaited / .previous), which
