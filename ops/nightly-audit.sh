@@ -107,6 +107,17 @@ while [ -f tmp/build-ready ] && [ -f "$SRC/ops/hub-build.sh" ] && [ "$round" -lt
   code="$(wake "[OSKAR-SYSTEM NIGHTLY-AUDIT] Continued, round $round. The build you staged: ${swapped}Check what you changed and go on with the audit where you stopped. Keep ONE line for tonight in db/nightly-audit.jsonl: if you wrote one already, replace it.")"
   echo "$(stamp) consular http $code (round $round)" >> "$LOG"
 done
+# 2a'. A turn that ended without 200 AFTER it wrote tonight's line was cut off, not «not woken». On 27 Dec 2026 the
+#      hub's Consular restarted the app inside its own turn (a Baileys update, `touch tmp/restart.txt`): the wake-up
+#      request died with LiteSpeed's 500 «Request Timeout» and Ralph got «could not be woken, action needed» about a
+#      night that had gone well. Wait until the app answers again, then wake the agent once more to check what the
+#      restart was for and finish. Only when that turn fails too is it a problem.
+if [ "$code" != "200" ] && [ "$(lines)" -gt "$before" ]; then
+  for _ in $(seq 30); do curl -sf -o /dev/null -m 10 -H "X-Oskar-Internal: ${token:-nightly-audit}" "$BASE/api/version" && break; sleep 10; done
+  cut="$code"
+  code="$(wake "[OSKAR-SYSTEM NIGHTLY-AUDIT] Continued. Your turn ended with HTTP $cut after you had written tonight's line; a restart of the app inside a turn ends it. Check that what you restarted for is live, and go on with the audit where you stopped. Keep ONE line for tonight in db/nightly-audit.jsonl: replace the one you wrote.")"
+  echo "$(stamp) consular http $code (woken again after $cut)" >> "$LOG"
+fi
 [ "$code" = "200" ] || problems+=("The Consular could not be woken (HTTP $code). Reply: $(head -c 400 logs/nightly-audit-reply.json 2>/dev/null)")
 after="$(lines)"
 if [ "$code" = "200" ] && [ "$after" -le "$before" ]; then
