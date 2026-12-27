@@ -272,6 +272,17 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-27 — Nightly audit on the MacBook (01:00–01:40 Zurich; the Mac's clock says +03)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. A quiet day with one fault of ours, found on the hub.
+
+- **The hub mailed Ralph a false alarm** (00:05Z: «The Consular could not be woken (HTTP 500): action needed»). Its Consular had installed Baileys 7.3.1 and restarted the app inside its own turn; the wake-up request died with LiteSpeed's 500 and the script took that for «not woken». The night itself was good: its line is written, the hub's WhatsApp says `connected`, `7.3.1`. **Fixed (5a38f08):** `ops/nightly-audit.sh` wakes the agent once more when a turn ends without 200 after tonight's line exists, and mails only when that fails too. Tested with stand-in functions on the Mac; on the hub it is live once its running copy of the script is the new one. Swapped in by `mv`, never in place.
+- **Receiving under Baileys 7.3.1 is proven**: 37 envelopes on 26 Dec, none undecryptable, 4 rows on P001, 6 lines from one unmatched number, a reaction filed as `🤦‍♂️ [Reaktion]`. No edited message came, so f9905fa is still not seen live.
+- **The network was away for two hours with the Mac awake** (26 Dec 04:31Z–06:24Z, again 10:00Z–10:24Z): 28 failed reconnects, 8 failed mail sweeps, all `ENOTFOUND`; the server answered its own pages in milliseconds. The place's network. All 43 `[stall]` lines stand beside a sleep or a wake; the charge never fell under 49 %.
+- **FigCraft c728e39 → 747f800** (9 commits, 8d33928): no patch touched, 18/18, 24 minutes. **PhotoCraft a32853c → 86d9f84, craft-libs 37f169a → bcdf58e** (8c72b19): three modules rebuilt, save-check ok, vitest 53/53, GPU 1/19/16/1 as before, six selection masks identical. PhotoCraft's head was 180 commits further half an hour later: the next night's.
+- Mail healthy, database ok (4 new rows, 3 mail headers), backup `crm-2026-12-27.db`. Flight Deck unchanged: Feyer, Bettoni; queue 8. Screenshot tool and the layers page as they should be (both pictures looked at).
+- **Still open, Ralph's:** the server as cron's child; the uncommitted canvas files and `update-check.cjs` of 11 Dec; `OSKAR_ALERT_EMAIL` not set on the MacBook; the hub's FigCraft on 6d88536 (his decision of 18 Dec).
+
 ## 2026-12-26 — Nightly audit on the MacBook (01:00–01:50 Zurich; the Mac's clock says +03)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. The first audit since 22 Dec.
