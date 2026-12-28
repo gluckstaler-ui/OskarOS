@@ -272,6 +272,17 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-28 — Nightly audit on the MacBook (01:00–01:52 Zurich; the Mac's clock says +03)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. A quiet day, one small fault of ours.
+
+- **A «Request location» message was filed as `[empty message]`** (one unmatched line, 27 Dec). Fixed in b8bf85c: `textFromMessage` answers `📍 [Standortanfrage]`. Replayed over all 913 envelopes since 10 Dec; live from the next server start (the running WhatsApp runtime holds the old module).
+- **The log:** 13,648 answers 200, no 4xx or 5xx before the audit, no compile error. 28 WhatsApp `timedOut` and 13 failed mail sweeps, every one beside a sleep or a wake (the Mac slept with the lid closed 12:05–15:20Z and 17:20–19:57Z); 84 `[stall]` lines, 0 left. The charge fell to 11 % in the evening (21:37 local) and was 80 % on the charger at the audit.
+- **FigCraft 747f800 → 4bd878e** (39 commits, 0a45ed9): all patches fitted, 18/18, 31 minutes with a person at the Mac. **PhotoCraft 86d9f84 → d5d8d8d, craft-libs bcdf58e → 8f3fc7d** (47c6e9d): three modules rebuilt, save-check ok, vitest 53/53, GPU 1/19/16/1 as before, six selection masks identical. `image-select` took over ten minutes this time.
+- WhatsApp connected (7.3.1), 51 envelopes, none undecryptable; the hub's send test of 00:01Z arrived; our send test accepted. Mail healthy. Database ok, 23 new rows (all P001), backup `crm-2026-12-28.db`. Flight Deck unchanged: Feyer, Bettoni; queue 8.
+- **The hub's night was good** (line written, scanner 103.235.74.97 blocked, WhatsApp connected 7.3.1). Its line claims the new wake-again rule (5a38f08) ran on 27 Dec; it did not: the hub's running `ops/nightly-audit.sh` still differs from `~/oskar-src`, no build since. The playbook says so for the hub's Consular.
+- **Still open, Ralph's:** the server as cron's child; the uncommitted canvas files and `update-check.cjs` of 11 Dec; `OSKAR_ALERT_EMAIL` not set on the MacBook; the hub's FigCraft on 6d88536 (his decision of 18 Dec).
+
 ## 2026-12-27 — Nightly audit on the MacBook (01:00–01:40 Zurich; the Mac's clock says +03)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. A quiet day with one fault of ours, found on the hub.
