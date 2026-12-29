@@ -272,6 +272,18 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-29 — Nightly audit on the MacBook (01:00–01:41 Zurich; the Mac's clock says +03)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. A quiet day here; the news is the hub's.
+
+- **The hub runs the build of 10 Dec** (`~/webbuilder/.next/DEPLOY_VERSION` 38495b8, 133 commits behind `~/oskar-src`). Found by the hub's Consular, checked from here. Every fix under `app/` and `lib/` since then is live on the MacBook only. It asks Ralph whether its audit may run `ops/hub-build.sh` at night; that question is in the MacBook line's `alert`, which nobody is mailed (`OSKAR_ALERT_EMAIL` unset). **Ralph's decision.**
+- **Our own test filled the disk slowly:** `save-check.cjs` left eleven saves a night in `public/cr-e2e` (326 MB). 127cb66: the run leaves the folder as found; the 198 old saves and their records removed.
+- **The server was started anew at 00:02Z** so that b8bf85c (location request) is live; nobody at the Mac, WhatsApp back in 4 s.
+- **The log:** 8094 answers 200, nothing 5xx. 26 `timedOut` and 18 failed sweeps: all beside a sleep or wake but three at 2 % charge (the battery ran empty at 21:31 local, `Low Power Sleep`). One `unavailableService` (WhatsApp's 503). 27 `[stall]` lines, 0 left.
+- **FigCraft 4bd878e → 6574043** (b530b99, 50 commits, 22 min, 18/18). **PhotoCraft d5d8d8d → 3550f44, craft-libs 8f3fc7d → a7a019e** (995db90): three modules rebuilt, save-check 21 ok, vitest 53/53, GPU 1/19/16/1, six masks identical.
+- WhatsApp connected (7.3.1), 56 envelopes on 28 Dec, none undecryptable, no `[empty message]`; send test accepted. Mail healthy. Database ok, 6 new rows (all P001), backup `crm-2026-12-29.db`. Flight Deck unchanged: Feyer, Bettoni; queue 8.
+- **Still open, Ralph's:** the hub's build (above); the server as cron's child; the uncommitted canvas files and `update-check.cjs` of 11 Dec; `OSKAR_ALERT_EMAIL` on the MacBook; the hub's FigCraft on 6d88536; the 60 W charger.
+
 ## 2026-12-28 — Nightly audit on the MacBook (01:00–01:52 Zurich; the Mac's clock says +03)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. A quiet day, one small fault of ours.
