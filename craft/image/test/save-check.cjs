@@ -2,6 +2,7 @@
 //   node craft/image/test/save-check.cjs [base] [session]
 // Every section saves; two saves at once keep both names and both lineage records; a PNG keeps its alpha;
 // a save keeps the photo's full size. (The stage against a save: craft/image-gpu/test.)
+// The folder is left as it was found: the run's saves go, LINEAGE.json and IMAGES.md are put back.
 const path = require('path'), fs = require('fs')
 const sharp = require(path.join(process.cwd(), 'node_modules/sharp'))
 const BASE = process.argv[2] || 'http://localhost:3000', SESSION = process.argv[3] || 'cr-e2e'
@@ -23,6 +24,12 @@ const save = (filename, settings, replace) => fetch(`${BASE}/api/mcp/image-ops`,
   body: JSON.stringify({ sessionId: SESSION, filename, operation: 'camera-raw', params: { settings, replace } }),
 }).then(async (r) => ({ status: r.status, body: await r.json() }))
 const lineage = () => JSON.parse(fs.readFileSync(path.join(DIR, 'LINEAGE.json'), 'utf8')).records
+const REGISTERS = ['LINEAGE.json', 'IMAGES.md']
+const found = { files: new Set(fs.readdirSync(DIR)), registers: REGISTERS.map((f) => fs.readFileSync(path.join(DIR, f))) }
+const leaveAsFound = () => {
+  for (const f of fs.readdirSync(DIR)) if (!found.files.has(f)) fs.rmSync(path.join(DIR, f), { recursive: true })
+  REGISTERS.forEach((f, i) => fs.writeFileSync(path.join(DIR, f), found.registers[i]))
+}
 ;(async () => {
   for (const [name, s] of Object.entries(SETS)) {
     const t = Date.now(), r = await save('majlis.jpeg', s)
@@ -48,5 +55,6 @@ const lineage = () => JSON.parse(fs.readFileSync(path.join(DIR, 'LINEAGE.json'),
   const alpha = (await sharp(path.join(DIR, png.body.outputs[0].filename)).stats()).channels[3] // stats() reads the file, channel 3 = alpha
   check(pm.hasAlpha && Math.abs(alpha.mean - 128) <= 1, `PNG keeps its alpha: ${png.body.outputs[0].filename}, alpha mean ${alpha.mean.toFixed(1)}`)
   check(!fs.readdirSync(DIR).some((f) => f.startsWith('.camera-raw-')), 'no temporary files left')
+  leaveAsFound()
   process.exit(fail ? 1 : 0)
-})()
+})().catch((e) => { leaveAsFound(); console.error(e); process.exit(1) })
