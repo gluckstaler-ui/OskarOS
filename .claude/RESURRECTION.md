@@ -272,6 +272,18 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-30 — Nightly audit on the MacBook (01:00–01:25 Zurich; the Mac's clock says +03)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. Nothing of ours broke; nothing was built.
+
+- **No FigCraft, PhotoCraft or Camera Raw build tonight.** The Mac stood at 17 % and falling ON its 60 W charger (15 % at 03:14 local, the battery giving current), load 130 to 400 from three other Claude sessions of another project (Blender renders, rustc). Rule of 26 Dec: under 30 % no builds. Waiting: FigCraft 6574043 → 5b6d121 (37 commits), PhotoCraft 3550f44 → 6dd95d7 (689).
+- **The log:** 9810 answers 200, 3 202, nothing else. 30 `timedOut`, 2 `connectionClosed`, 19 failed mail sweeps: all beside a sleep or wake (lid closed 14:00 to 19:40 local, on battery) but the two `connectionClosed` and one `timedOut` in the starved half hour. 53 `[stall]` lines, 9 left, all 23:14 to 23:57Z at load 130 to 400. One minute of 20 to 25 s answers at 17:38Z with no `[stall]` line while the charge fell 25 points in 50 minutes: not traced further.
+- **A message for Ralph in `unmatched.jsonl`:** 29 Dec 22:18Z from 41789048207 (Robert Oppliger's number, written by a program): «Dringender Befund bei P_Nr 1521, bitte noch heute Nacht in FileMaker prüfen … Ralph, falls Robert nicht reagiert: bitte ihn oder Anna gleich anrufen.» On his phone too. In the line's `alert`.
+- **The hub is linked to the same WhatsApp number as the MacBook** (41782034400, device :46). The «hub's send test from 41789048207» of earlier lines came from Robert's number, not from the hub.
+- **The hub's build question has not reached Ralph by mail:** the hub's line believes the MacBook mailed it; the MacBook mails nothing. Written into the playbook for the hub's Consular; asked again in tonight's `alert`.
+- WhatsApp connected (7.3.1), 56 envelopes on 29 Dec, none undecryptable, 1025 since 10 Dec replayed (the one known placeholder); send test accepted. Mail healthy. Database ok, 12 new rows (all P001), backup `crm-2026-12-30.db`. Flight Deck unchanged: Feyer, Bettoni; queue 8. Screenshot tool and layers page as they should be.
+- **Still open, Ralph's:** the hub's build of 10 Dec; the server as cron's child; the uncommitted canvas files of 11 Dec; `OSKAR_ALERT_EMAIL` on the MacBook; the 60 W charger, now with night work that draws more than it gives.
+
 ## 2026-12-29 — Nightly audit on the MacBook (01:00–01:41 Zurich; the Mac's clock says +03)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. A quiet day here; the news is the hub's.
