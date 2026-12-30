@@ -272,7 +272,7 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
-## 2026-12-30 — Nightly audit on the MacBook (01:00–01:25 Zurich; the Mac's clock says +03)
+## 2026-12-30 — Nightly audit on the MacBook (01:00–01:20 Zurich; the Mac's clock says +03)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. Nothing of ours broke; nothing was built.
 
