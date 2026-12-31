@@ -20,7 +20,10 @@ export default defineConfig({
       // 2026-05-02 Phase 3 — UICase registry sanity tests (NOT Playwright specs)
       'e2e/cases/**/*.test.ts',
     ],
-    exclude: ['node_modules', '.next', 'mcp-server/dist'],
+    // public/ holds the sessions' output, no tests. A link in it to a folder the
+    // caller may not open (public/live → ~/Downloads, 30 Dec 2026) made the
+    // search for test files wait in opendir for ever.
+    exclude: ['node_modules', '.next', 'mcp-server/dist', 'public/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
