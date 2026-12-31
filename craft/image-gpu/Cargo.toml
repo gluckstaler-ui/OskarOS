@@ -16,7 +16,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 photocraft-gpu = { path = "../.upstream/photocraft/crates/gpu" }
-craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "a7a019e1a4b923a2cd3d75f367214e3d56f92c6f" }
+craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "85407fa6e7196f6c7801171c27ee1480f381585f" }
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu"] }
 bytemuck = "1"
 js-sys = "0.3"
