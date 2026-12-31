@@ -272,6 +272,17 @@ Ralph on the version of the afternoon: "the implementations of layers is complet
 - **Priority lane seen live:** refused for 30 s, asked there, answered after 67 s, 46 s, 188 s; each time `lane ON_DEMAND`, so billed at the normal price.
 - **He works in the editor while I build:** hot reload resets his page. Bundle saves.
 
+## 2026-12-31 — Nightly audit on the MacBook (01:00–02:06 Zurich; the Mac's clock says +03)
+
+The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`.
+
+- **A link another session put into `public/` hung the audit's tools.** `public/live → ~/Downloads/AI-Generated/Dune-Tower/live` (30 Dec 21:03 local, another project's session). From the audit's shell an `open` on `~/Downloads` never returns: `ls`, `vitest` and `tsc` stood still in `opendir`. Fixed on our side: vitest leaves `public/` out (e62cde1), `tsconfig.json` excludes `public` (febd36b; `tsc --noEmit` 0 errors). The link itself stays, it is not ours; it does not work for its maker either (the server answers 404 for everything under `/live`, 114 times that day).
+- **Both builds of two nights caught up.** FigCraft 6574043 → b60d368 (82 commits, all patches fitted, 18/18, 54 minutes beside other sessions' jobs; 1ea8d99). PhotoCraft 3550f44 → dd26bb6, craft-libs a7a019e → 85407fa (dca6537): save-check ok, vitest 50/50, GPU 1/19/16/1, six masks identical. The charge rose from 44 to 78 % during it.
+- **The log:** 13,388 answers 200, 1 202, 114 404 (all the other project's `/live` pages). 47 `timedOut`, 15 failed sweeps: 42 and 13 of them in two stretches without network with the Mac awake (30 Dec 06:39–09:05Z and 15:11–16:23Z; the place's network, as on 26 Dec), the rest beside a sleep or wake. 17 `[stall]` lines, one left (00:22Z, load 351, last night's starved Mac).
+- WhatsApp connected (7.3.1), 62 envelopes on 30 Dec, none undecryptable, 1087 since 10 Dec replayed (the one known placeholder); send test accepted. Mail healthy. Database ok, 8 new rows (3 on P001, 5 on P007, Silke: family, off the deck), backup `crm-2026-12-31.db`. Flight Deck unchanged: Feyer, Bettoni; queue 8. No «Dringender Befund» message this day.
+- **The hub:** quiet night, `ok`, `alert` empty. Its line still believes its two questions reached Ralph through the MacBook; no mail has carried them. Said so more plainly in the playbook for its Consular.
+- **Still open, Ralph's:** the hub's build of 10 Dec; FigCraft on the hub (6d88536); the server as cron's child; the uncommitted canvas files of 11 Dec; `OSKAR_ALERT_EMAIL` on the MacBook; the 60 W charger.
+
 ## 2026-12-30 — Nightly audit on the MacBook (01:00–01:20 Zurich; the Mac's clock says +03)
 
 The line is in `db/nightly-audit.jsonl`, the lessons in `agents/CONSULAR-NIGHTLY-AUDIT.md`. Nothing of ours broke; nothing was built.
